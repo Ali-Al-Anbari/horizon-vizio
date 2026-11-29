@@ -1671,11 +1671,11 @@ test("VidBolt subtitle menu is D-pad accessible, defaults Off, adjusts timing, a
   app.key("ArrowLeft");
   assert.match(app.get("independent-subtitle-offset").textContent, /-0\.5s/);
   assert.equal(app.document.activeElement.id, "independent-subtitle-offset");
-  // Range strictly clamps at -10.0s
+  // Held navigation can move past the former -10.0s limit
   for (let i = 0; i < 25; i++) app.key("ArrowLeft");
-  assert.match(app.get("independent-subtitle-offset").textContent, /-10\.0s/);
+  assert.match(app.get("independent-subtitle-offset").textContent, /-13\.0s/);
   assert.equal(app.document.activeElement.id, "independent-subtitle-offset");
-  // OK resets from -10.0s back to 0.0s
+  // OK resets the timing to 0.0s
   app.key("Enter");
   assert.match(app.get("independent-subtitle-offset").textContent, /0\.0s/);
   assert.equal(app.document.activeElement.id, "independent-subtitle-offset");
@@ -3832,6 +3832,7 @@ test("Phase 5H: Horizon subtitles work on Vidy and VidZen and report YapGrid syn
   assert.equal(yap.get("independent-subtitle-menu").hidden, false);
   await new Promise(resolve => setImmediate(resolve));
   assert.match(yap.get("independent-subtitle-status").textContent, /YapGrid cannot report playback time for subtitle sync/);
+  assert.equal(yap.get("independent-subtitle-offset").hidden, true);
   assert.equal(yap.get("horizon-caption-text").textContent, "");
 });
 

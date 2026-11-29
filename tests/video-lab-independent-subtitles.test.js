@@ -299,43 +299,48 @@ test("ZIP extraction selects and inflates the requested episode", async () => {
     /no_episode_file/);
 });
 
-test("subtitle offset strictly clamps to ±10.0 seconds in 0.5s steps and resets on 0", async () => {
+test("half-second offsets move actual cues through ±120s and reset", async () => {
   const captions = module();
   const caption = { textContent: "", hidden: true };
-  const track = captions.create({ caption, fetch: async () => ({ ok: true,
-    json: async () => ({ text: fixture, release: "Local demo" }) }) });
-  track.setTarget({ type: "tv", id: 2190, season: 15, episode: 7 }, false);
+  const offsets = [-120, -60, -30, -15, -10, -5, 0, 5, 10, 15, 30, 60, 120];
+  const timecode = seconds => "00:" + [Math.floor(seconds / 60), seconds % 60]
+    .map(v => String(v).padStart(2, "0")).join(":") + ".000";
+  const text = "WEBVTT\n\n" + offsets.map(offset =>
+    timecode(180 - offset) + " --> " + timecode(181 - offset) + "\nCue " + offset).join("\n\n");
+  const track = captions.create({ caption, fetch: async () => ({ ok: true, json: async () => ({ text }) }) });
+  track.setTarget({ type: "movie", id: 42 });
   await track.load();
   track.setEnabled(true);
-
-  // Initial offset is 0.0s
-  assert.equal(track.state().offset, 0);
-
-  // Positive direction increments by 0.5s
-  track.adjust(1);
-  assert.equal(track.state().offset, 0.5);
-  track.adjust(1);
-  assert.equal(track.state().offset, 1.0);
-
-  // Clamp at +10.0s max
-  for (let i = 0; i < 25; i++) track.adjust(1);
-  assert.equal(track.state().offset, 10.0);
-
-  // adjust(0) resets to 0.0s
-  track.adjust(0);
-  assert.equal(track.state().offset, 0);
-
-  // Negative direction decrements by 0.5s
-  track.adjust(-1);
-  assert.equal(track.state().offset, -0.5);
-
-  // Clamp at -10.0s min
-  for (let i = 0; i < 25; i++) track.adjust(-1);
-  assert.equal(track.state().offset, -10.0);
-
-  // resetOffset() method resets to 0.0s
+  track.update(180.2, true);
+  for (const offset of offsets) {
+    const delta = offset - track.state().offset;
+    for (let i = 0; i < Math.abs(delta) * 2; i++) track.adjust(Math.sign(delta));
+    assert.equal(track.state().offset, offset);
+    assert.equal(caption.textContent, "Cue " + offset);
+  }
+  track.update(181.2, true);
+  assert.equal(caption.hidden, true);
+  track.update(180.2, true);
+  assert.equal(caption.textContent, "Cue 120");
+  track.update(180.2, false);
   track.resetOffset();
-  assert.equal(track.state().offset, 0);
+  assert.equal(caption.hidden, true, "adjusting must never revive an untrusted clock");
+  track.update(180.2, true);
+  assert.equal(caption.textContent, "Cue 0");
+  for (const offset of [NaN, Infinity, Number.MAX_VALUE]) {
+    track.restore({ enabled: true, offset });
+    assert.equal(track.state().offset, 0);
+  }
+});
+
+test("cue lookup retains valid long cues obscured by more than eight short cues", () => {
+  const captions = module();
+  const text = "00:00:00,000 --> 00:02:00,000\nLong cue\n\n"
+    + Array.from({ length: 10 }, (_, i) => "00:00:0" + i + ",100 --> 00:00:0" + i + ",500\nShort cue").join("\n\n");
+  const cues = captions.parse(text);
+  assert.equal(captions.cueAt(cues, 9.2).text, "Short cue");
+  assert.equal(captions.cueAt(cues, 11).text, "Long cue");
+  assert.equal(captions.cueAt(cues, 120), null);
 });
 
 test("timing adjustment immediately resynchronizes captions while paused", async () => {

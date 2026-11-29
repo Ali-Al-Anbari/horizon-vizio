@@ -3,6 +3,7 @@
   var MAX_CUES = 12000;
   var MAX_TEXT = 750000;
   var memory = new Map();
+  var cueEndBounds = new WeakMap();
   function remember(key, value) {
     memory.delete(key);
     if (memory.size >= 8) memory.delete(memory.keys().next().value);
@@ -38,14 +39,16 @@
       var start = timestamp(parts[0]);
       var end = timestamp((parts[1] || "").trim().split(/\s+/)[0]);
       var value = cleanText(lines.slice(index + 1).join("\n"));
-      if (start === null || end === null || end <= start || end - start > 30 || !value) return;
+      if (start === null || end === null || end <= start || !value) return;
       cues.push({ start: start, end: end, text: value });
     });
     cues.sort(function (a, b) { return a.start - b.start || a.end - b.end; });
+    var maxEnd = 0;
+    cueEndBounds.set(cues, cues.map(function (cue) { return maxEnd = Math.max(maxEnd, cue.end); }));
     return cues;
   }
 
-  // Binary search plus a bounded backward check for overlapping cues.
+  // Find the latest-starting active cue. Earlier cues can still overlap it.
   function cueAt(cues, time) {
     if (!Array.isArray(cues) || !Number.isFinite(time) || time < 0) return null;
     var low = 0, high = cues.length;
@@ -53,8 +56,9 @@
       var mid = (low + high) >> 1;
       if (cues[mid].start <= time) low = mid + 1; else high = mid;
     }
-    for (var i = low - 1, checked = 0; i >= 0 && checked < 8; i--, checked++) {
-      if (cues[i].start <= time && time < cues[i].end) return cues[i];
+    var endBounds = cueEndBounds.get(cues);
+    for (var i = low - 1; i >= 0 && (!endBounds || endBounds[i] > time); i--) {
+      if (time < cues[i].end) return cues[i];
     }
     return null;
   }
@@ -69,8 +73,8 @@
     var pairFetcher = options.pairFetch;
     var caption = options.caption;
     var status = options.status;
-    var target = null, generation = 0, enabled = false, offset = 0;
-    var cues = [], lastText = "", lastTime = null, lastReliable = false, loading = false, available = false;
+    var target = null, generation = 0, enabled = false, offsetSteps = 0;
+    var cues = [], lastText = "", lastTime = null, loading = false, available = false;
     var error = null, release = "";
 
     function render(text) {
@@ -79,63 +83,50 @@
       caption.textContent = text;
       caption.hidden = !text;
     }
-    function clear() { render(""); lastTime = null; lastReliable = false; }
-    function state() { return { enabled: enabled, offset: offset, loading: loading,
+    function renderCurrentCue() {
+      var match = lastTime !== null && enabled && available ? cueAt(cues, lastTime - offsetSteps / 2) : null;
+      render(match ? match.text : "");
+    }
+    function clear() { lastTime = null; renderCurrentCue(); }
+    function state() { return { enabled: enabled, offset: offsetSteps / 2, loading: loading,
       available: available, error: error, release: release, count: cues.length }; }
     function announce() { if (status) status(state()); }
     function setTarget(next, preserve) {
       generation += 1;
+      if (!target || !next || cacheKey(target) !== cacheKey(next)) offsetSteps = 0;
       target = next;
       cues = []; loading = false; available = false; error = null; release = "";
       if (!preserve) enabled = false;
-      offset = 0;
       clear(); announce();
     }
     function setEnabled(value) {
       enabled = !!value && available;
-      if (!enabled) render("");
-      else if (lastTime !== null) {
-        var match = cueAt(cues, lastTime - offset);
-        render(match ? match.text : "");
-      }
+      renderCurrentCue();
       announce();
       return enabled;
     }
     function adjust(direction) {
-      if (direction === 0) {
-        offset = 0;
-      } else {
-        var step = Number.isFinite(direction) ? (direction > 0 ? 0.5 : -0.5) : 0;
-        offset = Math.max(-10, Math.min(10, Math.round((offset + step) * 2) / 2));
-      }
-      if (lastTime !== null && enabled && available) {
-        var match = cueAt(cues, lastTime - offset);
-        render(match ? match.text : "");
-      } else if (!enabled || !available) {
-        render("");
-      }
-      announce(); return offset;
+      if (!Number.isFinite(direction)) return offsetSteps / 2;
+      var next = direction === 0 ? 0 : offsetSteps + (direction > 0 ? 1 : -1);
+      if (!Number.isSafeInteger(next) || next === offsetSteps) return offsetSteps / 2;
+      offsetSteps = next;
+      renderCurrentCue();
+      announce(); return offsetSteps / 2;
     }
     function resetOffset() {
       return adjust(0);
     }
     function restore(value) {
       if (!value) return;
-      offset = Math.max(-10, Math.min(10, Math.round((Number(value.offset) || 0) * 2) / 2));
+      var steps = Number.isFinite(value.offset) && Math.round(value.offset * 2);
+      offsetSteps = Number.isSafeInteger(steps) ? steps || 0 : 0;
       enabled = value.enabled === true;
-      if (lastTime !== null && enabled && available) {
-        var match = cueAt(cues, lastTime - offset);
-        render(match ? match.text : "");
-      }
+      renderCurrentCue();
       announce();
     }
     function update(time, reliable) {
-      if (!Number.isFinite(time) || time < 0) { clear(); return; }
-      lastTime = time;
-      lastReliable = !!reliable;
-      if (!enabled || !available || !reliable) { render(""); return; }
-      var match = cueAt(cues, time - offset);
-      render(match ? match.text : "");
+      lastTime = reliable && Number.isFinite(time) && time >= 0 ? time : null;
+      renderCurrentCue();
     }
     function load() {
       if (!target || loading || available) return Promise.resolve(state());
@@ -143,7 +134,7 @@
       if (cached && cached.expires > Date.now()) {
         cues = cached.cues; release = cached.release; available = cues.length > 0;
         error = available ? null : cached.error || "subtitle_unavailable";
-        announce(); return Promise.resolve(state());
+        renderCurrentCue(); announce(); return Promise.resolve(state());
       }
       loading = true; error = null; announce();
       var params = new URLSearchParams({ type: target.type, tmdb_id: String(target.id) });
@@ -165,11 +156,7 @@
         available = cues.length > 0; error = available ? null : "unsupported_subtitle";
         if (available) remember(key, { cues: cues, release: release, expires: Date.now() + 3600000 });
         loading = false;
-        if (lastTime !== null && enabled && available) {
-          var match = cueAt(cues, lastTime - offset);
-          render(match ? match.text : "");
-        }
-        announce(); return state();
+        renderCurrentCue(); announce(); return state();
       }).catch(function (failure) {
         if (myGeneration !== generation) return state();
         loading = false; available = false; cues = []; error = failure.message || "subtitle_unavailable";

@@ -214,6 +214,64 @@
         return true;
       } catch (_error) { return false; }
     }
+    var checkpointKey = "horizon-watch-checkpoint-access-v1";
+    var checkpointRequest = null, lastCheckpointRead = 0;
+    function checkpointAccess() {
+      try {
+        var items = JSON.parse(local.getItem(checkpointKey) || "[]");
+        return Array.isArray(items) ? items.filter(function (item) {
+          return item && /^[a-f0-9]{32}$/.test(item.token) && /^(tv|movie):[1-9]\d{0,8}$/.test(item.asset)
+            && Number.isFinite(item.at) && Date.now() - item.at < 7 * 86400000;
+        }).slice(0, 16) : [];
+      } catch (_error) { return []; }
+    }
+    function checkpointLaunch(url, type, id) {
+      try {
+        var target = new URL(url);
+        if (target.origin !== "https://horizon-video-lab-preview.ali-al-anbari.workers.dev") return url;
+        var random = clock.crypto.getRandomValues(new Uint8Array(16));
+        var token = Array.prototype.map.call(random, function (byte) { return ("0" + byte.toString(16)).slice(-2); }).join("");
+        var asset = type + ":" + id;
+        var items = checkpointAccess().filter(function (item) { return item.asset !== asset; });
+        items.unshift({ token: token, asset: asset, at: Date.now() });
+        local.setItem(checkpointKey, JSON.stringify(items.slice(0, 16)));
+        if (checkpointAccess()[0] && checkpointAccess()[0].token === token) return url + "#checkpoint=" + token;
+      } catch (_error) {}
+      return url;
+    }
+    function syncPlaybackCheckpoints() {
+      if (disposed || doc.hidden || checkpointRequest || Date.now() - lastCheckpointRead < 10000
+          || typeof clock.fetch !== "function") return;
+      var access = checkpointAccess();
+      if (!access.length) return;
+      lastCheckpointRead = Date.now();
+      checkpointRequest = clock.fetch("/api/playback-checkpoints/read", {
+        method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: { "Content-Type": "application/json", "X-Horizon-Action": "playback-checkpoint" },
+        body: JSON.stringify(access.map(function (entry) { return { token: entry.token, asset: entry.asset }; }))
+      }).then(function (response) { return response.ok ? response.json() : null; })
+        .then(function (reply) {
+          if (disposed || !reply || !Array.isArray(reply.batches)) return;
+          var current = checkpointAccess(), affected = Object.create(null);
+          access.forEach(function (entry, index) {
+            var batch = reply.batches[index];
+            if (!Array.isArray(batch) || !current.some(function (next) { return next.token === entry.token; })) return;
+            batch.slice(0, 16).forEach(function (sample) {
+              if (core.mergeEnglishCheckpoint(local, entry, sample)) affected[entry.asset] = true;
+            });
+          });
+          if (!Object.keys(affected).length || contentLibrary !== "standard") return;
+          if (state.view === "watch" && state.watchTab === "for-you") {
+            paintHomepage(core.homepageContinueCandidates(core.readHistory(local), local).filter(function (row) {
+              return !core.isContinueHidden(local, row);
+            }), true);
+          } else if ((state.view === "details" || state.view === "episodes") && state.title
+              && affected[state.title.type + ":" + state.title.id]) {
+            renderActions();
+            syncStartedMarks();
+          }
+        }).catch(function () {}).then(function () { checkpointRequest = null; });
+    }
     function syncRail() {
       var isWatch = state.view === "watch" || ((state.view === "details" || state.view === "episodes") && state.detailSource === "watch");
       var curTab = state.view === "watch" ? state.watchTab : (state.detailSourceTab || "for-you");
@@ -1918,7 +1976,7 @@
         updateHomeSections();
       });
     }
-    function paintHomepage(continueRows) {
+    function paintHomepage(continueRows, reconcile) {
       var previous = homeFocusIdentity(doc.activeElement);
       if (state.watchTab === "for-you") {
         homeDefaultEntry = continueRows[0] ? { row: continueRows[0], group: "continue" } : null;
@@ -1933,21 +1991,56 @@
         card.appendChild(artwork);
         var caption = doc.createElement("span"); caption.className = "home-card-caption";
         caption.appendChild(title); caption.appendChild(context); artwork.appendChild(caption);
-        var fraction = core.episodeProgressFraction(row);
-        if (fraction > 0) { var line = doc.createElement("span"), fill = doc.createElement("span");
-          line.className = "home-progress"; fill.className = "home-progress-fill";
-          fill.style.width = (fraction * 100).toFixed(1) + "%";
-          line.appendChild(fill); artwork.appendChild(line); }
-        card.setAttribute("aria-label", "Continue " + row.title + ", " + context.textContent);
+        updateContinueCard(card, row);
         return card;
       }
+      function updateContinueCard(card, row) {
+        var context = homeContext(row);
+        var caption = card.querySelector(".home-card-caption small");
+        if (caption.textContent !== context) caption.textContent = context;
+        card.setAttribute("aria-label", "Continue " + row.title + ", " + context);
+        var fraction = core.episodeProgressFraction(row);
+        var line = card.querySelector(".home-progress");
+        if (fraction <= 0) { if (line) line.parentNode.removeChild(line); return; }
+        if (!line) {
+          line = doc.createElement("span"); line.className = "home-progress";
+          var fill = doc.createElement("span"); fill.className = "home-progress-fill";
+          line.appendChild(fill); card.querySelector(".poster-art").appendChild(line);
+        }
+        line.firstElementChild.style.width = (fraction * 100).toFixed(1) + "%";
+      }
       var continueHost = get("watch-continue-row");
+      var currentCards = homeCards.continue || [];
+      var rows = continueRows.slice(0, 8);
+      if (reconcile && rows.length === currentCards.length && rows.every(function (row, index) {
+        return currentCards[index].dataset.homeKey === row.type + ":" + row.id;
+      })) {
+        rows.forEach(function (row, index) {
+          var card = currentCards[index];
+          if (JSON.stringify(card.homeEntry.row) === JSON.stringify(row)) return;
+          card.homeEntry.row = row; updateContinueCard(card, row);
+          continueHost.querySelectorAll('.home-card[data-home-index="' + index + '"]').forEach(function (slot) {
+            updateContinueCard(slot, row);
+          });
+          var controller = homeCarousels.continue;
+          if (controller && controller.pool) controller.pool.forEach(function (slot) {
+            if (slot.dataset.homeKey === card.dataset.homeKey) updateContinueCard(slot, row);
+          });
+        });
+        return;
+      }
+      var retained = reconcile ? currentCards : [];
       continueHost.scrollLeft = 0;
       rowCycleIndex["continue"] = 0;
       var continueRow = continueHost.querySelector(".watch-home-track");
       continueRow.replaceChildren();
       if (state.watchTab === "for-you") {
-        continueRows.slice(0, 8).forEach(function (row) {
+        rows.forEach(function (row) {
+          var prior = retained.find(function (card) { return card.dataset.homeKey === row.type + ":" + row.id; });
+          if (prior) {
+            prior.homeEntry.row = row; updateContinueCard(prior, row); continueRow.appendChild(prior);
+            return;
+          }
           var entry = { row: row, group: "continue" };
           continueRow.appendChild(rowCard(entry, function () { openHomeEntry(entry); }));
         });
@@ -1962,8 +2055,11 @@
         if (cards.length) revealHomeWindow(resolveHomeSelection(previous && previous.group === group ? previous : null) || cards[0]);
       });
       updateHomeSections();
-      if (previous && previous.group) { homeReturnFocus = previous; focusHomeTarget(); }
-      else showHomeHero(homeDefaultEntry);
+      if (previous && previous.group && (!reconcile || previous.group === "continue")) {
+        var scroll = get("watch-rows-scroll"), scrollTop = scroll.scrollTop;
+        homeReturnFocus = previous; focusHomeTarget();
+        if (reconcile) scroll.scrollTop = scrollTop;
+      } else if (!reconcile || !homeHeroEntry) showHomeHero(homeDefaultEntry);
     }
     function updateHomeSections() {
       var allKnownGroups = [
@@ -3642,7 +3738,8 @@
       }
       launchingEpisode = true;
       saveView();
-      try { nav.assign(url);
+      try {
+        url = checkpointLaunch(url, "tv", state.title.id);
         var episodeRow = state.season === season && state.episodes.find(function (row) { return row.number === episode; });
         core.writeHistory(local, core.item("tv", state.title.id, state.title.title, season, episode,
           state.subtitle, Date.now(), { poster: state.title.poster, backdrop: state.title.backdrop,
@@ -3650,6 +3747,7 @@
               || state.title.season === season && state.title.episode === episode && state.title.episodeTitle || "",
             tvdbId: state.title.tvdbId }));
         syncStartedMarks();
+        nav.assign(url);
       }
       catch (_error) { launchingEpisode = false; text("episode-status", "Player could not open. Select the episode again."); }
     }
@@ -3678,9 +3776,10 @@
       text("detail-status", "Opening movie in Horizon Video…");
       saveView();
       try {
-        nav.assign(url);
+        url = checkpointLaunch(url, "movie", state.title.id);
         core.writeHistory(local, core.item("movie", state.title.id, state.title.title, null, null,
           "off", Date.now(), { poster: state.title.poster, backdrop: state.title.backdrop }));
+        nav.assign(url);
       } catch (_error) {
         launchingEpisode = false;
         text("detail-status", "Movie player could not open. Select Play to retry.");
@@ -4746,6 +4845,11 @@
     });
     doc.addEventListener("visibilitychange", function () {
       if (doc.hidden && homeMotion) finishHorizontalMotion();
+      if (!doc.hidden) syncPlaybackCheckpoints();
+    });
+    clock.addEventListener("pageshow", function (event) {
+      if (event.persisted) { disposed = false; lastCheckpointRead = 0; }
+      syncPlaybackCheckpoints();
     });
     if (finePointer && root.history && root.history.replaceState && clock.addEventListener) {
       clock.addEventListener("popstate", restoreBrowserView);
@@ -4794,7 +4898,8 @@
             old && old.title || returned.showTitle || "TV Show", returned.season, returned.episode,
             returned.subtitle, writtenAt, returnedArtwork));
           if (acceptedHandoff || acceptedEpisodeProgress) {
-            core.writeActiveEpisode(local, returned.id, {
+            var previousActive = core.readActiveEpisode(local, returned.id);
+            if (!previousActive || previousActive.at <= writtenAt) core.writeActiveEpisode(local, returned.id, {
               season: returned.season,
               episode: returned.episode,
               at: writtenAt
@@ -4853,6 +4958,7 @@
         useMock ? (nav.pathname + "?mock=1") : "/");
     } catch (_error) { /* Storage and history are optional on the TV browser. */ }
     setView("watch"); renderHomepage(); focusHomeTarget();
+    syncPlaybackCheckpoints();
     if (finePointer && root.history && root.history.replaceState) {
       try { root.history.replaceState({ horizonWatchView: state.view, depth: 0 }, "", nav.href);
         historyReady = true;

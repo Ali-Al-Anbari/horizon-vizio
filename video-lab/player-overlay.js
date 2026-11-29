@@ -176,6 +176,9 @@
     var initialRestoreTarget = null;
     var initialRestoreConsumed = false;
     var progressLastWriteAt = 0;
+    var checkpointAsset = isMovie ? "movie:" + currentEpisode.movieId : "tv:" + currentEpisode.showId;
+    var checkpointSync = root.HorizonCheckpointSync
+      && root.HorizonCheckpointSync.create(clock, nav, checkpointAsset, route.fromSearch && !route.invalid);
     function readPlayerProgress(identity) {
       try {
         var parsed = JSON.parse(playerProgressStorage && playerProgressStorage.getItem(PLAYER_PROGRESS_KEY) || "null");
@@ -203,10 +206,17 @@
       if ([providers.VIDBOLT, "vidy", "stellar", "vidzen"].indexOf(provider) < 0 || !playerProgressStorage || !Number.isFinite(position)
           || !Number.isFinite(duration) || duration <= 0 || duration > 10000000
           || position <= 0 || position > duration + 2) return null;
+      // Watch bookmarks require a credible feature/episode timeline. VidBolt
+      // has no content ID, so short pre-roll and preview clocks are excluded.
+      if (checkpointSync && duration < (isMovie ? 1200 : 600)) return null;
       var stamp = Date.now();
-      if (!force && stamp - progressLastWriteAt < 5000) return null;
+      if (!force && stamp - progressLastWriteAt < 15000) {
+        if (checkpointSync) checkpointSync.flush(false);
+        return null;
+      }
       var record = { identity: boltIdentity(), position: Math.min(position, duration), duration: duration,
         updatedAt: stamp, provider: provider, completed: completed === true };
+      if (checkpointSync && !isMovie && currentEpisode.title) record.episodeTitle = currentEpisode.title.slice(0, 160);
       try {
         var parsed = JSON.parse(playerProgressStorage.getItem(PLAYER_PROGRESS_KEY) || "null");
         var items = parsed && parsed.version === 1 && Array.isArray(parsed.items) ? parsed.items : [];
@@ -218,16 +228,27 @@
             record.duration = existing.duration;
           }
         }
+        if (existing && existing.position === record.position && existing.duration === record.duration
+            && existing.completed === record.completed) {
+          if (checkpointSync) checkpointSync.flush(force, force);
+          return existing;
+        }
+        if (existing) record.updatedAt = Math.max(record.updatedAt, existing.updatedAt + 1);
         items = items.filter(function (entry) { return entry && entry.identity !== record.identity; });
         items.unshift(record); items = items.slice(0, 100);
         playerProgressStorage.setItem(PLAYER_PROGRESS_KEY, JSON.stringify({ version: 1, items: items }));
         progressLastWriteAt = stamp;
+        if (checkpointSync) {
+          checkpointSync.remember(record);
+          checkpointSync.flush(force, force);
+        }
         return record;
       } catch (_error) { return null; }
     }
     function confirmedProgressRecord() {
       if (provider === providers.VIDBOLT) {
-        if (!boltSession || boltSession.identity !== boltIdentity()) return null;
+        if (!boltSession || boltSession.identity !== boltIdentity() || boltSession.seekTarget !== null
+            || boltSession.seekUnconfirmed) return null;
         var position = boltLastConfirmed && boltLastConfirmed.identity === boltIdentity()
           ? boltLastConfirmed.position : boltPosition;
         if (boltSession.restoreKind === "resume" && boltSession.restoreResult === "position confirmed"
@@ -236,14 +257,16 @@
             && Math.abs((boltPosition || 0) - Math.max(0, boltSession.restoreBaseline.position - 10)) <= 12) {
           return boltSession.restoreBaseline;
         }
-        if (!Number.isFinite(position) || !Number.isFinite(boltDuration) || boltDuration <= 0 || boltDuration > 10000000
-            || position <= 0 || position > boltDuration + 2) return null;
-        var boltCompleted = boltSession.endedAt !== null
-          || (credibleBoltCompletionTimeline() && position / boltDuration >= 0.95);
-        return { position: Math.min(position, boltDuration), duration: boltDuration,
+        var duration = boltLastConfirmed && boltLastConfirmed.identity === boltIdentity()
+          ? boltLastConfirmed.duration : boltDuration;
+        if (!Number.isFinite(position) || !Number.isFinite(duration) || duration <= 0 || duration > 10000000
+            || position <= 0 || position > duration + 2) return null;
+        var boltCompleted = boltSession.endedAt !== null || (duration >= 60 && position / duration >= 0.95);
+        return { position: Math.min(position, duration), duration: duration,
           updatedAt: Date.now(), provider: "vidbolt", completed: boltCompleted };
       }
       if (["vidy", "stellar", "vidzen"].indexOf(provider) >= 0) {
+        if (labPending || vidzenPending && vidzenPending.command === "seek") return null;
         var minDur = isMovie ? 1200 : 600;
         if (!Number.isFinite(labPosition) || !Number.isFinite(labDuration) || labDuration < minDur
             || labDuration > 10000000 || labPosition <= 0 || labPosition > labDuration + 2) return null;
@@ -253,17 +276,26 @@
       return null;
     }
     function markStoredProgressComplete() {
-      var identity = boltIdentity();
-      var saved = readPlayerProgress(identity);
-      if (!saved || !playerProgressStorage) return;
-      saved.completed = true; saved.updatedAt = Date.now();
+      var saved = readPlayerProgress(boltIdentity());
+      if (saved) storePlayerProgress(saved.position, saved.duration, true, true);
+    }
+    function checkpointCurrent() {
+      var confirmed = confirmedProgressRecord();
+      var prior = confirmed && readPlayerProgress(boltIdentity());
+      return confirmed && storePlayerProgress(confirmed.position, confirmed.duration, confirmed.completed, true,
+        !(prior && prior.completed));
+    }
+    if (checkpointSync && !route.startOver && route.handoffAt > 0 && playerProgressStorage) {
       try {
-        var parsed = JSON.parse(playerProgressStorage.getItem(PLAYER_PROGRESS_KEY) || "null");
-        var items = parsed && Array.isArray(parsed.items) ? parsed.items.filter(function (entry) {
-          return entry && entry.identity !== identity;
-        }) : [];
-        items.unshift(Object.assign({ identity: identity }, saved));
-        playerProgressStorage.setItem(PLAYER_PROGRESS_KEY, JSON.stringify({ version: 1, items: items.slice(0, 100) }));
+        var savedCheckpoints = JSON.parse(playerProgressStorage.getItem(PLAYER_PROGRESS_KEY) || "null");
+        if (savedCheckpoints && savedCheckpoints.version === 1 && Array.isArray(savedCheckpoints.items)) {
+          savedCheckpoints.items.slice(0, 100).filter(function (record) {
+            return record && record.updatedAt >= route.handoffAt && Date.now() - record.updatedAt < 86400000
+                && (record.identity === checkpointAsset || typeof record.identity === "string"
+                  && record.identity.indexOf(checkpointAsset + ":") === 0) && readPlayerProgress(record.identity);
+          }).slice(0, 16).forEach(checkpointSync.remember);
+          checkpointSync.flush(true);
+        }
       } catch (_error) {}
     }
     // VidBolt does not identify the media behind its timeline. A very short
@@ -293,6 +325,22 @@
     var subtitleMode = route.subtitle;
     var independentMenuIndex = 0;
     var independentTimelineEnded = false;
+    var subtitleAsset = isMovie ? "movie:" + currentEpisode.movieId
+      : "tv:" + currentEpisode.showId + ":" + currentEpisode.season + ":" + currentEpisode.episode;
+    var subtitleOffsetsKey = "horizon_subtitle_offsets_v1";
+    var subtitleOffsets = [];
+    try {
+      var storedOffsets = JSON.parse(playerProgressStorage && playerProgressStorage.getItem(subtitleOffsetsKey));
+      if (Array.isArray(storedOffsets)) subtitleOffsets = storedOffsets.slice(0, 32);
+    } catch (_error) {}
+    function saveSubtitleOffset(offset) {
+      subtitleOffsets = subtitleOffsets.filter(function (entry) { return entry && entry.asset !== subtitleAsset; });
+      if (offset !== 0) subtitleOffsets.unshift({ asset: subtitleAsset, offset: offset });
+      if (subtitleOffsets.length > 32) subtitleOffsets.length = 32;
+      try {
+        if (playerProgressStorage) playerProgressStorage.setItem(subtitleOffsetsKey, JSON.stringify(subtitleOffsets));
+      } catch (_error) {}
+    }
     var independentSubtitles = root.HorizonIndependentSubtitles.create({
       caption: get("horizon-caption-text"), fetch: options && options.subtitleFetch || clock.fetch.bind(clock),
       pairFetch: options && options.sessionFetch || (typeof clock.fetch === "function" ? clock.fetch.bind(clock) : null),
@@ -321,13 +369,15 @@
         get("independent-subtitle-english").setAttribute("aria-pressed", value.enabled ? "true" : "false");
         get("independent-subtitle-off").setAttribute("aria-pressed", value.enabled ? "false" : "true");
         get("independent-subtitle-offset").textContent = "Timing: "
-          + (value.offset > 0 ? "+" : "") + value.offset.toFixed(1) + "s · Left / Right to adjust";
+          + (value.offset > 0 ? "+" : "") + value.offset.toFixed(1) + "s · Left earlier / Right later · OK resets";
         get("subtitle-mode").textContent = usesHorizonSubtitles()
           ? value.enabled ? "EN" : "OFF" : subtitleMode.toUpperCase();
       },
     });
     independentSubtitles.setTarget(isMovie ? { type: "movie", id: currentEpisode.movieId }
       : { type: "tv", id: currentEpisode.showId, season: currentEpisode.season, episode: currentEpisode.episode }, false);
+    var savedOffset = subtitleOffsets.find(function (entry) { return entry && entry.asset === subtitleAsset; });
+    independentSubtitles.restore({ offset: savedOffset && savedOffset.offset, enabled: false });
     try {
       var transferred = clock.sessionStorage && clock.sessionStorage.getItem("horizon_subtitle_transfer_v1");
       if (clock.sessionStorage) clock.sessionStorage.removeItem("horizon_subtitle_transfer_v1");
@@ -339,7 +389,7 @@
         var watchEpisodeReturn = savedChoice.fromWatchEpisodeList === true && !isMovie
           && savedChoice.showId === currentEpisode.showId;
         if (savedChoice.expires > Date.now() && (sameOriginReturn || watchEpisodeReturn))
-          independentSubtitles.restore(savedChoice);
+          independentSubtitles.restore({ enabled: savedChoice.enabled, offset: savedOffset && savedOffset.offset });
       }
     } catch (_error) {}
     if (independentSubtitles.state().enabled) independentSubtitles.load();
@@ -531,6 +581,7 @@
     }
     function armLabPending(kind, target, baseline) {
       clearLabPending();
+      independentSubtitles.clear();
       labPending = { kind: kind, target: target, baseline: baseline,
         generation: labGeneration, identity: boltIdentity() };
       labPendingTimer = clock.setTimeout(function () {
@@ -635,6 +686,7 @@
         return;
       }
       vidzenPending = { command: command, target: target, generation: labGeneration };
+      if (command === "seek") independentSubtitles.clear();
       var pending = vidzenPending;
       vidzenPendingTimer = clock.setTimeout(function () {
         if (vidzenPending !== pending) return;
@@ -765,6 +817,8 @@
       s.seekTarget = target;
       s.seekUntil = now() + BOLT_SEEK_GRACE_MS;
       s.seekUnconfirmed = true;
+      s.captionSeekConfirmed = false;
+      independentSubtitles.clear();
       s.restoreResult = "awaiting position confirmation";
       boltSeekPending = true;
       diagnostics.recordCommand("seek");
@@ -789,6 +843,7 @@
         s.pauseIntent = false;
         s.endedAt = null;
         if (replayAfterEnd) {
+          independentTimelineEnded = false;
           clearUpNext();
         }
         initializeBoltVolume(); // ready may have been missed.
@@ -837,16 +892,17 @@
         if (s.seekUnconfirmed) s.seekUnconfirmed = false;
         if (seekArrival) {
           s.seekTarget = null; s.seekUntil = time + 5000;
+          s.captionSeekConfirmed = true;
           if (s.restoreSent) {
             s.restoreResult = "position confirmed";
             if (s.restoreKind === "recovery") {
-              boltLastConfirmed = { identity: s.identity, position: message.currentTime };
+              boltLastConfirmed = { identity: s.identity, position: message.currentTime, duration: s.duration };
               storePlayerProgress(message.currentTime, s.duration, false, true, true);
             }
             s.restoreTarget = null;
             s.restoreSent = false;
           } else {
-            boltLastConfirmed = { identity: s.identity, position: message.currentTime };
+            boltLastConfirmed = { identity: s.identity, position: message.currentTime, duration: s.duration };
             storePlayerProgress(message.currentTime, s.duration, false, true, true);
           }
           if (state === STATES.CONTROLS_VISIBLE) resetIdle();
@@ -861,7 +917,7 @@
           s.suspectedAt = null;
           providerFailed = false;
           s.progressReference = message.currentTime;
-          boltLastConfirmed = { identity: s.identity, position: message.currentTime };
+          boltLastConfirmed = { identity: s.identity, position: message.currentTime, duration: s.duration };
           storePlayerProgress(message.currentTime, s.duration, false, false);
           if (credibleBoltCompletionTimeline() && message.currentTime / s.duration >= 0.95)
             storePlayerProgress(message.currentTime, s.duration, true, true);
@@ -1363,6 +1419,7 @@
         playerShell.classList.add("subtitle-settings-open");
         independentMenuIndex = independentSubtitles.state().enabled ? 1 : 0;
         get("independent-subtitle-menu").hidden = false;
+        independentButtons[2].hidden = provider === providers.YAPGRID;
         if (provider === providers.YAPGRID) independentSubtitles.clear();
         independentButtons.forEach(function (button) { button.tabIndex = button.hidden ? -1 : 0; });
         focus(independentButtons[independentMenuIndex]);
@@ -1408,14 +1465,16 @@
     function independentMenuKey(key) {
       if (key === "Back") { closeMenu(); return; }
       if (key === "ArrowUp" || key === "ArrowDown") {
-        independentMenuIndex = Math.max(0, Math.min(get("independent-subtitle-setup").hidden ? 2 : 3,
-          independentMenuIndex + (key === "ArrowDown" ? 1 : -1)));
+        var step = key === "ArrowDown" ? 1 : -1;
+        var next = independentMenuIndex + step;
+        while (independentButtons[next] && independentButtons[next].hidden) next += step;
+        if (independentButtons[next]) independentMenuIndex = next;
         focus(independentButtons[independentMenuIndex]);
       } else if (key === "ArrowLeft" || key === "ArrowRight") {
         var isTiming = independentMenuIndex === 2 || doc.activeElement === independentButtons[2];
-        if (isTiming) {
+        if (isTiming && !independentButtons[2].hidden) {
           independentMenuIndex = 2;
-          independentSubtitles.adjust(key === "ArrowRight" ? 1 : -1);
+          saveSubtitleOffset(independentSubtitles.adjust(key === "ArrowRight" ? 1 : -1));
           focus(independentButtons[2]);
         }
       } else if (key === "OK") {
@@ -1432,7 +1491,7 @@
           else independentSubtitles.load();
         } else if (isTiming) {
           independentMenuIndex = 2;
-          independentSubtitles.adjust(0);
+          saveSubtitleOffset(independentSubtitles.resetOffset());
         } else {
           try { clock.sessionStorage && clock.sessionStorage.setItem("horizon_video_lab_pair_return_v1",
             "/player-overlay.html" + nav.search); } catch (_error) {}
@@ -1884,12 +1943,14 @@
         try {
           var destination = new URL(url, nav.origin);
           var sameOrigin = destination.origin === nav.origin;
+          if (checkpointSync && sameOrigin && /\/player-overlay\.html$/.test(destination.pathname)
+              && !destination.hash) url += checkpointSync.fragment;
           var watchEpisodeList = !isMovie && destination.searchParams.get("episodes") === "1"
             && destination.hostname === "horizon-universal-search-preview.ali-al-anbari.workers.dev";
           if (sameOrigin || watchEpisodeList) {
             var choice = independentSubtitles.state();
             clock.sessionStorage.setItem("horizon_subtitle_transfer_v1", JSON.stringify({
-              enabled: choice.enabled, offset: choice.offset, expires: Date.now() + 120000,
+              enabled: choice.enabled, expires: Date.now() + 120000,
               fromWatchEpisodeList: watchEpisodeList, showId: currentEpisode.showId }));
           }
         } catch (_error) {}
@@ -1940,10 +2001,7 @@
       return "https://horizon-universal-search-preview.ali-al-anbari.workers.dev/" + query;
     }
     function launchEpisode(target) {
-      var currentConfirmed = confirmedProgressRecord();
-      if (currentConfirmed) {
-        storePlayerProgress(currentConfirmed.position, currentConfirmed.duration, currentConfirmed.completed, true, true);
-      }
+      checkpointCurrent();
       var trail = (route.episodeTrail ? route.episodeTrail + "," : "")
         + currentEpisode.season + ":" + currentEpisode.episode;
       var trailItems = trail.split(",");
@@ -2126,6 +2184,8 @@
       boltSession.seekUntil = now() + BOLT_SEEK_GRACE_MS;
       boltSession.seekTarget = target;
       boltSession.seekUnconfirmed = false;
+      boltSession.captionSeekConfirmed = false;
+      independentSubtitles.clear();
       diagnostics.recordCommand("seek");
       get("command-status").textContent = "";
       get("screen-reader-status").textContent = "Seeking to " + boltClock(target);
@@ -2216,6 +2276,8 @@
           boltSession.seekUntil = now() + BOLT_SEEK_GRACE_MS;
           boltSession.seekTarget = args[0];
           boltSession.seekUnconfirmed = false;
+          boltSession.captionSeekConfirmed = false;
+          independentSubtitles.clear();
         }
       }
       if (sent && provider === providers.VIDRIFT && command === "resume") {
@@ -2430,6 +2492,8 @@
     }
     function dispose() {
       if (disposed) return;
+      checkpointCurrent();
+      if (checkpointSync) checkpointSync.stop();
       disposed = true;
       clearLabPending(); clearVidzenPending();
       playerShell.classList.remove("subtitle-settings-open");
@@ -2627,18 +2691,11 @@
     function unloadFrame() {
       clearConnectionTimer();
       independentSubtitles.clear();
-      if (playbackOnly() && !labPending && labPosition !== null && labDuration !== null)
-        storePlayerProgress(labPosition, labDuration, labDuration > 0 && labPosition / labDuration >= 0.95, true, true);
+      checkpointCurrent();
       labPosition = null;
       labDuration = null;
       labPositionAt = 0;
       labPaused = false;
-      if (provider === providers.VIDBOLT) {
-        var unloadedProgress = confirmedProgressRecord();
-        var unloadedPrior = readPlayerProgress(boltIdentity());
-        if (unloadedProgress) storePlayerProgress(unloadedProgress.position, unloadedProgress.duration,
-          unloadedProgress.completed || !!(unloadedPrior && unloadedPrior.completed), true, !(unloadedPrior && unloadedPrior.completed));
-      }
       clearBoltControlTimer();
       clearBoltWatchdog();
       boltSession = null;
@@ -2841,6 +2898,7 @@
         if (labPending) {
           if (labPending.generation !== labGeneration || labPending.identity !== boltIdentity()) return;
           var confirmedType = message.type === "lab:play" || message.type === "lab:timeupdate"
+            || (labPending.kind === "seek" && message.type === "lab:seeked")
             || (provider === "vidzen" && message.type === "lab:status" && message.paused === false);
           if (credible && confirmedType) {
             labPending.playable = true;
@@ -2899,7 +2957,7 @@
         if (provider === "vidzen" && vidzenPending && vidzenPending.generation === labGeneration && credible) {
           var vp = vidzenPending;
           var confirmed = vp.command === "seek" && (message.type === "lab:timeupdate"
-              || message.type === "lab:status")
+              || message.type === "lab:status" || message.type === "lab:seeked")
               && Math.abs(message.currentTime - vp.target) <= LAB_POSITION_TOLERANCE
             || vp.command === "pause" && (message.type === "lab:pause"
               || message.type === "lab:status" && message.paused === true)
@@ -2926,7 +2984,8 @@
           independentSubtitles.clear();
         } else if (credible && !independentTimelineEnded) {
           independentSubtitles.update(message.currentTime, true);
-        } else {
+        } else if (!message.identityVerified || message.currentTime !== null || message.duration !== null
+            || (message.type !== "lab:play" && message.type !== "lab:pause")) {
           independentSubtitles.update(0, false);
         }
         if (credible) {
@@ -2980,10 +3039,11 @@
           if (message.type === "vidbolt:timeupdate") {
             // A short pre-roll is not an episode timeline. Longer ads cannot be
             // distinguished because VidBolt does not report content identity.
-            var trustedTimeline = boltSession && boltSession.healthy && !boltSession.suspected
+            var trustedTimeline = boltSession && (boltSession.healthy || boltSession.captionSeekConfirmed) && !boltSession.suspected
               && !independentTimelineEnded
               && boltSession.seekTarget === null && !boltSession.seekUnconfirmed
-              && boltSession.duration >= (isMovie ? 1200 : 600);
+              && boltSession.duration >= (isMovie ? 1200 : 600)
+              && message.currentTime <= boltSession.duration + 2;
             independentSubtitles.update(message.currentTime, !!trustedTimeline);
           } else if (message.type === "vidbolt:ended") {
             independentTimelineEnded = true;
@@ -3175,10 +3235,11 @@
     function switchProvider(chosen) {
       if (disposed || state !== STATES.CONTROLS_VISIBLE || activeBatch || route.invalid) return;
       if (providers.compatible(currentEpisode).indexOf(chosen) < 0 || chosen === provider) return;
-      clearLabPending(); clearVidzenPending();
       clearIdle();
-      if (labPosition !== null && labDuration !== null) storePlayerProgress(labPosition, labDuration, labDuration > 0 && labPosition / labDuration >= 0.95, true, true);
       unloadFrame();
+      clearLabPending(); clearVidzenPending();
+      var saved = route.fromSearch && readPlayerProgress(boltIdentity());
+      var resumeAt = saved && !saved.completed ? saved.position : null;
       virtualPaused = null;
       provider = chosen;
       labStatus = "Provider switched; player loading.";
@@ -3215,7 +3276,9 @@
       }
       get("screen-reader-status").textContent = "Switching to " + providerLabel()
         + ". Playback is unverified. Press an arrow to show Horizon controls.";
-      loadProviderFrame();
+      if (chosen === providers.VIDBOLT && resumeAt !== null)
+        boltRestoreRequest = { identity: boltIdentity(), target: resumeAt, kind: "recovery" };
+      loadProviderFrame(resumeAt);
       setOverlayVisible(true);
       focusControl(8);
       resetIdle();
@@ -3383,7 +3446,7 @@
     });
     independentButtons.forEach(function (button, index) {
       button.addEventListener("focus", function () {
-        if (state === STATES.SUBMENU_OPEN && provider === providers.VIDBOLT) independentMenuIndex = index;
+        if (state === STATES.SUBMENU_OPEN && !get("independent-subtitle-menu").hidden) independentMenuIndex = index;
       });
       button.addEventListener("click", function () {
         if (state !== STATES.SUBMENU_OPEN || provider !== providers.VIDBOLT) return;
@@ -3453,6 +3516,9 @@
     });
     clock.addEventListener("resize", renderUpNextTitleOverflow);
     clock.addEventListener("pagehide", dispose);
+    doc.addEventListener("visibilitychange", function () {
+      if (doc.hidden && !disposed) checkpointCurrent();
+    });
     setOverlayVisible(false);
     renderSeekLabels();
     if (desktopWatch) showControls();

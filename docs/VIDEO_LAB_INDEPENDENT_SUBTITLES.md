@@ -1,6 +1,6 @@
-# Video Lab independent VidBolt subtitles
+# Video Lab independent English subtitles
 
-Horizon renders optional English captions above the full-size VidBolt iframe. They use only accepted `vidbolt:timeupdate` events from the current iframe. Captions start Off for a fresh playback session. The explicit choice and ±10-second timing adjustment transfer across same-origin episode navigation and a short return through the Watch episode list; a fresh Watch launch starts Off.
+Horizon renders optional English captions above the current player iframe. VidBolt uses accepted `timeupdate` samples, and Vidy and VidZen use identity-validated playback events. Stellar has a progress bridge. Its Horizon subtitle menu is disabled. YapGrid's iframe lacks a supported parent playback clock for Horizon captions. Captions start Off for a fresh Watch launch. The enabled preference still transfers through supported episode navigation. Timing is saved on the device for the exact movie or episode and survives Resume and provider changes.
 
 ## Retrieval and configuration
 
@@ -14,7 +14,9 @@ SubDL's API quota and terms apply. Confirm that the API plan and subtitle rights
 
 ## Synchronization and limits
 
-The parser accepts SRT and simple WebVTT. A sorted cue array is searched by binary search on each valid timestamp. The caption DOM changes only when the displayed text changes. Pauses and buffering do not advance a separate clock. Captions clear on episode changes, end events, and unreliable timelines. TV timelines shorter than ten minutes and movie timelines shorter than twenty minutes are treated as possible ads and do not show captions; this catches the observed 22-second pre-roll. It cannot identify a longer ad or prove VidBolt's current stream is the requested title because VidBolt's time events carry no content identifier. Out-of-order events from the same live iframe are also indistinguishable from a real seek. The manual offset corrects a constant timing difference, not a mismatched release or frame-rate drift.
+The parser accepts SRT and simple WebVTT. Cue lookup uses the latest trusted playback timestamp minus the signed offset. Left advances captions by 0.5 seconds, Right delays them by 0.5 seconds, and OK resets to zero. Holding Left or Right uses remote repeat. Adjustment immediately reevaluates the cue even while paused. A fixed offset corrects a constant release difference. Different cuts or frame rates can require a matching subtitle file.
+
+The sorted cue array is searched by timestamp and checked for earlier overlaps. The caption DOM only changes when the displayed text changes. Pauses and buffering do not advance a separate clock. Captions clear during unconfirmed seeks, on provider or episode changes, at end events, and when a provider timeline is rejected. Short timelines of less than ten minutes for TV or twenty for movies are treated as possible ads. VidBolt does not tag individual time events with content identity, so duration cannot rule out all ads, alternate cuts, or out-of-order events.
 
 External subtitles are inserted with `textContent`, not HTML. Release names are discovery hints only; VidBolt does not expose its stream release identifier, so an exact release match cannot be confirmed.
 

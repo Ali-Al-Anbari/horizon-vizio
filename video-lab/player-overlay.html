@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.tvmaze.com; frame-src https://yapgrid.com https://cinesrc.st https://vidfast.vc https://vidlink.pro https://embed.vidrift.net https://vidbolt.xyz https://www.vidy.st https://stellar.rip https://embedwave.cc https://apiplayer.ru https://vidzen.fun; object-src 'none'; form-action 'none'; base-uri 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.tvmaze.com https://horizon-universal-search-preview.ali-al-anbari.workers.dev; frame-src https://yapgrid.com https://cinesrc.st https://vidfast.vc https://vidlink.pro https://embed.vidrift.net https://vidbolt.xyz https://www.vidy.st https://stellar.rip https://embedwave.cc https://apiplayer.ru https://vidzen.fun; object-src 'none'; form-action 'none'; base-uri 'none'" />
     <meta name="color-scheme" content="dark" />
     <title>Horizon Video Lab · Player Overlay</title>
     <link rel="icon" href="data:," />
@@ -13,8 +13,9 @@
     <script src="episode-catalog.js?v=vl-2" defer></script>
     <script src="playback-providers.js?v=vl-2" defer></script>
     <script src="player-diagnostics.js" defer></script>
-    <script src="independent-subtitles.js" defer></script>
-    <script src="player-overlay.js?v=vl-5" defer></script>
+    <script src="independent-subtitles.js?v=2" defer></script>
+    <script src="checkpoint-sync.js?v=1" defer></script>
+    <script src="player-overlay.js?v=vl-7" defer></script>
   </head>
   <body>
     <main id="player-shell" class="player-shell">
@@ -87,7 +88,7 @@
             <p id="independent-subtitle-status">Checking English subtitles…</p>
             <button id="independent-subtitle-off" type="button" tabindex="-1">Off</button>
             <button id="independent-subtitle-english" type="button" tabindex="-1">English</button>
-            <button id="independent-subtitle-offset" type="button" tabindex="-1">Timing: 0.0s · Left / Right to adjust</button>
+            <button id="independent-subtitle-offset" type="button" tabindex="-1">Timing: 0.0s · Left earlier / Right later · OK resets</button>
             <button id="independent-subtitle-setup" type="button" tabindex="-1" hidden>Connect Video Lab</button>
           </section>
           <section id="audio-language-menu" class="independent-subtitle-menu audio-language-menu" aria-label="Audio language settings" hidden>

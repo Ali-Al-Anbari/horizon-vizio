@@ -173,6 +173,33 @@
       return parsed && parsed.version === 1 && parsed.items && typeof parsed.items === "object" ? parsed.items : {};
     } catch (_error) { return {}; }
   }
+  function mergeEnglishCheckpoint(storage, launch, sample) {
+    var progress = progressRecord(sample);
+    if (!progress || !["vidbolt", "vidy", "stellar", "vidzen"].includes(progress.provider)
+        || progress.updatedAt < launch.at || typeof sample.identity !== "string") return false;
+    var parts = sample.identity.split(":");
+    if (parts.slice(0, 2).join(":") !== launch.asset
+        || parts.length !== (parts[0] === "tv" ? 4 : 2)) return false;
+    var type = parts[0], id = Number(parts[1]), season = Number(parts[2]), episode = Number(parts[3]);
+    var rows = readHistory(storage, "english");
+    var match = rows.find(function (row) {
+      return row.type === type && row.id === id && (type === "movie" || row.season === season && row.episode === episode);
+    });
+    if (match && match.progress && match.progress.updatedAt >= progress.updatedAt) return false;
+    var titleRow = match || rows.find(function (row) { return row.type === type && row.id === id; });
+    if (!titleRow) return false;
+    var entry = item(type, id, titleRow.title, season, episode, titleRow.subtitle, progress.updatedAt,
+      Object.assign({}, titleRow, { section: "english", episodeTitle: match && match.episodeTitle || safeText(sample.episodeTitle, 160),
+        manualWatched: match ? match.manualWatched : null, manualOnly: !!(match && match.manualOnly), progress: progress }));
+    if (!entry || historyDeletions(storage)[historyKey(entry, "english")] >= launch.at) return false;
+    writeHistory(storage, entry, "english");
+    if (type === "tv") {
+      var active = readActiveEpisode(storage, id, "english");
+      if (!active || active.at < progress.updatedAt) writeActiveEpisode(storage, id,
+        { season: season, episode: episode, at: progress.updatedAt }, "english");
+    }
+    return true;
+  }
   function importHomeSnapshot(storage, snapshot) {
     if (!snapshot || (snapshot.version !== 2 && snapshot.version !== 3) || !Array.isArray(snapshot.items)
         || snapshot.items.length > 6) return 0;
@@ -808,6 +835,7 @@
     readEpisodeCatalog: readEpisodeCatalog, writeEpisodeCatalog: writeEpisodeCatalog,
     progressRecord: progressRecord, validHandoff: validHandoff, item: item,
     readHistory: readHistory, writeHistory: writeHistory, clearHistory: clearHistory,
+    mergeEnglishCheckpoint: mergeEnglishCheckpoint,
     clearProgress: clearProgress, groupedHistory: groupedHistory,
     homeRows: homeRows, homepageHistory: homepageHistory,
     homepageContinueCandidates: homepageContinueCandidates, homepageFinished: homepageFinished,

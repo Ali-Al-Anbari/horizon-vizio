@@ -1,0 +1,15 @@
+.stage iframe { pointer-events: auto; }
+button:disabled { opacity: .48; }
+.stage #caption {
+  top: auto;
+  bottom: 16%;
+  left: 10%;
+  right: 10%;
+  color: #fff;
+  font-size: clamp(20px, 2.1vw, 38px);
+  line-height: 1.4;
+  white-space: pre-line;
+  text-shadow: 0 1px 4px #000, 0 0 6px #000;
+  pointer-events: none;
+}
+#timing { margin: 0; font-variant-numeric: tabular-nums; }

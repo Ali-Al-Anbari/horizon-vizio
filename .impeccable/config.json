@@ -56,6 +56,24 @@
         ],
         "createdAt": "2026-11-24T06:37:11.843Z",
         "reason": "Codex: isolated all reported static findings to History empty-state copy and Settings descriptions. Rendered Chrome checks at 1280x720 and 1920x1080 measured 1.45 and 1.35 respectively, both above the rule threshold."
+      },
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "files": [
+          "video-lab/vaplayer-lab.html"
+        ],
+        "createdAt": "2026-11-30T13:49:54.104Z",
+        "reason": "Agent decision: VAplayer inherits the existing Video Lab Arial and Helvetica stack from embed-lab.css to match adjacent lab screens."
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "video-lab/vaplayer-lab.html"
+        ],
+        "createdAt": "2026-11-30T13:49:59.132Z",
+        "reason": "Agent decision: the flagged stage is the edge-to-edge video viewport. The empty-state text is centered and the caption overlay already has 10 percent side insets, as verified in the 1920x1080 renders."
       }
     ]
   }

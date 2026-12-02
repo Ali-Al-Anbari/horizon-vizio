@@ -92,7 +92,7 @@
     return "Play rejected (" + name + ")" + (message ? ": " + message : "") + ".";
   }
 
-  function createLab(doc, nav) {
+  function createLab(doc, nav, experiment) {
     var get = function (id) { return doc.getElementById(id); };
     var video = get("video");
     if (!video) return null;
@@ -102,15 +102,19 @@
     var time = get("time");
     var sourceLabel = get("source-label");
     var capabilities = get("capabilities");
-    var buttons = BUTTONS.map(get);
-    var focused = SOURCE_KEYS.length + 1;
+    var controlIds = experiment ? experiment.controls : BUTTONS;
+    var buttons = controlIds.map(get);
+    var sourceCount = experiment ? 0 : SOURCE_KEYS.length;
+    var playIndex = controlIds.indexOf("play");
+    var fullscreenIndex = controlIds.indexOf("fullscreen");
+    var focused = playIndex;
     var selected = null;
     var checkpointIndex = 0;
     var disposed = false;
     var viewportFullscreen = false;
     var previousFocus = null;
     var diagnostics = get("diagnostics");
-    var showDiagnostics = /(?:^|[?&])diagnostics=1(?:&|$)/.test(nav.search || "");
+    var showDiagnostics = !experiment && /(?:^|[?&])diagnostics=1(?:&|$)/.test(nav.search || "");
     var recentEvents = [];
     var hls = null, hlsRequest = 0, hlsLibraryPromise = null, hlsFailure = false;
     diagnostics.hidden = !showDiagnostics;
@@ -288,10 +292,16 @@
       try {
         var result = video.play();
         if (result && typeof result.catch === "function") {
-          result.catch(function (error) { record("play-rejected"); say(playErrorText(error)); });
+          result.catch(function (error) {
+            record("play-rejected");
+            say(experiment ? "Playback could not start. Try Reload." : playErrorText(error));
+          });
         }
         say("Play requested. Confirm picture and sound on the TV.");
-      } catch (error) { record("play-threw"); say(playErrorText(error)); }
+      } catch (error) {
+        record("play-threw");
+        say(experiment ? "Playback could not start. Try Reload." : playErrorText(error));
+      }
     }
     function seek(change) {
       if (disposed) return;
@@ -322,7 +332,7 @@
       get("fullscreen").textContent = "Fullscreen";
       var restoreIndex = buttons.indexOf(previousFocus);
       previousFocus = null;
-      focus(restoreIndex < 0 ? SOURCE_KEYS.length + 4 : restoreIndex);
+      focus(restoreIndex < 0 ? fullscreenIndex : restoreIndex);
       say("Fullscreen closed. Playback continues.");
     }
     function toggleFullscreen() {
@@ -333,12 +343,13 @@
       player.classList.add("viewport-fullscreen");
       doc.body.classList.add("video-fullscreen");
       get("fullscreen").textContent = "Exit fullscreen";
-      focus(SOURCE_KEYS.length + 4);
+      focus(fullscreenIndex);
       say("Viewport fullscreen active. Back returns to the Video Lab.");
     }
     function cleanup() {
       if (disposed) return;
       disposed = true;
+      if (experiment) experiment.dispose();
       destroyHls();
       if (viewportFullscreen) {
         viewportFullscreen = false;
@@ -348,8 +359,18 @@
       try { video.pause(); video.removeAttribute("src"); video.load(); }
       catch (_error) { /* Page is leaving; no media work remains. */ }
     }
-    function exit() { if (disposed) return; cleanup(); nav.replace(HORIZON_HOME); }
+    function exit() { if (disposed) return; cleanup(); nav.replace(experiment ? "index.html" : HORIZON_HOME); }
     function activate(index) {
+      if (experiment) {
+        var id = controlIds[index];
+        if (id === "play" && experiment.hasSource()) togglePlay();
+        else if (id === "seek-back") seek(-10);
+        else if (id === "seek-forward") seek(10);
+        else if (id === "fullscreen") toggleFullscreen();
+        else if (id === "exit") exit();
+        else if (experiment.actions[id]) experiment.actions[id]();
+        return;
+      }
       if (index < SOURCE_KEYS.length) choose(SOURCE_KEYS[index]);
       else if (index === SOURCE_KEYS.length) seek(-10);
       else if (index === SOURCE_KEYS.length + 1) togglePlay();
@@ -376,12 +397,12 @@
         else exit();
       } else if (key === "OK") {
         if (!event.repeat) activate(focused);
-      } else if (key === "ArrowUp") focus(viewportFullscreen ? SOURCE_KEYS.length + 1 : 0);
-      else if (key === "ArrowDown") focus(SOURCE_KEYS.length + 1);
-      else if (key === "ArrowLeft") focus(Math.max(viewportFullscreen || focused >= SOURCE_KEYS.length
-        ? SOURCE_KEYS.length : 0, focused - 1));
-      else if (key === "ArrowRight") focus(Math.min(viewportFullscreen || focused >= SOURCE_KEYS.length
-        ? buttons.length - 1 : SOURCE_KEYS.length - 1, focused + 1));
+      } else if (key === "ArrowUp") focus(viewportFullscreen ? playIndex : 0);
+      else if (key === "ArrowDown") focus(playIndex);
+      else if (key === "ArrowLeft") focus(Math.max(viewportFullscreen || focused >= sourceCount
+        ? sourceCount : 0, focused - 1));
+      else if (key === "ArrowRight") focus(Math.min(viewportFullscreen || focused >= sourceCount
+        ? buttons.length - 1 : sourceCount - 1, focused + 1));
     }
 
     buttons.forEach(function (button, index) {
@@ -397,7 +418,8 @@
     video.addEventListener("playing", function () { record("playing"); updatePlay(); say("Playing reported. Confirm picture and audible sound on the TV."); });
     video.addEventListener("pause", updatePlay);
     video.addEventListener("click", function () {
-      if (root.matchMedia && root.matchMedia("(hover: hover) and (pointer: fine)").matches)
+      if ((!experiment || experiment.hasSource()) && root.matchMedia
+          && root.matchMedia("(hover: hover) and (pointer: fine)").matches)
         togglePlay();
     });
     video.addEventListener("timeupdate", updateTime);
@@ -408,7 +430,10 @@
       record("seeked"); updateTime(); say("Seek completed at " + formatTime(video.currentTime) + ".");
     });
     video.addEventListener("ended", function () { record("ended"); updatePlay(); say("Playback reached the end of the selected video."); });
-    video.addEventListener("error", function () { record("error"); if (!disposed) say(mediaErrorText(video.error)); });
+    video.addEventListener("error", function () {
+      record("error");
+      if (!disposed) say(experiment ? errorText(video.error && video.error.code) + ". Try Reload." : mediaErrorText(video.error));
+    });
     root.addEventListener("pagehide", cleanup);
 
     var hint = typeof video.canPlayType === "function" ? function (type) { return video.canPlayType(type) || "no"; }
@@ -426,12 +451,12 @@
         + " · Sintel High@3.0/AAC " + sintelHint + " · HLS Apple MIME " + nativeHls
         + " · HLS x-mpegURL " + hint("application/x-mpegURL") + " · MSE MP4 type " + mseType + ".";
     }
-    choose("mp4");
+    if (!experiment) choose("mp4");
     focus(focused);
     return { choose: choose, activate: activate, cleanup: cleanup, onKey: onKey };
   }
 
   root.HorizonVideoLab = { createLab: createLab, keyName: keyName, seekTarget: seekTarget,
     formatTime: formatTime, errorText: errorText, sources: SOURCES };
-  if (typeof document !== "undefined") createLab(document, location);
+  if (typeof document !== "undefined" && !document.getElementById("vidrift-native-lab")) createLab(document, location);
 })(typeof window !== "undefined" ? window : globalThis);

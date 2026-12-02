@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; frame-src https://vaplayer.ru; object-src 'none'; form-action 'none'; base-uri 'none'" />
+    <title>Horizon Video Lab · VAplayer</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="embed-lab.css" />
+    <link rel="stylesheet" href="vaplayer-lab.css" />
+    <script src="independent-subtitles.js" defer></script>
+    <script src="vaplayer-lab.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header><div><span class="brand">HORIZON VIDEO LAB</span><h1>VAplayer experiment</h1></div></header>
+      <nav aria-label="Experiment controls">
+        <button id="start" type="button" disabled>Load player</button>
+        <button id="reload" type="button" disabled>Reload</button>
+        <button id="captions" type="button" aria-pressed="false" disabled>Horizon subtitles</button>
+        <button id="back" type="button">Back to Video Lab</button>
+      </nav>
+      <section id="stage" class="stage" aria-label="VAplayer">
+        <p id="placeholder">No player loaded</p>
+        <p id="caption" hidden></p>
+      </section>
+      <p id="status" role="status">Experimental playback is disabled.</p>
+      <p id="timing" aria-label="Current time and duration">— / —</p>
+      <p id="caption-status" class="hint"></p>
+    </main>
+  </body>
+</html>

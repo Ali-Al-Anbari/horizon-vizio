@@ -3,6 +3,7 @@
 html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 .player-shell { position: relative; width: 100vw; height: 100vh; overflow: hidden; background: #000; }
 .player-shell:fullscreen, .player-shell:-webkit-full-screen { width: 100vw; height: 100vh; }
+#vidrift-native-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 #player-frame { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
 @media (hover: hover) and (pointer: fine) {
   .player-shell.lab-playback #player-frame { pointer-events: auto; }
@@ -183,6 +184,7 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 .action-row button:hover { background: rgba(255, 255, 255, .16); border-color: rgba(255, 255, 255, .4); }
 .action-row button:focus, .action-row button:focus-visible { outline: 2px solid rgba(255, 255, 255, .95); outline-offset: 3px; border-color: #fff; background: rgba(255, 255, 255, .2); }
 .action-row button svg { display: block; width: clamp(18px, 1.4vw, 24px); height: clamp(18px, 1.4vw, 24px); flex: none; pointer-events: none; }
+.action-row #native-speed { font-size: clamp(12px, .83vw, 16px); line-height: 1; }
 .action-row button::before { content: none !important; }
 .action-row [hidden], .action-row .control-row [hidden] { display: none; }
 .action-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

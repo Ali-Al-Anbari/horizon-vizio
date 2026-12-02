@@ -242,6 +242,17 @@ export function createHardenedRelay(config = {}) {
       },
     }],
   ]);
+  // Programmatic local prototype only. The service entrypoint does not supply this option.
+  if (config.vidriftLab) {
+    const vidrift = config.vidriftLab(strictTlsAgent);
+    providers.set("vidrift-lab", {
+      enabled: vidrift.enabled, supports: id => id === "movie-45745",
+      mediaHosts: () => vidrift.mediaHosts, headers: vidrift.headers,
+      recoverOn: new Set([410]), forceTicketRenewal: true, refreshOnExpiry: true,
+      expiryMarginMs: 0, cacheTtlMs: 90_000, strictRange: true,
+      resolve: (id, force) => vidrift.getPlaybackSource(id, { force }),
+    });
+  }
   const knownAsset = id => [...providers.values()].some(provider => provider.enabled && provider.supports(id));
 
   const descriptorCache = new Map();
@@ -488,6 +499,8 @@ export function createHardenedRelay(config = {}) {
       || new Set(payload.sources).size !== payload.sources.length
       || (payload.work !== null && (typeof payload.work !== "string" || !SOURCE_KEY.test(payload.work)))
       || (payload.provider === "myseed" && (!payload.work
+        || (payload.mediaExpiresAt !== undefined && !Number.isSafeInteger(payload.mediaExpiresAt))))
+      || (payload.provider === "vidrift-lab" && (payload.work !== "vidrift:movie-45745"
         || (payload.mediaExpiresAt !== undefined && !Number.isSafeInteger(payload.mediaExpiresAt))))
       || (payload.provider === "mp4plus" && !/^mp4plus:[a-z0-9]{10,16}$/i.test(payload.work || ""))) return null;
     return payload.provider;
@@ -788,7 +801,8 @@ export function createHardenedRelay(config = {}) {
         provider: record.providerId,
         work: record.work,
         sources: previous?.sources ?? record.sources.map(source => source.key),
-        ...(record.providerId === "myseed" && record.expiresAtMs != null ? { mediaExpiresAt: record.expiresAtMs } : {}),
+        ...(["myseed", "vidrift-lab"].includes(record.providerId) && record.expiresAtMs != null
+          ? { mediaExpiresAt: record.expiresAtMs } : {}),
         sub: auth.subject,
         jti: crypto.randomBytes(8).toString("hex"),
         iat: nowSec,
@@ -810,6 +824,7 @@ export function createHardenedRelay(config = {}) {
         refreshesRemaining: Math.max(0, refreshLimit - refreshes),
         ...(record.work && (id.startsWith("movie-") || record.providerId === "mp4plus") ? { sourceCount: payload.sources.length } : {}),
         relayPath: `/relay?id=${encodeURIComponent(id)}&ticket=${encodeURIComponent(ticket)}`,
+        ...(record.providerId === "vidrift-lab" ? { duration: record.duration } : {}),
       });
     }
 
@@ -825,7 +840,7 @@ export function createHardenedRelay(config = {}) {
     }
 
     if (reqUrl.pathname === "/relay" && (req.method === "GET" || req.method === "HEAD")) {
-      if (!akwam.enabled && !mp4plus.enabled && !myseed.enabled) {
+      if (![...providers.values()].some(provider => provider.enabled)) {
         return sendJson(req, res, 403, { ok: false, error: "proxy_delivery_not_permitted" });
       }
       if (dailyBytesStreamed >= dailyEgressCapBytes) {

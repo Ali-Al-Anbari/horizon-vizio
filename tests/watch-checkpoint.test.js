@@ -73,3 +73,23 @@ test("Watch preserves manual and Arabic state while reconciling a backward seek 
   assert.equal(history.find(row => row.episode === 2).progress.position, 250);
   assert.equal(core.readHistory(storage, "arabic")[0].progress.position, 90);
 });
+
+test("native VidRift checkpoints accept only the authorized English Sintel timeline", async () => {
+  const sintel = { ...sample(42, now, "movie:45745"), provider: "vidrift_native", duration: 889.092 };
+  const env = { LAUNCH_QUEUE: {
+    idFromName: key => key,
+    get: () => ({ writePlaybackCheckpoints: () => true })
+  } };
+  const send = (asset, row) => watchCheckpointApi(request("write", { token, asset, items: [row] }), env, now);
+  assert.equal((await send("movie:45745", sintel)).status, 200);
+  assert.equal((await send("movie:99", { ...sintel, identity: "movie:99" })).status, 400);
+  assert.equal((await send("movie:45745", { ...sintel, duration: 100 })).status, 400);
+  const entries = new Map();
+  const storage = { getItem: key => entries.get(key) || null, setItem: (key, value) => entries.set(key, value) };
+  core.writeHistory(storage, core.item("movie", 45745, "Sintel", null, null, "off", 50), "english");
+  assert.equal(core.mergeEnglishCheckpoint(storage, { asset: "movie:45745", at: 100 }, sintel), true);
+  assert.equal(core.readHistory(storage, "english")[0].progress.position, 42);
+  assert.equal(core.item("movie", 45745, "Sintel", null, null, "off", now, {
+    section: "arabic", progress: sintel,
+  }).progress, null);
+});

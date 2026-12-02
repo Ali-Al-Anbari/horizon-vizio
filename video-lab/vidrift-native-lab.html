@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'" />
+    <title>Horizon Video Lab · VidRift Native MP4</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="video-lab.css" />
+    <link rel="stylesheet" href="vidrift-native-lab.css" />
+    <script src="video-lab.js" defer></script>
+    <script src="independent-subtitles.js" defer></script>
+    <script src="vidrift-native-lab.js" defer></script>
+  </head>
+  <body>
+    <main class="shell" id="vidrift-native-lab">
+      <header class="header">
+        <h1>VidRift Native MP4</h1>
+        <p id="source-label">Sintel · TMDB 45745</p>
+      </header>
+      <section id="player" class="player" aria-label="Native MP4 player">
+        <div class="native-picture">
+          <video id="video" playsinline preload="metadata" aria-label="Sintel"></video>
+          <p id="caption" hidden></p>
+        </div>
+        <nav class="controls" aria-label="Playback controls">
+          <button id="seek-back" type="button">−10 seconds</button>
+          <button id="play" type="button">Play</button>
+          <button id="seek-forward" type="button">+10 seconds</button>
+          <button id="reload" type="button">Reload</button>
+          <button id="volume" type="button">Volume 100%</button>
+          <button id="speed" type="button">Speed 1×</button>
+          <button id="subtitles" type="button" aria-pressed="false">Subtitles</button>
+          <button id="fullscreen" type="button">Fullscreen</button>
+          <button id="exit" type="button">Back to Video Lab</button>
+        </nav>
+      </section>
+      <div class="readout">
+        <p id="status" role="status">Resolving Sintel…</p>
+        <div class="progress-row">
+          <progress id="progress" max="1" value="0" aria-label="Playback progress"></progress>
+          <span id="time">0:00 / --:--</span>
+        </div>
+        <p id="subtitle-status"></p>
+        <p class="credit">Sintel © Blender Foundation · durian.blender.org · CC BY 3.0</p>
+      </div>
+      <p id="capabilities" hidden></p>
+      <div id="diagnostics" hidden></div>
+    </main>
+  </body>
+</html>

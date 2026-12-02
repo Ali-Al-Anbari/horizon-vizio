@@ -201,9 +201,8 @@
                 '</div>' +
                 '<span id="lg-timeline-duration">0:00</span>' +
               '</div>' +
-              '<p id="lg-seek-preview" class="seek-preview" aria-live="polite" hidden></p>' +
               '<div class="control-row primary" aria-label="Playback actions">' +
-                '<button id="lg-player-rew" type="button" tabindex="-1" title="Rewind · Left increases jump">' +
+                '<button id="lg-player-rew" type="button" tabindex="-1" aria-label="Rewind 10s">' +
                   '<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M11 5v14L1 12l10-7zm11 0v14L12 12l10-7z"/></svg>' +
                   '<small id="lg-rewind-label">\u221210s</small>' +
                 '</button>' +
@@ -214,7 +213,7 @@
                   '</svg>' +
                   '<small id="lg-play-pause-label">Play / Pause</small>' +
                 '</button>' +
-                '<button id="lg-player-ff" type="button" tabindex="-1" title="Forward · Right increases jump">' +
+                '<button id="lg-player-ff" type="button" tabindex="-1" aria-label="Forward 10s">' +
                   '<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M2 5v14l10-7L2 5zm11 0v14l10-7-10-7z"/></svg>' +
                   '<small id="lg-forward-label">+10s</small>' +
                 '</button>' +
@@ -405,7 +404,6 @@
     var pTimelineTrack = doc.getElementById("lg-timeline-track");
     var pFill = doc.getElementById("lg-player-track-fill");
     var pPlayhead = doc.getElementById("lg-timeline-playhead");
-    var pSeekPreview = doc.getElementById("lg-seek-preview");
     var pCommandStatus = doc.getElementById("lg-command-status");
     var btnRew = doc.getElementById("lg-player-rew");
     var rewLabel = doc.getElementById("lg-rewind-label");
@@ -471,30 +469,14 @@
     function renderSeekLabels() {
       if (rewLabel) rewLabel.textContent = "\u2212" + SEEK_LABELS[seekLevels.rewind];
       if (ffLabel) ffLabel.textContent = "+" + SEEK_LABELS[seekLevels.forward];
+      if (btnRew) btnRew.setAttribute("aria-label", tr("Rewind") + " " + SEEK_LABELS[seekLevels.rewind]);
+      if (btnFf) btnFf.setAttribute("aria-label", tr("Forward") + " " + SEEK_LABELS[seekLevels.forward]);
     }
 
     function resetSeekSelection() {
       seekLevels.rewind = 0;
       seekLevels.forward = 0;
       renderSeekLabels();
-      if (pSeekPreview) pSeekPreview.hidden = true;
-    }
-
-    function renderSeekPreview(id) {
-      if (!pSeekPreview) return;
-      if (id !== "rewind" && id !== "forward") {
-        pSeekPreview.hidden = true;
-        return;
-      }
-      var sess = state.playerSession;
-      var delta = SEEK_COUNTS[seekLevels[id]] * 10 * (id === "forward" ? 1 : -1);
-      var detail = "";
-      if (sess && sess.durationSec > 0) {
-        var target = Math.max(0, Math.min(sess.durationSec, (sess.positionSec || 0) + delta));
-        detail = " · " + tr("target") + " " + formatTime(target);
-      }
-      pSeekPreview.textContent = tr(delta < 0 ? "Rewind" : "Forward") + " " + SEEK_LABELS[seekLevels[id]] + detail + " · " + tr("OK to confirm");
-      pSeekPreview.hidden = false;
     }
 
     function adjustSeek(id, key) {
@@ -503,11 +485,6 @@
       if (decrease && seekLevels[id] === 0) return false;
       seekLevels[id] = Math.max(0, Math.min(SEEK_COUNTS.length - 1, seekLevels[id] + (increase ? 1 : -1)));
       renderSeekLabels();
-      renderSeekPreview(id);
-      if (pCommandStatus) {
-        pCommandStatus.textContent = (id === "forward" ? tr("Forward") + " " + ffLabel.textContent : tr("Rewind") + " " + rewLabel.textContent) + " · " + tr("OK seeks");
-        pCommandStatus.classList.add("is-seek-help");
-      }
       return true;
     }
 
@@ -547,15 +524,7 @@
       }
       if (selectedControlIdx !== idx) resetSeekSelection();
       selectedControlIdx = idx;
-      var id = CONTROL_IDS[idx];
       if (CONTROLS_ORDER[idx]) focusEl(CONTROLS_ORDER[idx]);
-      if (controlsVisible) {
-        if (id === "rewind" || id === "forward") renderSeekPreview(id);
-        else if (pSeekPreview) pSeekPreview.hidden = true;
-      }
-      if (pCommandStatus && id !== "rewind" && id !== "forward") {
-        pCommandStatus.classList.remove("is-seek-help");
-      }
     }
 
     function showControls(targetIdx) {
@@ -577,7 +546,7 @@
       Array.prototype.forEach.call(overlay.querySelectorAll(".is-focused"), function (n) {
         n.classList.remove("is-focused");
       });
-      if (pCommandStatus) { pCommandStatus.textContent = ""; pCommandStatus.classList.remove("is-seek-help"); }
+      if (pCommandStatus) pCommandStatus.textContent = "";
       if (remoteCapture && state.playerOpen && !(stage && stage.querySelector(".lg-player-status-card"))) {
         try { remoteCapture.focus({ preventScroll: true }); } catch (_e) { remoteCapture.focus(); }
       }
@@ -707,9 +676,6 @@
       if (pFill) pFill.style.width = widthPct;
       if (pPlayhead) pPlayhead.style.left = widthPct;
       if (pTimelineTrack) pTimelineTrack.setAttribute("aria-valuenow", String(Math.round(pct)));
-      if (controlsVisible && (selectedControlIdx === 0 || selectedControlIdx === 2)) {
-        renderSeekPreview(CONTROL_IDS[selectedControlIdx]);
-      }
     }
 
     function closePlayerOverlay() {

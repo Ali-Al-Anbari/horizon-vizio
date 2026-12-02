@@ -102,8 +102,6 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .player-shell.watch-desktop .test-row { flex-wrap: wrap; }
 .test-row button { min-height: 2rem; padding: .2rem .55rem; font-size: clamp(11px, .72vw, 13px); border-color: transparent; background: transparent; color: #d5d9dd; }
 .test-row button:hover, .test-row button:focus { background: rgba(70, 74, 78, .85); }
-.seek-preview { min-height: 1.45rem; margin: .25rem 0 .5rem; text-align: center; color: #fff; font-size: clamp(14px, .95vw, 18px); font-weight: 600; font-variant-numeric: tabular-nums; }
-.seek-preview[hidden] { display: block; visibility: hidden; }
 .test-row [hidden], .up-next[hidden] { display: none; }
 .experimental { margin-top: .35rem; gap: .35rem; flex-wrap: wrap; }
 .experimental[hidden], .experimental [hidden] { display: none; }
@@ -140,7 +138,6 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 .menu-actions { display: flex; gap: .75rem; }
 .menu-actions button { flex: 1; min-height: 3.5rem; padding: .5rem; font-size: clamp(17px, 1.1vw, 21px); }
 .command-status { min-height: 1.1rem; margin: .35rem 0 0; text-align: center; font-size: clamp(11px, .75vw, 14px); color: #c7cdd1; }
-.command-status.is-seek-help { position: absolute; width: 1px; height: 1px; min-height: 0; margin: 0; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 @media (max-width: 1024px) { .overlay-content { padding-inline: 14px; } .secondary { flex-wrap: wrap; } .secondary button { min-height: 2.35rem; } }
 .screen-reader-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .episode-list-placeholder { background: #071321; }
@@ -163,8 +160,6 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 .timeline-track { position: relative; display: block; flex: 1 1 auto; min-width: 0; height: 5px; border-radius: 5px; background: rgba(255, 255, 255, .35); overflow: visible; }
 #timeline-fill { position: absolute; top: 0; left: 0; height: 100%; width: 0; max-width: 100%; border-radius: inherit; background: #4da9ed; pointer-events: none; }
 #timeline-playhead { position: absolute; top: 50%; left: 0; width: 18px; height: 18px; margin-top: -9px; margin-left: -9px; border-radius: 50%; background: #fff; box-shadow: 0 0 4px rgba(0, 0, 0, .5); pointer-events: none; }
-.seek-preview { min-height: 1.3rem; margin: 0 0 .25rem; font-size: clamp(13px, .95vw, 18px); text-shadow: 0 2px 8px #000; }
-.player-dock .seek-preview[hidden] { display: none; }
 .control-row { gap: clamp(20px, 3.5vw, 66px); }
 .control-row button { border: 0; border-radius: 50%; background: transparent; box-shadow: none; color: #fff; }
 .control-row button:hover, .test-row button:hover { background: rgba(255,255,255,.12); }

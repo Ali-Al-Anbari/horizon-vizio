@@ -169,6 +169,7 @@
     var nativeLastTime = 0;
     var nativeGeneration = 0;
     var nativeReady = false;
+    var nativePhase = "idle";
     var nativeRetry = false;
     var nativeResume = 0;
     function isNative() { return provider === VIDRIFT_NATIVE; }
@@ -697,7 +698,6 @@
       if (virtualPaused) {
         virtualPaused.position = target;
         get("command-status").textContent = "";
-        renderSeekPreview(CONTROL_IDS[selected]);
         return;
       }
       unloadFrame();
@@ -1027,31 +1027,6 @@
       get("forward-label").textContent = "+" + SEEK_LABELS[seekLevels.forward];
       get("rewind").setAttribute("aria-label", "Rewind " + SEEK_LABELS[seekLevels.rewind]);
       get("forward").setAttribute("aria-label", "Forward " + SEEK_LABELS[seekLevels.forward]);
-      if (state === STATES.CONTROLS_VISIBLE && (selected === 0 || selected === 2))
-        renderSeekPreview(CONTROL_IDS[selected]);
-    }
-    function renderSeekPreview(id) {
-      var preview = get("seek-preview");
-      if (id !== "rewind" && id !== "forward") { preview.hidden = true; return; }
-      var delta = SEEK_COUNTS[seekLevels[id]] * 10 * (id === "forward" ? 1 : -1);
-      var detail = "";
-      if (isNative() && nativeReady) {
-        detail = " · " + boltClock(Math.max(0, Math.min(nativeVideo.duration, nativeVideo.currentTime + delta)));
-      } else if (provider === providers.VIDBOLT) {
-        if (boltPosition !== null && now() - boltPositionAt <= 15000) {
-          var target = Math.max(0, Math.min(boltDuration !== null && boltDuration > 0
-            ? boltDuration : Infinity, boltPosition + delta));
-          detail = " · " + boltClock(target);
-        }
-      } else if (transportMode() === "virtual" || provider === "vidzen") {
-        var position = virtualPaused ? virtualPaused.position : labPosition;
-        var duration = virtualPaused ? virtualPaused.duration : labDuration;
-        if (virtualPaused || labPositionUsable()) detail = " · "
-          + boltClock(Math.max(0, Math.min(duration, position + delta)));
-      }
-      preview.textContent = (delta < 0 ? "Rewind " : "Forward ")
-        + SEEK_LABELS[seekLevels[id]] + detail;
-      preview.hidden = false;
     }
     function resetSeekSelection() {
       seekLevels.rewind = 0; seekLevels.forward = 0;
@@ -1182,10 +1157,7 @@
         episodeLookupPending = false;
       }
       selected = Math.max(0, Math.min(controls.length - 1, index));
-      var id = CONTROL_IDS[selected];
       if (controls[selected]) focus(controls[selected]);
-      get("command-status").classList.remove("is-seek-help");
-      if (state === STATES.CONTROLS_VISIBLE) renderSeekPreview(id);
     }
     function showControls() {
       if (disposed || state !== STATES.PLAYBACK_HIDDEN) return;
@@ -1195,7 +1167,6 @@
       setOverlayVisible(true);
       focusControl(selected);
       markPause("overlayAt");
-      get("command-status").classList.remove("is-seek-help");
       get("command-status").textContent = "";
       if (!isCommandProvider() && !playbackOnly() && adapter && typeof adapter.open === "function") {
         clearConnectionTimer();
@@ -1238,8 +1209,6 @@
       overlay.classList.remove("is-quick-pause");
       playerShell.classList.remove("is-quick-pause");
       get("command-status").textContent = "";
-      get("command-status").classList.remove("is-seek-help");
-      get("seek-preview").hidden = true;
       if (adapter && typeof adapter.close === "function") adapter.close();
       if (restoreUpNextFocus) {
         if (doc.activeElement !== upNextButtons[0]) focus(upNextButtons[0]);
@@ -2126,8 +2095,7 @@
       var activeSeekInteraction = state === STATES.CONTROLS_VISIBLE
         && (selected === 0 || selected === 2 || boltSeekPending
           || (labPending && labPending.kind === "seek")
-          || (vidzenPending && vidzenPending.command === "seek")
-          || !get("seek-preview").hidden);
+          || (vidzenPending && vidzenPending.command === "seek"));
       upNextTarget = next;
       get("up-next-identity").textContent = "S" + next.season + " E" + next.episode;
       get("up-next-name").textContent = next.title || "";
@@ -2340,7 +2308,6 @@
     }
     function activateControl() {
       var id = CONTROL_IDS[selected];
-      get("command-status").classList.remove("is-seek-help");
       if (id.indexOf("experiment-") === 0) { activateExperimental(id); return; }
       if (isNative() && selected <= 2) {
         if (!nativeReady) return;
@@ -2806,13 +2773,25 @@
     }
     function reloadProvider() {
       if (disposed || route.invalid || activeBatch) return;
+      if (isNative()) {
+        if (nativePhase === "idle") {
+          var saved = readPlayerProgress(boltIdentity());
+          loadNative(saved && !saved.completed ? saved.position : nativeResume, false);
+        } else if (nativeReady && nativeVideo.paused && !nativeVideo.ended) {
+          playNative();
+        }
+        // The current request or buffered stream can finish without another lookup.
+        if (state === STATES.PLAYBACK_HIDDEN) showControls();
+        focusControl(11);
+        return;
+      }
       clearLabPending(); clearVidzenPending();
       if (virtualPaused && (provider === "vidy" || provider === "stellar")) {
         focusControl(11);
         get("command-status").textContent = "";
         return;
       }
-      var checkpoint = isNative() && nativeReady ? nativeVideo.currentTime : labPosition !== null && labDuration !== null ? labPosition
+      var checkpoint = labPosition !== null && labDuration !== null ? labPosition
         : readPlayerProgress(boltIdentity()) && readPlayerProgress(boltIdentity()).position;
       unloadFrame();
       loadProviderFrame(checkpoint, true);
@@ -2828,6 +2807,7 @@
       clearNativeStall();
       nativeLastTime = 0;
       nativeReady = false;
+      nativePhase = "idle";
       nativeVideo.hidden = true;
       nativeVideo.pause();
       nativeVideo.removeAttribute("src");
@@ -2836,6 +2816,26 @@
     function clearNativeStall() {
       if (nativeStallTimer !== null) clock.clearTimeout(nativeStallTimer);
       nativeStallTimer = null;
+    }
+    function nativeBufferAhead() {
+      var position = nativeVideo.currentTime;
+      for (var i = 0; i < nativeVideo.buffered.length; i += 1) {
+        if (nativeVideo.buffered.start(i) <= position + 0.05 && nativeVideo.buffered.end(i) >= position)
+          return nativeVideo.buffered.end(i) - position;
+      }
+      return 0;
+    }
+    function watchNativeStall() {
+      if (!isNative() || nativePhase !== "playing" || disposed || nativeVideo.paused
+          || nativeStallTimer !== null) return;
+      var buffer = nativeBufferAhead();
+      nativeStallTimer = clock.setTimeout(function () {
+        nativeStallTimer = null;
+        if (!isNative() || nativePhase !== "playing" || nativeVideo.paused || nativeVideo.ended || disposed) return;
+        // Let Chrome finish a Range request that is delivering data at the playhead.
+        if (nativeBufferAhead() > buffer) watchNativeStall();
+        else recoverNative("VidRift playback stalled.");
+      }, 18000);
     }
     function recoverNative(message) {
       if (nativeRetry) { nativeFailed(message); return; }
@@ -2874,15 +2874,21 @@
       loading("Finding the VidRift video…");
       var generation = nativeGeneration;
       nativeRequest = new clock.AbortController();
-      nativeTimer = clock.setTimeout(function () { nativeFailed("VidRift video startup timed out."); }, 40000);
+      nativePhase = "resolve";
+      nativeTimer = clock.setTimeout(function () {
+        nativeFailed(nativePhase === "resolve" ? "VidRift source lookup timed out."
+          : nativePhase === "metadata" ? "VidRift video metadata timed out." : "VidRift video startup timed out.");
+      }, 40000);
       vidriftSource.resolve(clock, nativeRequest.signal).then(function (source) {
         if (disposed || generation !== nativeGeneration) return;
-        loading("Loading the VidRift video…");
+        nativeRequest = null;
+        nativePhase = "metadata";
+        loading("Loading VidRift video metadata…");
         nativeVideo.src = source;
         nativeVideo.playbackRate = speed;
         renderNativeSpeed();
       }).catch(function () {
-        if (!disposed && generation === nativeGeneration) nativeFailed("VidRift video is unavailable.");
+        if (!disposed && generation === nativeGeneration) nativeFailed("VidRift source is unavailable.");
       });
     }
     function loadProviderFrame(resumeAt, recovering) {
@@ -3228,8 +3234,6 @@
               boltDuration = message.duration;
             }
             renderTimeline();
-            if (state === STATES.CONTROLS_VISIBLE && (selected === 0 || selected === 2))
-              renderSeekPreview(CONTROL_IDS[selected]);
             if (boltSeekPending && boltSession && boltSession.seekTarget === null) {
               boltSeekPending = false;
             }
@@ -3547,7 +3551,6 @@
       button.addEventListener("focus", function () {
         if (state !== STATES.CONTROLS_VISIBLE || button.hidden) return;
         selected = index;
-        renderSeekPreview(CONTROL_IDS[index]);
         resetIdle();
       });
       button.addEventListener("click", function () {
@@ -3613,6 +3616,8 @@
         if (!sintelDuration(nativeVideo.duration)) { nativeFailed("VidRift returned an unexpected video."); return; }
         if (nativeResume > 0 && nativeResume < nativeVideo.duration - 2) nativeVideo.currentTime = nativeResume;
         nativeReady = true;
+        nativePhase = "start";
+        loading("Buffering the VidRift video…");
         playNative();
       });
       function updateNative() {
@@ -3624,6 +3629,7 @@
         if (!isNative() || !nativeReady || disposed) return;
         clock.clearTimeout(nativeTimer);
         clearNativeStall();
+        nativePhase = "playing";
         get("player-loading").hidden = true;
         get("episode-caption").textContent = "Movie";
         renderBoltPlayPause(); resetIdle(); updateNative();
@@ -3646,16 +3652,8 @@
           checkpointCurrent(); updateNative(); renderBoltPlayPause(); resetIdle();
         });
       });
-      ["waiting", "stalled"].forEach(function (eventName) {
-        nativeVideo.addEventListener(eventName, function () {
-          if (!isNative() || !nativeReady || disposed || nativeVideo.paused || nativeStallTimer !== null) return;
-          nativeStallTimer = clock.setTimeout(function () {
-            nativeStallTimer = null;
-            if (isNative() && nativeReady && !nativeVideo.paused && !nativeVideo.ended && !disposed)
-              recoverNative("VidRift playback stalled.");
-          }, 18000);
-        });
-      });
+      nativeVideo.addEventListener("waiting", watchNativeStall);
+      nativeVideo.addEventListener("stalled", watchNativeStall);
       nativeVideo.addEventListener("error", function () {
         if (!isNative() || nativeVideo.hidden || disposed) return;
         var error = nativeVideo.error;

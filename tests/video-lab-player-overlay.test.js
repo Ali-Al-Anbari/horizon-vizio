@@ -110,7 +110,7 @@ function fixtureResolver() {
 
 function setup({ search = "?sub=on", adapter = null, animationFrame = true, episodeResolver = fixtureResolver(),
   desktop = false, fullscreenOutcome = "allow", progressStorage = null, subtitleFetch = null, sessionFetch = null,
-  subtitleSessionStorage = null, referrer = "" } = {}) {
+  subtitleSessionStorage = null, referrer = "", vidrift = null } = {}) {
   const nodes = new Map();
   const documentEvents = {};
   const windowEvents = {};
@@ -192,6 +192,22 @@ function setup({ search = "?sub=on", adapter = null, animationFrame = true, epis
     clearTimeout(id) { timers.delete(id); },
   };
   if (sessionFetch) window.fetch = sessionFetch;
+  if (vidrift) {
+    window.fetch = sessionFetch || (() => Promise.resolve({ ok: false }));
+    window.AbortController = AbortController;
+    window.HorizonVidRiftSource = { available: async () => true, resolve: vidrift,
+      validDuration: duration => Math.abs(duration - 889.092) <= 2 };
+    const video = node("vidrift-native-video");
+    Object.assign(video, {
+      paused: true, currentTime: 0, readyState: 0, duration: 889.092, bufferEnd: 0, playbackRate: 1,
+      pause() { this.paused = true; },
+      play() { this.paused = false; return Promise.resolve(); },
+      load() { this.readyState = 0; },
+      buffered: { length: 1, start: () => 0, end: () => video.bufferEnd },
+    });
+    nodes.set(video.id, video);
+    nodes.set("native-speed", node("native-speed"));
+  }
   if (animationFrame) {
     window.requestAnimationFrame = handler => window.setTimeout(handler, 16);
     window.cancelAnimationFrame = id => window.clearTimeout(id);
@@ -434,20 +450,58 @@ test("hidden Watch overlay has no transparent pointer capture layer", () => {
   assert.equal(app.get("player-shell").classList.contains("controls-open"), false);
 });
 
-test("seek preview displays all acceleration levels and a validated VidBolt target", () => {
+test("seek controls keep accessible levels without hover or focused preview text", () => {
+  assert.doesNotMatch(html, /id="seek-preview"|id="(?:rewind|forward)"[^>]*title=/);
   const app = setup({ search: "?type=movie&id=550&provider=vidbolt" });
   app.message({ type: "timeupdate", time: 120 }, "https://vidbolt.xyz");
   app.key("ArrowUp"); app.key("ArrowRight");
-  const preview = app.get("seek-preview");
-  assert.equal(preview.hidden, false);
-  assert.match(preview.textContent, /Forward 10s · 2:10/);
+  assert.equal(app.get("forward").getAttribute("aria-label"), "Forward 10s");
   for (const level of ["30s", "1m", "2m", "5m", "10m"]) {
     app.key("ArrowRight", true);
-    assert.match(preview.textContent, new RegExp("Forward " + level));
+    assert.equal(app.get("forward").getAttribute("aria-label"), "Forward " + level);
   }
   assert.equal(app.posted.filter(item => item.data.type === "seek").length, 0);
-  app.get("diagnostics-open").focus();
-  assert.equal(preview.hidden, true);
+});
+
+test("VidRift Reload retains an active source and recovery waits for stalled buffering", async () => {
+  let lookups = 0;
+  let finishLookup;
+  const app = setup({ search: "?type=movie&id=45745&provider=vidbolt&from=search", desktop: true,
+    vidrift() { lookups += 1; return new Promise(resolve => { finishLookup = resolve; }); } });
+  await Promise.resolve();
+  chooseProvider(app, "VidRift Native MP4");
+  app.get("recover-provider").click();
+  assert.equal(lookups, 1, "Reload does not cancel source resolution");
+
+  const video = app.get("vidrift-native-video");
+  const source = "https://example.invalid/sintel.mp4";
+  async function finishStartup() {
+    finishLookup(source);
+    await Promise.resolve();
+    video.readyState = 1;
+    video.fire("loadedmetadata");
+    video.fire("playing");
+  }
+  await finishStartup();
+  const sourceChanges = video.sourceChanges;
+  app.get("recover-provider").click();
+  assert.equal(lookups, 1);
+  assert.equal(video.src, source);
+  assert.equal(video.sourceChanges, sourceChanges, "Reload preserves the existing buffer");
+
+  video.currentTime = video.bufferEnd = 20;
+  video.fire("waiting");
+  video.bufferEnd = 22;
+  app.advance(18000);
+  assert.equal(lookups, 1, "a growing buffer prevents recovery from discarding the source");
+  app.advance(18000);
+  assert.equal(lookups, 2, "a sustained stall permits one new lookup");
+  await finishStartup();
+  video.fire("waiting");
+  app.advance(18000);
+  assert.equal(lookups, 2, "a second stall does not retry indefinitely");
+  assert.equal(video.src, "");
+  assert.match(app.get("player-loading").textContent, /stalled.*Reload/);
 });
 
 test("reference timeline uses only matching fresh VidBolt position and duration", () => {
@@ -1680,7 +1734,6 @@ test("VidBolt subtitle menu is D-pad accessible, defaults Off, adjusts timing, a
   assert.match(app.get("independent-subtitle-offset").textContent, /0\.0s/);
   assert.equal(app.document.activeElement.id, "independent-subtitle-offset");
   // Seeking was never triggered inside the submenu
-  assert.equal(app.get("seek-preview").hidden, true);
   app.key("Backspace");
   assert.equal(app.state(), "CONTROLS_VISIBLE");
   assert.equal(app.document.activeElement.id, "subtitles");
@@ -2883,12 +2936,11 @@ test("VidBolt Left/Right use YapGrid levels and OK commits one absolute seek", (
   app.key("ArrowLeft");
   assert.equal(app.document.activeElement.id, "rewind");
   app.key("ArrowLeft");
-  assert.match(app.get("seek-preview").textContent, /Rewind 30s · 14:30/);
+  assert.equal(app.get("rewind").getAttribute("aria-label"), "Rewind 30s");
   for (const label of ["1m", "2m", "5m", "10m"]) {
     app.key("ArrowLeft", true);
     assert.equal(app.get("rewind-label").textContent, "−" + label);
   }
-  assert.match(app.get("seek-preview").textContent, /5:00/);
   assert.equal(app.posted.filter(item => item.data.type === "seek").length, 0);
   app.keyup("ArrowLeft");
   assert.equal(app.posted.filter(item => item.data.type === "seek").length, 0);

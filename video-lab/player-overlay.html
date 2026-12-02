@@ -7,7 +7,7 @@
     <meta name="color-scheme" content="dark" />
     <title>Horizon Video Lab · Player Overlay</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="player-overlay.css?v=vl-6" />
+    <link rel="stylesheet" href="player-overlay.css?v=vl-7" />
     <script src="focus-lease.js" defer></script>
     <script src="player-bridge-client.js" defer></script>
     <script src="episode-catalog.js?v=vl-2" defer></script>
@@ -16,13 +16,13 @@
     <script src="independent-subtitles.js?v=2" defer></script>
     <script src="checkpoint-sync.js?v=2" defer></script>
     <script src="vidrift-watch-source.js" defer></script>
-    <script src="player-overlay.js?v=vl-8" defer></script>
+    <script src="player-overlay.js?v=vl-9" defer></script>
   </head>
   <body>
     <main id="player-shell" class="player-shell">
       <iframe id="player-frame" title="YapGrid video player" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen
         referrerpolicy="no-referrer" tabindex="-1"></iframe>
-      <video id="vidrift-native-video" playsinline preload="metadata" hidden></video>
+      <video id="vidrift-native-video" playsinline preload="auto" hidden></video>
       <div id="control-mask-top" class="control-mask control-mask-top" aria-hidden="true"></div>
       <div id="control-mask-bottom" class="control-mask control-mask-bottom" aria-hidden="true"></div>
       <div class="horizon-caption" aria-live="off"><span id="horizon-caption-text" hidden></span></div>
@@ -42,11 +42,10 @@
           <div id="playback-timeline" class="playback-timeline" aria-label="Reported playback progress" hidden>
             <span id="timeline-current">0:00</span><div class="timeline-track" aria-hidden="true"><span id="timeline-fill"></span><span id="timeline-playhead"></span></div><span id="timeline-duration">0:00</span>
           </div>
-          <p id="seek-preview" class="seek-preview" aria-live="polite" hidden></p>
           <div class="control-row primary" aria-label="Playback actions">
-            <button id="rewind" type="button" tabindex="-1" title="Rewind · Left increases jump"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M11 5v14L1 12l10-7zm11 0v14L12 12l10-7z"/></svg><small id="rewind-label">−10s</small></button>
+            <button id="rewind" type="button" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M11 5v14L1 12l10-7zm11 0v14L12 12l10-7z"/></svg><small id="rewind-label">−10s</small></button>
             <button id="play-pause" type="button" tabindex="-1" title="Play or pause"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path class="play-symbol" d="M5 4v16l14-8z" fill="currentColor" stroke="none"/><path class="pause-symbol" d="M7 5v14M17 5v14" stroke-width="4"/></svg><small id="play-pause-label">Play / Pause</small></button>
-            <button id="forward" type="button" tabindex="-1" title="Forward · Right increases jump"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M2 5v14l10-7L2 5zm11 0v14l10-7-10-7z"/></svg><small id="forward-label">+10s</small></button>
+            <button id="forward" type="button" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M2 5v14l10-7L2 5zm11 0v14l10-7-10-7z"/></svg><small id="forward-label">+10s</small></button>
           </div>
           <div class="action-row" aria-label="More player actions">
           <div class="control-row secondary" aria-label="Episode and player actions">

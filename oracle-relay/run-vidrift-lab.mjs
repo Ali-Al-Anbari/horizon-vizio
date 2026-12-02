@@ -45,9 +45,9 @@ export async function startVidRiftLab({ port = 8797, descriptorPath, hosts = [],
   server.removeListener("request", relayHandler);
   let origin;
   let directLookup;
-  function json(res, status, data) {
+  function json(res, status, data, timing) {
     res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store",
-      "Referrer-Policy": "no-referrer" });
+      "Referrer-Policy": "no-referrer", ...(timing ? { "Server-Timing": timing } : {}) });
     res.end(JSON.stringify(data));
   }
   server.on("request", async (req, res) => {
@@ -80,9 +80,16 @@ export async function startVidRiftLab({ port = 8797, descriptorPath, hosts = [],
         if (serviceRequest && data.delivery !== "direct") return json(res, 400, {});
         if (data.delivery === "direct") {
           if (!direct || data.previous != null) return json(res, 403, { error: "direct_not_enabled" });
+          const started = performance.now();
+          const elapsed = () => Math.round(performance.now() - started);
           directLookup ||= resolveVidRiftDirect().finally(() => { directLookup = null; });
-          try { return json(res, 200, await directLookup); }
-          catch { return json(res, 502, { error: "direct_source_unavailable" }); }
+          try {
+            const source = await directLookup;
+            return json(res, 200, source, "vidrift;dur=" + elapsed());
+          } catch (error) {
+            const stage = ["browser", "document", "title", "media"].includes(error.stage) ? error.stage : "unknown";
+            return json(res, 502, { error: "direct_source_unavailable" }, "vidrift;dur=" + elapsed() + ";desc=" + stage);
+          }
         }
         const endpoint = new URL("/ticket", origin);
         endpoint.searchParams.set("id", VIDRIFT_ASSET);

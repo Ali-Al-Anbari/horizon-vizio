@@ -189,6 +189,14 @@ test("Delayed free availability for الحريفة suppresses WATCH IT and one P
       assert.equal(await page.locator(".lg-player-status-card").count(), 0);
       assert.deepEqual(tickets, [{ episodeId: "movie-1197989" }]);
       assert.ok(mediaRequests.some(range => range.startsWith("bytes=")));
+      for (const id of ["lg-player-rew", "lg-player-ff"]) {
+        const control = page.locator("#" + id);
+        await control.hover();
+        await control.focus();
+        assert.equal(await control.getAttribute("title"), null);
+        assert.match(await control.getAttribute("aria-label"), /10s/);
+      }
+      assert.equal(await page.locator(".seek-preview").count(), 0);
       await page.locator("#lg-player-playpause").click();
       assert.equal(await video.evaluate(video => video.paused), true);
       await video.evaluate(video => { video.currentTime = 15; });

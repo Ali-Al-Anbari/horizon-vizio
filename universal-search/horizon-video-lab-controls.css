@@ -249,21 +249,6 @@
   box-shadow: 0 0 0 3px #ffffff, 0 0 18px 5px rgba(56, 189, 248, 0.88), 0 4px 14px rgba(0, 0, 0, 0.85);
 }
 
-#lg-player-overlay .seek-preview {
-  min-height: 1.3rem;
-  margin: 0 0 .25rem;
-  text-align: center;
-  color: #fff;
-  font-size: clamp(13px, .95vw, 18px);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  text-shadow: 0 2px 8px #000;
-}
-
-#lg-player-overlay .player-dock .seek-preview[hidden] {
-  display: none;
-}
-
 #lg-player-overlay .control-row {
   display: flex;
   justify-content: center;
@@ -501,18 +486,6 @@
 
 #lg-player-overlay .command-status:empty {
   display: none;
-}
-
-#lg-player-overlay .command-status.is-seek-help {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
 }
 
 /* Chromium 79 (LG webOS 6.x) lacks flexbox `gap:` (Chromium 84+): exact margin fallbacks */

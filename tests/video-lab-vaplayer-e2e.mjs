@@ -3,13 +3,14 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { startVAplayerLab } from "../experiments/run-vaplayer-lab.mjs";
 
 const lab = "http://localhost:8797";
 const provider = "https://vaplayer.ru";
 const assets = new URL("../video-lab/", import.meta.url);
 const entry = lab + "/vaplayer-lab.html";
 const key = "horizon-video-lab-vaplayer-progress-v1";
-const script = await readFile(new URL("vaplayer-lab.js", assets), "utf8");
+const html = await readFile(new URL("vaplayer-lab.html", assets), "utf8");
 
 test("VAplayer stays gated and processes only validated fixture telemetry in an isolated lab", async () => {
   const browser = await chromium.launch({ channel: "chrome", ignoreDefaultArgs: ["--disable-popup-blocking"] });
@@ -34,9 +35,9 @@ test("VAplayer stays gated and processes only validated fixture telemetry in an 
             <p>VAplayer contract fixture</p><button>Fixture player control</button>` });
       }
       if (url.origin !== lab) return route.abort();
-      if (url.pathname === "/vaplayer-lab.js") return route.fulfill({
-        contentType: "text/javascript",
-        body: enabled ? script.replace("var ENABLE_VAPLAYER = false", "var ENABLE_VAPLAYER = true") : script
+      if (url.pathname === "/vaplayer-lab.html") return route.fulfill({
+        contentType: "text/html",
+        body: enabled ? html.replace("<main>", '<main data-embed-mode="sandboxed">') : html
       });
       if (url.pathname === "/api/subtitles") return route.fulfill({ json: {
         text: "WEBVTT\n\n00:01:35.000 --> 00:01:42.000\nFixture caption"
@@ -153,4 +154,55 @@ test("VAplayer stays gated and processes only validated fixture telemetry in an 
   } finally {
     await browser.close();
   }
+});
+
+test("unsandboxed VAplayer requires the isolated launcher and validates the approved short-film timeline", async t => {
+  const disabled = await startVAplayerLab({ port: 0 });
+  const enabled = await startVAplayerLab({ enabled: true, port: 0 });
+  t.after(() => Promise.all([disabled.close(), enabled.close()]));
+  const browser = await chromium.launch({ channel: "chrome" });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const path = "/vaplayer-lab.html?type=movie&id=45745";
+  const visits = [];
+  await page.route(provider + "/**", route => {
+    visits.push(new URL(route.request().url()));
+    return route.fulfill({ contentType: "text/html", body: "<button>Provider fixture</button>" });
+  });
+  await page.goto(disabled.origin + path + "&enabled=1");
+  assert.equal(await page.locator("#start").isDisabled(), true);
+  assert.equal(visits.length, 0);
+  await page.goto(enabled.origin + "/vaplayer-lab.html?type=movie&id=550");
+  assert.equal(await page.locator("#start").isDisabled(), true);
+  const response = await page.goto(enabled.origin + path + "&startAt=10");
+  assert.match(response.headers()["content-security-policy"], /frame-ancestors 'none'/);
+  assert.match(response.headers()["permissions-policy"], /camera=\(\)/);
+  assert.equal(response.headers()["cross-origin-opener-policy"], "same-origin");
+  assert.equal(response.headers()["set-cookie"], undefined);
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await page.locator("#start").evaluate(button => document.activeElement === button), true);
+  await page.keyboard.press("Enter");
+  await page.frameLocator("iframe").getByRole("button").waitFor();
+  assert.equal(await page.locator("iframe").getAttribute("sandbox"), null);
+  assert.match(await page.locator("iframe").getAttribute("allow"), /fullscreen https:\/\/vaplayer\.ru/);
+  assert.equal(visits.at(-1).searchParams.get("startAt"), "10");
+  async function send(position, duration, id = 45745) {
+    const frame = page.frames().find(child => child.parentFrame());
+    await frame.evaluate(({ position, duration, id, origin }) => parent.postMessage({
+      type: "PLAYER_EVENT", data: { player_status: "playing", player_info: { mediaType: "movie", tmdb: id },
+        player_progress: position, player_duration: duration }
+    }, origin), { position, duration, id, origin: enabled.origin });
+  }
+  await send(5, 889, 10378);
+  await send(10, 60);
+  await send(10, 889);
+  assert.equal(await page.locator("#timing").textContent(), "— / —");
+  await send(15, 889);
+  await page.getByText("0:15 / 14:49", { exact: true }).waitFor();
+  await page.locator("#reload").click();
+  await page.frameLocator("iframe").getByRole("button").waitFor();
+  assert.equal(visits.at(-1).searchParams.get("resumeAt"), "15");
+  await page.keyboard.press("Escape");
+  await page.waitForURL(enabled.origin + "/index.html");
+  assert.equal(page.frames().length, 1);
 });

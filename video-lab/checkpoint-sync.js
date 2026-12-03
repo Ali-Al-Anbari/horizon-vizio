@@ -13,9 +13,7 @@
     if (clock.addEventListener) clock.addEventListener("online", onOnline);
 
     function remember(record) {
-      var sintel = asset === "movie:45745" && record.identity === asset
-        && record.provider === "vidrift_native" && Math.abs(record.duration - 889.092) <= 2;
-      if (!sintel && record.duration < (asset.indexOf("tv:") === 0 ? 600 : 1200)) return;
+      if (record.duration < (asset.indexOf("tv:") === 0 ? 600 : 1200)) return;
       var old = pending.get(record.identity);
       if (!old || old.updatedAt < record.updatedAt) pending.set(record.identity, record);
       if (pending.size > 16) pending.delete(pending.keys().next().value);

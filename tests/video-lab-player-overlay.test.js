@@ -110,7 +110,7 @@ function fixtureResolver() {
 
 function setup({ search = "?sub=on", adapter = null, animationFrame = true, episodeResolver = fixtureResolver(),
   desktop = false, fullscreenOutcome = "allow", progressStorage = null, subtitleFetch = null, sessionFetch = null,
-  subtitleSessionStorage = null, referrer = "", vidrift = null } = {}) {
+  subtitleSessionStorage = null, referrer = "" } = {}) {
   const nodes = new Map();
   const documentEvents = {};
   const windowEvents = {};
@@ -192,22 +192,6 @@ function setup({ search = "?sub=on", adapter = null, animationFrame = true, epis
     clearTimeout(id) { timers.delete(id); },
   };
   if (sessionFetch) window.fetch = sessionFetch;
-  if (vidrift) {
-    window.fetch = sessionFetch || (() => Promise.resolve({ ok: false }));
-    window.AbortController = AbortController;
-    window.HorizonVidRiftSource = { available: async () => true, resolve: vidrift,
-      validDuration: duration => Math.abs(duration - 889.092) <= 2 };
-    const video = node("vidrift-native-video");
-    Object.assign(video, {
-      paused: true, currentTime: 0, readyState: 0, duration: 889.092, bufferEnd: 0, playbackRate: 1,
-      pause() { this.paused = true; },
-      play() { this.paused = false; return Promise.resolve(); },
-      load() { this.readyState = 0; },
-      buffered: { length: 1, start: () => 0, end: () => video.bufferEnd },
-    });
-    nodes.set(video.id, video);
-    nodes.set("native-speed", node("native-speed"));
-  }
   if (animationFrame) {
     window.requestAnimationFrame = handler => window.setTimeout(handler, 16);
     window.cancelAnimationFrame = id => window.clearTimeout(id);
@@ -461,47 +445,6 @@ test("seek controls keep accessible levels without hover or focused preview text
     assert.equal(app.get("forward").getAttribute("aria-label"), "Forward " + level);
   }
   assert.equal(app.posted.filter(item => item.data.type === "seek").length, 0);
-});
-
-test("VidRift Reload retains an active source and recovery waits for stalled buffering", async () => {
-  let lookups = 0;
-  let finishLookup;
-  const app = setup({ search: "?type=movie&id=45745&provider=vidbolt&from=search", desktop: true,
-    vidrift() { lookups += 1; return new Promise(resolve => { finishLookup = resolve; }); } });
-  await Promise.resolve();
-  chooseProvider(app, "VidRift Native MP4");
-  app.get("recover-provider").click();
-  assert.equal(lookups, 1, "Reload does not cancel source resolution");
-
-  const video = app.get("vidrift-native-video");
-  const source = "https://example.invalid/sintel.mp4";
-  async function finishStartup() {
-    finishLookup(source);
-    await Promise.resolve();
-    video.readyState = 1;
-    video.fire("loadedmetadata");
-    video.fire("playing");
-  }
-  await finishStartup();
-  const sourceChanges = video.sourceChanges;
-  app.get("recover-provider").click();
-  assert.equal(lookups, 1);
-  assert.equal(video.src, source);
-  assert.equal(video.sourceChanges, sourceChanges, "Reload preserves the existing buffer");
-
-  video.currentTime = video.bufferEnd = 20;
-  video.fire("waiting");
-  video.bufferEnd = 22;
-  app.advance(18000);
-  assert.equal(lookups, 1, "a growing buffer prevents recovery from discarding the source");
-  app.advance(18000);
-  assert.equal(lookups, 2, "a sustained stall permits one new lookup");
-  await finishStartup();
-  video.fire("waiting");
-  app.advance(18000);
-  assert.equal(lookups, 2, "a second stall does not retry indefinitely");
-  assert.equal(video.src, "");
-  assert.match(app.get("player-loading").textContent, /stalled.*Reload/);
 });
 
 test("reference timeline uses only matching fresh VidBolt position and duration", () => {
@@ -2237,7 +2180,7 @@ test("VidRift requests state and sends documented controls without involving the
     "volume success is based on a subsequent reported state");
 });
 
-test("VidRift native focus trial is bounded and restores Stop / Unload without reloading", () => {
+test("VidRift iframe focus trial is bounded and restores Stop / Unload without reloading", () => {
   const app = setup({ search: "?type=movie&id=550&provider=vidrift" });
   const url = app.get("player-frame").src;
   app.get("player-frame").fire("load");

@@ -1,7 +1,8 @@
 (function () {
   "use strict";
-  // Enable only in an isolated build with approved assets and embedding origin.
-  var ENABLE_VAPLAYER = true;
+  var mode = document.querySelector("main").getAttribute("data-embed-mode");
+  var unsandboxed = mode === "unsandboxed" && location.protocol === "http:" && location.hostname === "vaplayer.localhost";
+  var enabled = mode === "sandboxed" || unsandboxed;
   var ORIGIN = "https://vaplayer.ru";
   var STORAGE_KEY = "horizon-video-lab-vaplayer-progress-v1";
   var STARTUP_MS = 18000;
@@ -12,7 +13,8 @@
   var id = positive(params.get("id"));
   var season = positive(params.get("season"));
   var episode = positive(params.get("episode"));
-  var target = id && (type === "movie" || type === "tv" && season && episode)
+  var approvedDuration = type === "movie" && ({ 45745: [870, 930], 10378: [580, 630] })[id];
+  var target = id && (!unsandboxed || approvedDuration) && (type === "movie" || type === "tv" && season && episode)
     ? { type: type, id: id, season: season, episode: episode } : null;
   var path = target && "/embed/" + type + "/" + id + (type === "tv" ? "/" + season + "/" + episode : "");
   var identity = target && (type === "tv" ? "tv:" + id + ":" + season + ":" + episode : "movie:" + id);
@@ -27,13 +29,18 @@
   });
   subtitles.setTarget(target, false);
 
+  function object(value) {
+    return !!value && Object.getPrototypeOf(value) === Object.prototype;
+  }
   function positive(value) {
     return (typeof value === "string" || typeof value === "number")
       && /^\d{1,9}$/.test(String(value)) && Number(value) > 0 ? Number(value) : 0;
   }
   function validTime(position, duration) {
     return Number.isFinite(position) && position >= 0 && Number.isFinite(duration)
-      && duration >= (type === "tv" ? 600 : 1200) && duration <= 10000000 && position <= duration + 0.5;
+      && (approvedDuration ? duration >= approvedDuration[0] && duration <= approvedDuration[1]
+        : duration >= (type === "tv" ? 600 : 1200) && duration <= 10000000)
+      && position <= duration + 0.5;
   }
   function records() {
     try {
@@ -63,19 +70,20 @@
   function stop() {
     checkpoint(true);
     clearTimeout(timer);
-    if (frame) frame.parentNode.removeChild(frame);
+    if (frame) frame.remove();
     frame = null;
     first = null;
     current = null;
     subtitles.clear();
     el("placeholder").hidden = false;
     el("reload").disabled = true;
+    el("focus-player").disabled = true;
     el("captions").disabled = true;
     el("timing").textContent = "— / —";
     el("start").textContent = saved && !saved.completed && saved.position > 0 ? "Resume" : "Load player";
   }
   function load() {
-    if (!ENABLE_VAPLAYER || !target) return;
+    if (!enabled || !target) return;
     stop();
     var url = new URL(ORIGIN + path);
     url.searchParams.set("autoplay", "0");
@@ -85,8 +93,10 @@
     }
     frame = document.createElement("iframe");
     frame.title = "VAplayer native playback controls";
-    frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
-    frame.setAttribute("allowfullscreen", "");
+    if (!unsandboxed) frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
+    frame.tabIndex = 0;
+    if (unsandboxed) frame.setAttribute("allow", "fullscreen https://vaplayer.ru");
+    else frame.setAttribute("allowfullscreen", "");
     frame.referrerPolicy = "strict-origin-when-cross-origin";
     frame.src = url.href;
     frame.addEventListener("error", function () {
@@ -94,6 +104,7 @@
     });
     el("placeholder").hidden = true;
     el("reload").disabled = false;
+    el("focus-player").disabled = false;
     el("captions").disabled = false;
     el("timing").textContent = "— / —";
     status("Waiting for playback. Use the controls in VAplayer.");
@@ -105,9 +116,9 @@
   window.addEventListener("message", function (event) {
     if (!frame || !frame.contentWindow || event.source !== frame.contentWindow || event.origin !== ORIGIN) return;
     var message = event.data;
-    if (!message || message.type !== "PLAYER_EVENT" || !message.data || Array.isArray(message.data)) return;
+    if (!object(message) || message.type !== "PLAYER_EVENT" || !object(message.data)) return;
     var data = message.data, info = data.player_info, action = data.player_status;
-    if (!info || info.mediaType !== type || positive(info.tmdb) !== id
+    if (!object(info) || info.mediaType !== type || positive(info.tmdb) !== id
         || type === "tv" && (positive(info.season) !== season || positive(info.episode) !== episode)) return;
     if (["playing", "paused", "seeked", "completed"].indexOf(action) < 0
         || !validTime(data.player_progress, data.player_duration)) return;
@@ -141,6 +152,7 @@
   el("start").addEventListener("click", load);
   el("reload").addEventListener("click", load);
   el("back").addEventListener("click", back);
+  el("focus-player").addEventListener("click", function () { if (frame) frame.focus(); });
   el("captions").addEventListener("click", function () {
     var activeFrame = frame;
     if (subtitles.state().enabled) { subtitles.setEnabled(false); return; }
@@ -149,13 +161,24 @@
     });
   });
   window.addEventListener("pagehide", stop);
+  function readyStatus() {
+    status(unsandboxed ? "Ready to load. The provider can open new tabs or redirect." : "Ready to load the sandboxed player.");
+  }
   window.addEventListener("pageshow", function (event) {
-    if (event.persisted && ENABLE_VAPLAYER && target) status("Ready to load the sandboxed player.");
+    if (event.persisted && enabled && target) readyStatus();
   });
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) checkpoint(true);
   });
   document.addEventListener("keydown", function (event) {
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      var buttons = Array.prototype.slice.call(document.querySelectorAll("nav button:not(:disabled)"));
+      var index = buttons.indexOf(document.activeElement);
+      event.preventDefault();
+      var next = index < 0 ? 0 : Math.max(0, Math.min(buttons.length - 1, index + (event.key === "ArrowLeft" ? -1 : 1)));
+      if (buttons[next]) buttons[next].focus();
+      return;
+    }
     var code = event.keyCode || event.which;
     if (["Escape", "Backspace", "GoBack", "BrowserBack"].indexOf(event.key) >= 0
         || [8, 27, 461, 10009].indexOf(code) >= 0) {
@@ -163,14 +186,14 @@
       back();
     }
   });
-  if (ENABLE_VAPLAYER && target) {
+  if (enabled && target) {
     saved = records().find(function (row) {
       return row && row.identity === identity && validTime(row.position, row.duration);
     });
     el("start").disabled = false;
     if (saved && !saved.completed && saved.position > 0) el("start").textContent = "Resume";
-    status("Ready to load the sandboxed player.");
-  } else if (ENABLE_VAPLAYER) {
-    status("Choose a movie ID or an exact TV season and episode in the lab URL.");
+    readyStatus();
+  } else if (enabled) {
+    status(unsandboxed ? "The isolated lab supports Sintel and Big Buck Bunny." : "Choose a movie ID or an exact TV season and episode in the lab URL.");
   }
 })();

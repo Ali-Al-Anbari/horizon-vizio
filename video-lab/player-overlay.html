@@ -3,26 +3,24 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.tvmaze.com https://horizon-universal-search-preview.ali-al-anbari.workers.dev; media-src 'self' https://o1.saltmeadow.link; frame-src https://yapgrid.com https://cinesrc.st https://vidfast.vc https://vidlink.pro https://embed.vidrift.net https://vidbolt.xyz https://www.vidy.st https://stellar.rip https://embedwave.cc https://apiplayer.ru https://vidzen.fun; object-src 'none'; form-action 'none'; base-uri 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.tvmaze.com https://horizon-universal-search-preview.ali-al-anbari.workers.dev; frame-src https://yapgrid.com https://cinesrc.st https://vidfast.vc https://vidlink.pro https://embed.vidrift.net https://vidbolt.xyz https://www.vidy.st https://stellar.rip https://embedwave.cc https://apiplayer.ru https://vidzen.fun; object-src 'none'; form-action 'none'; base-uri 'none'" />
     <meta name="color-scheme" content="dark" />
     <title>Horizon Video Lab · Player Overlay</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="player-overlay.css?v=vl-7" />
+    <link rel="stylesheet" href="player-overlay.css?v=vl-8" />
     <script src="focus-lease.js" defer></script>
     <script src="player-bridge-client.js" defer></script>
     <script src="episode-catalog.js?v=vl-2" defer></script>
     <script src="playback-providers.js?v=vl-2" defer></script>
     <script src="player-diagnostics.js" defer></script>
     <script src="independent-subtitles.js?v=2" defer></script>
-    <script src="checkpoint-sync.js?v=2" defer></script>
-    <script src="vidrift-watch-source.js" defer></script>
-    <script src="player-overlay.js?v=vl-9" defer></script>
+    <script src="checkpoint-sync.js?v=3" defer></script>
+    <script src="player-overlay.js?v=vl-10" defer></script>
   </head>
   <body>
     <main id="player-shell" class="player-shell">
       <iframe id="player-frame" title="YapGrid video player" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen
         referrerpolicy="no-referrer" tabindex="-1"></iframe>
-      <video id="vidrift-native-video" playsinline preload="auto" hidden></video>
       <div id="control-mask-top" class="control-mask control-mask-top" aria-hidden="true"></div>
       <div id="control-mask-bottom" class="control-mask control-mask-bottom" aria-hidden="true"></div>
       <div class="horizon-caption" aria-live="off"><span id="horizon-caption-text" hidden></span></div>
@@ -60,7 +58,6 @@
             <button id="manual-end" type="button" tabindex="-1" aria-label="Test episode end" title="Test episode end" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M4 6l10 6-10 6V6zm12 0h2v12h-2V6z"/></svg><span class="action-label">Test: episode ended</span></button>
             <button id="unload-provider" type="button" tabindex="-1" aria-label="Stop and unload" title="Stop / Unload" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h12v12H6z"/></svg><span class="action-label">Stop / Unload</span></button>
             <button id="subtitles" type="button" tabindex="-1" aria-label="Subtitles" title="YapGrid subtitles"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 10a2 2 0 0 0-2 2v0a2 2 0 0 0 2 2m7-4a2 2 0 0 0-2 2v0a2 2 0 0 0 2 2"/></svg><span class="action-label">Subtitles: <span id="subtitle-mode">OFF</span></span></button>
-            <button id="native-speed" type="button" tabindex="-1" title="Playback speed 1×" hidden>1×</button>
             <button id="audio-language" type="button" tabindex="-1" aria-label="Audio language" title="Audio language"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span class="action-label">Audio: <span id="audio-language-mode">Default</span></span></button>
             <button id="diagnostics-open" type="button" tabindex="-1" aria-label="Diagnostics" title="Diagnostics"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg><span class="action-label">Diagnostics</span></button>
             <button id="watch-fullscreen" type="button" tabindex="-1" aria-pressed="false" aria-label="Fullscreen" title="Fullscreen" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg><span class="action-label">Fullscreen</span></button>

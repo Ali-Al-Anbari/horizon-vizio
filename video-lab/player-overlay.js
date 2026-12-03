@@ -10,8 +10,7 @@
     NATIVE_FOCUS: "NATIVE_FOCUS",
   };
   var PREVIEW_ORIGIN = "https://horizon-video-lab-preview.ali-al-anbari.workers.dev";
-  var CONTROL_IDS = ["rewind", "play-pause", "forward", "previous-episode", "subtitles", "episodes", "next-episode", "manual-end", "provider-choice", "unload-provider", "diagnostics-open", "recover-provider", "experiment-play", "experiment-pause", "experiment-back", "experiment-forward", "experiment-volume", "experiment-unmute", "experiment-focus", "experiment-skip", "watch-exit", "watch-fullscreen", "audio-language", "vidzen-server", "native-speed"];
-  var VIDRIFT_NATIVE = "vidrift_native";
+  var CONTROL_IDS = ["rewind", "play-pause", "forward", "previous-episode", "subtitles", "episodes", "next-episode", "manual-end", "provider-choice", "unload-provider", "diagnostics-open", "recover-provider", "experiment-play", "experiment-pause", "experiment-back", "experiment-forward", "experiment-volume", "experiment-unmute", "experiment-focus", "experiment-skip", "watch-exit", "watch-fullscreen", "audio-language", "vidzen-server"];
   var LEGACY_MASK_SIZE_KEY = "horizon-video-lab-mask-size-v1";
   var CONTROL_SHADING_PRESETS = {
     off: { top: 0, bottom: 0 },
@@ -57,7 +56,6 @@
     var get = function (id) { return doc.getElementById(id); };
     var frame = get("player-frame");
     if (!frame) return null;
-    var nativeVideo = get("vidrift-native-video");
     var capture = get("remote-capture");
     var overlay = get("overlay");
     var controls = CONTROL_IDS.map(get);
@@ -160,24 +158,6 @@
     var diagnosticSelected = 0;
     var isMovie = route.mediaType === "movie";
     var currentEpisode = route.current || {};
-    var vidriftSource = root.HorizonVidRiftSource;
-    var nativeEligible = vidriftSource && nativeVideo && route.fromSearch && !route.invalid && isMovie && currentEpisode.movieId === 45745;
-    var nativeAvailable = false;
-    var nativeRequest = null;
-    var nativeTimer = null;
-    var nativeStallTimer = null;
-    var nativeLastTime = 0;
-    var nativeGeneration = 0;
-    var nativeReady = false;
-    var nativePhase = "idle";
-    var nativeRetry = false;
-    var nativeResume = 0;
-    function isNative() { return provider === VIDRIFT_NATIVE; }
-    function sintelDuration(duration) { return !!vidriftSource && vidriftSource.validDuration(duration); }
-    function availableProviders() {
-      var choices = providers.compatible(currentEpisode);
-      return nativeAvailable ? choices.concat(VIDRIFT_NATIVE) : choices;
-    }
     var PLAYER_PROGRESS_KEY = "horizon-video-lab-progress-v1";
     var playerProgressStorage = options && options.progressStorage;
     try { if (!playerProgressStorage) playerProgressStorage = root.localStorage; } catch (_error) { playerProgressStorage = null; }
@@ -207,9 +187,8 @@
         if (!record || !Number.isFinite(record.position) || record.position <= 0
             || !Number.isFinite(record.duration) || record.duration <= 0 || record.duration > 10000000
             || record.position > record.duration + 2
-            || !Number.isFinite(record.updatedAt) || record.provider === VIDRIFT_NATIVE && (identity !== "movie:45745" || !sintelDuration(record.duration))) return null;
-        if (record.provider !== VIDRIFT_NATIVE && (["vidbolt", "vidy", "stellar", "vidzen"].indexOf(record.provider) < 0
-            || record.provider !== "vidbolt" && record.duration < (isMovie ? 1200 : 600))) return null;
+            || !Number.isFinite(record.updatedAt) || ["vidbolt", "vidy", "stellar", "vidzen"].indexOf(record.provider) < 0
+            || record.provider !== "vidbolt" && record.duration < (isMovie ? 1200 : 600)) return null;
         return { position: Math.min(record.position, record.duration), duration: record.duration,
           updatedAt: record.updatedAt, provider: record.provider, completed: record.completed === true };
       } catch (_error) { return null; }
@@ -224,13 +203,12 @@
       } catch (_error) {}
     }
     function storePlayerProgress(position, duration, completed, force, allowRegression) {
-      if ([providers.VIDBOLT, "vidy", "stellar", "vidzen", VIDRIFT_NATIVE].indexOf(provider) < 0 || !playerProgressStorage || !Number.isFinite(position)
+      if ([providers.VIDBOLT, "vidy", "stellar", "vidzen"].indexOf(provider) < 0 || !playerProgressStorage || !Number.isFinite(position)
           || !Number.isFinite(duration) || duration <= 0 || duration > 10000000
           || position <= 0 || position > duration + 2) return null;
       // Watch bookmarks require a credible feature/episode timeline. VidBolt
       // has no content ID, so short pre-roll and preview clocks are excluded.
-      if (isNative() ? !nativeEligible || !sintelDuration(duration)
-        : checkpointSync && duration < (isMovie ? 1200 : 600)) return null;
+      if (checkpointSync && duration < (isMovie ? 1200 : 600)) return null;
       var stamp = Date.now();
       if (!force && stamp - progressLastWriteAt < 15000) {
         if (checkpointSync) checkpointSync.flush(false);
@@ -268,11 +246,6 @@
       } catch (_error) { return null; }
     }
     function confirmedProgressRecord() {
-      if (isNative()) {
-        if (!nativeReady || nativeVideo.seeking || nativeVideo.currentTime <= 0) return null;
-        return { position: nativeVideo.currentTime, duration: nativeVideo.duration, provider: provider,
-          updatedAt: Date.now(), completed: nativeVideo.ended || nativeVideo.currentTime / nativeVideo.duration >= 0.95 };
-      }
       if (provider === providers.VIDBOLT) {
         if (!boltSession || boltSession.identity !== boltIdentity() || boltSession.seekTarget !== null
             || boltSession.seekUnconfirmed) return null;
@@ -479,18 +452,17 @@
     var lastPauseTiming = null;
 
     function providerLabel(value) {
-      var active = value || provider;
-      return active === VIDRIFT_NATIVE ? "VidRift Native MP4 (Experimental)" : providers.label(active);
+      return providers.label(value || provider);
     }
     function playbackOnly() { return providers.isPlaybackOnly(provider); }
     function usesHorizonSubtitles() {
-      return isNative() || provider === providers.VIDBOLT || provider === "vidy"
+      return provider === providers.VIDBOLT || provider === "vidy"
         || provider === "vidzen" || provider === providers.YAPGRID;
     }
-    function isCommandProvider() { return isNative() || provider === providers.VIDRIFT || provider === providers.VIDBOLT
+    function isCommandProvider() { return provider === providers.VIDRIFT || provider === providers.VIDBOLT
       || provider === "vidzen"; }
     function transportMode() {
-      if (isNative() || provider === "vidzen") return "direct";
+      if (provider === "vidzen") return "direct";
       if (provider === "vidy" || provider === "stellar") return "virtual";
       if (provider === providers.VIDBOLT || provider === providers.YAPGRID) return "direct";
       return "unsupported";
@@ -499,7 +471,6 @@
     function renderProviderChoice() {
       if (playbackOnly()) playerShell.classList.add("lab-playback");
       else playerShell.classList.remove("lab-playback");
-      if (get("native-speed")) get("native-speed").hidden = !isNative();
       var choice = get("provider-choice");
       var text = "Provider: " + providerLabel();
       choice.setAttribute("aria-label", "Playback provider: " + providerLabel()
@@ -547,7 +518,7 @@
       get("subtitles").title = get("subtitles").disabled ? "Horizon subtitle selection unavailable for this provider"
         : provider === providers.YAPGRID ? "Horizon subtitles (sync unavailable on YapGrid)" : "Horizon subtitles";
       var audioLangBtn = get("audio-language");
-      if (audioLangBtn) audioLangBtn.hidden = isNative();
+      if (audioLangBtn) audioLangBtn.hidden = false;
       get("audio-language-status").textContent = provider === providers.VIDBOLT
         ? "Spoken audio preference for VidBolt. Actual track availability depends on provider."
         : "Horizon language preference only. Select audio tracks inside this provider's player when available.";
@@ -580,15 +551,6 @@
     }
     function renderBoltPlayPause() {
       var button = get("play-pause");
-      if (isNative()) {
-        var paused = nativeVideo.paused;
-        var nativeLabel = paused ? "Play" : "Pause";
-        get("play-pause-label").textContent = nativeLabel;
-        button.setAttribute("aria-label", nativeLabel);
-        button.setAttribute("data-playback", paused ? "paused" : "playing");
-        button.title = nativeLabel;
-        return;
-      }
       if (provider !== providers.VIDBOLT) {
         var pending = (labPending && !labPending.playable) || vidzenPending;
         var label = pending ? "Awaiting player" : virtualPaused ? "Resume"
@@ -1114,7 +1076,6 @@
       if (connectionTimer !== null) { clock.clearTimeout(connectionTimer); connectionTimer = null; }
     }
     function isPlaybackPausedOrEnded() {
-      if (isNative()) return nativeVideo.paused || nativeVideo.ended;
       if (virtualPaused) return true;
       if (provider === providers.VIDBOLT) {
         return !!(boltSession && (boltSession.paused === true || boltSession.pauseIntent || boltSession.endedAt !== null));
@@ -1264,7 +1225,7 @@
         + " seconds. Horizon will restore its controls automatically.";
     }
     function navigate(key) {
-      if ((isNative() || provider === providers.YAPGRID || provider === providers.VIDBOLT || playbackOnly())
+      if ((provider === providers.YAPGRID || provider === providers.VIDBOLT || playbackOnly())
           && navigateSharedControls(key)) return;
       if (desktopWatch && selected === 21) {
         if (key === "ArrowLeft" || key === "ArrowUp") focusControl(11);
@@ -1362,7 +1323,7 @@
         focus(upNextButtons[0]);
         return true;
       }
-      var rows = [[0, 1, 2], [3, 5, 6, 8, 23, 11, 7, 9, 4, 24, 22, 10, 21, 20]]
+      var rows = [[0, 1, 2], [3, 5, 6, 8, 23, 11, 7, 9, 4, 22, 10, 21, 20]]
         .map(function (row) { return row.filter(function (index) {
           return controls[index] && !controls[index].hidden && !controls[index].disabled;
         }); }).filter(function (row) { return row.length; });
@@ -1529,7 +1490,7 @@
     function openProviderMenu() {
       if (state !== STATES.CONTROLS_VISIBLE) return;
       clearIdle();
-      providerOptions = availableProviders();
+      providerOptions = providers.compatible(currentEpisode);
       providerMenuSelected = Math.max(0, providerOptions.indexOf(provider));
       var list = get("provider-options");
       if (list && typeof doc.createElement === "function") {
@@ -1994,7 +1955,7 @@
         ? storePlayerProgress(confirmed.position, confirmed.duration,
           confirmed.completed || !!(prior && prior.completed), true, !(prior && prior.completed)) : null;
       var saved = flushed || readPlayerProgress(boltIdentity()) || confirmed;
-      if (saved && ["vidbolt", "vidy", "stellar", "vidzen", VIDRIFT_NATIVE].indexOf(saved.provider) >= 0)
+      if (saved && ["vidbolt", "vidy", "stellar", "vidzen"].indexOf(saved.provider) >= 0)
         query += "&position=" + encodeURIComponent(saved.position)
         + "&duration=" + encodeURIComponent(saved.duration) + "&updated=" + encodeURIComponent(saved.updatedAt)
         + "&progressProvider=" + encodeURIComponent(saved.provider) + (saved.completed ? "&completed=1" : "");
@@ -2150,8 +2111,7 @@
     }
     function renderTimeline() {
       var timeline = get("playback-timeline");
-      var nativeUsable = isNative() && nativeReady;
-      var labUsable = nativeUsable || (provider === "vidy" || provider === "stellar" || provider === "vidzen")
+      var labUsable = (provider === "vidy" || provider === "stellar" || provider === "vidzen")
         && labPosition !== null && labDuration !== null && labDuration > 0
         && (labPaused || now() - labPositionAt <= 15000);
       var usable = labUsable || provider === providers.VIDBOLT && boltSession
@@ -2172,8 +2132,8 @@
         }
         return;
       }
-      var position = nativeUsable ? nativeVideo.currentTime : labUsable ? labPosition : boltPosition;
-      var duration = nativeUsable ? nativeVideo.duration : labUsable ? labDuration : boltDuration;
+      var position = labUsable ? labPosition : boltPosition;
+      var duration = labUsable ? labDuration : boltDuration;
       get("timeline-current").textContent = boltClock(position);
       get("timeline-duration").textContent = boltClock(duration);
       var progress = Math.max(0, Math.min(100, position / duration * 100));
@@ -2309,23 +2269,6 @@
     function activateControl() {
       var id = CONTROL_IDS[selected];
       if (id.indexOf("experiment-") === 0) { activateExperimental(id); return; }
-      if (isNative() && selected <= 2) {
-        if (!nativeReady) return;
-        if (selected === 1) {
-          if (nativeVideo.paused) playNative();
-          else nativeVideo.pause();
-        } else {
-          nativeVideo.currentTime = Math.max(0, Math.min(nativeVideo.duration, nativeVideo.currentTime
-            + (selected === 2 ? 1 : -1) * 10 * SEEK_COUNTS[seekLevels[id]]));
-        }
-        return;
-      }
-      if (id === "native-speed") {
-        var rates = [1, 1.25, 1.5, 2, 0.75];
-        nativeVideo.playbackRate = rates[(rates.indexOf(nativeVideo.playbackRate) + 1) % rates.length];
-        renderNativeSpeed();
-        return;
-      }
       if (usesExperimentalRow() && selected <= 2) return;
       if (provider === providers.VIDBOLT && selected <= 2) {
         if (selected === 1) {
@@ -2384,7 +2327,7 @@
         return;
       }
       var key = keyName(event);
-      if (route.fromSearch && (isNative() || provider === providers.VIDBOLT) && event.key === " "
+      if (route.fromSearch && provider === providers.VIDBOLT && event.key === " "
           && state === STATES.PLAYBACK_HIDDEN) {
         event.preventDefault(); showControls(); activateControl(); return;
       }
@@ -2724,7 +2667,6 @@
       clearConnectionTimer();
       independentSubtitles.clear();
       checkpointCurrent();
-      if (isNative()) stopNative();
       labPosition = null;
       labDuration = null;
       labPositionAt = 0;
@@ -2773,18 +2715,6 @@
     }
     function reloadProvider() {
       if (disposed || route.invalid || activeBatch) return;
-      if (isNative()) {
-        if (nativePhase === "idle") {
-          var saved = readPlayerProgress(boltIdentity());
-          loadNative(saved && !saved.completed ? saved.position : nativeResume, false);
-        } else if (nativeReady && nativeVideo.paused && !nativeVideo.ended) {
-          playNative();
-        }
-        // The current request or buffered stream can finish without another lookup.
-        if (state === STATES.PLAYBACK_HIDDEN) showControls();
-        focusControl(11);
-        return;
-      }
       clearLabPending(); clearVidzenPending();
       if (virtualPaused && (provider === "vidy" || provider === "stellar")) {
         focusControl(11);
@@ -2799,105 +2729,7 @@
       focusControl(11);
       get("command-status").textContent = "";
     }
-    function stopNative() {
-      nativeGeneration += 1;
-      if (nativeRequest) nativeRequest.abort();
-      nativeRequest = null;
-      clock.clearTimeout(nativeTimer);
-      clearNativeStall();
-      nativeLastTime = 0;
-      nativeReady = false;
-      nativePhase = "idle";
-      nativeVideo.hidden = true;
-      nativeVideo.pause();
-      nativeVideo.removeAttribute("src");
-      nativeVideo.load();
-    }
-    function clearNativeStall() {
-      if (nativeStallTimer !== null) clock.clearTimeout(nativeStallTimer);
-      nativeStallTimer = null;
-    }
-    function nativeBufferAhead() {
-      var position = nativeVideo.currentTime;
-      for (var i = 0; i < nativeVideo.buffered.length; i += 1) {
-        if (nativeVideo.buffered.start(i) <= position + 0.05 && nativeVideo.buffered.end(i) >= position)
-          return nativeVideo.buffered.end(i) - position;
-      }
-      return 0;
-    }
-    function watchNativeStall() {
-      if (!isNative() || nativePhase !== "playing" || disposed || nativeVideo.paused
-          || nativeStallTimer !== null) return;
-      var buffer = nativeBufferAhead();
-      nativeStallTimer = clock.setTimeout(function () {
-        nativeStallTimer = null;
-        if (!isNative() || nativePhase !== "playing" || nativeVideo.paused || nativeVideo.ended || disposed) return;
-        // Let Chrome finish a Range request that is delivering data at the playhead.
-        if (nativeBufferAhead() > buffer) watchNativeStall();
-        else recoverNative("VidRift playback stalled.");
-      }, 18000);
-    }
-    function recoverNative(message) {
-      if (nativeRetry) { nativeFailed(message); return; }
-      checkpointCurrent();
-      loadNative(nativeReady ? nativeVideo.currentTime : nativeResume, true);
-    }
-    function nativeFailed(message) {
-      stopNative();
-      loading(message + " Use Reload or choose another provider.");
-      get("player-loading").classList.add("is-warning");
-      showControls();
-    }
-    function playNative() {
-      var generation = nativeGeneration;
-      nativeVideo.play().catch(function () {
-        if (!disposed && isNative() && generation === nativeGeneration && nativeReady && !nativeVideo.error) {
-          clock.clearTimeout(nativeTimer);
-          loading("Press Play to start the video.");
-        }
-      });
-    }
-    function renderNativeSpeed() {
-      var speed = get("native-speed");
-      speed.textContent = nativeVideo.playbackRate + "×";
-      speed.title = "Playback speed " + speed.textContent;
-      speed.setAttribute("aria-label", speed.title);
-    }
-    function loadNative(resumeAt, retry) {
-      var speed = nativeVideo.playbackRate;
-      stopNative();
-      nativeRetry = retry;
-      nativeResume = resumeAt || 0;
-      nativeVideo.hidden = false;
-      frame.hidden = true;
-      get("player-loading").classList.remove("is-warning");
-      loading("Finding the VidRift video…");
-      var generation = nativeGeneration;
-      nativeRequest = new clock.AbortController();
-      nativePhase = "resolve";
-      nativeTimer = clock.setTimeout(function () {
-        nativeFailed(nativePhase === "resolve" ? "VidRift source lookup timed out."
-          : nativePhase === "metadata" ? "VidRift video metadata timed out." : "VidRift video startup timed out.");
-      }, 40000);
-      vidriftSource.resolve(clock, nativeRequest.signal).then(function (source) {
-        if (disposed || generation !== nativeGeneration) return;
-        nativeRequest = null;
-        nativePhase = "metadata";
-        loading("Loading VidRift video metadata…");
-        nativeVideo.src = source;
-        nativeVideo.playbackRate = speed;
-        renderNativeSpeed();
-      }).catch(function () {
-        if (!disposed && generation === nativeGeneration) nativeFailed("VidRift source is unavailable.");
-      });
-    }
     function loadProviderFrame(resumeAt, recovering) {
-      if (isNative()) {
-        var saved = readPlayerProgress(boltIdentity()) || selectedProgress;
-        loadNative(resumeAt == null && !route.startOver && saved && !saved.completed ? saved.position : resumeAt, false);
-        return;
-      }
-      frame.hidden = false;
       labGeneration += 1;
       vidzenStatusAt = null;
       independentSubtitles.clear();
@@ -3013,7 +2845,7 @@
       }
     }
     function onProviderMessage(event) {
-      if (disposed || isNative() || frame.src === "about:blank") return;
+      if (disposed || frame.src === "about:blank") return;
       var message = providers.acceptEvent(event, frame, provider, currentEpisode);
       if (!message) {
         var rejected = providers.diagnosticRejection(event, frame, provider, currentEpisode);
@@ -3375,7 +3207,7 @@
     }
     function switchProvider(chosen) {
       if (disposed || state !== STATES.CONTROLS_VISIBLE || activeBatch || route.invalid) return;
-      if (availableProviders().indexOf(chosen) < 0 || chosen === provider) return;
+      if (providers.compatible(currentEpisode).indexOf(chosen) < 0 || chosen === provider) return;
       clearIdle();
       unloadFrame();
       clearLabPending(); clearVidzenPending();
@@ -3609,58 +3441,6 @@
         if (index === 0) chooseUpNext();
       });
     });
-    if (nativeEligible && clock.fetch && clock.AbortController) {
-      vidriftSource.available(clock).then(function (available) { if (!disposed) nativeAvailable = available; });
-      nativeVideo.addEventListener("loadedmetadata", function () {
-        if (disposed || !isNative() || nativeVideo.hidden || nativeVideo.readyState < 1) return;
-        if (!sintelDuration(nativeVideo.duration)) { nativeFailed("VidRift returned an unexpected video."); return; }
-        if (nativeResume > 0 && nativeResume < nativeVideo.duration - 2) nativeVideo.currentTime = nativeResume;
-        nativeReady = true;
-        nativePhase = "start";
-        loading("Buffering the VidRift video…");
-        playNative();
-      });
-      function updateNative() {
-        if (!isNative() || !nativeReady || disposed) return;
-        renderTimeline();
-        if (!nativeVideo.seeking) independentSubtitles.update(nativeVideo.currentTime, true);
-      }
-      nativeVideo.addEventListener("playing", function () {
-        if (!isNative() || !nativeReady || disposed) return;
-        clock.clearTimeout(nativeTimer);
-        clearNativeStall();
-        nativePhase = "playing";
-        get("player-loading").hidden = true;
-        get("episode-caption").textContent = "Movie";
-        renderBoltPlayPause(); resetIdle(); updateNative();
-      });
-      nativeVideo.addEventListener("timeupdate", function () {
-        updateNative();
-        if (!isNative() || !nativeReady || disposed) return;
-        if (!nativeVideo.seeking && nativeVideo.currentTime !== nativeLastTime) {
-          nativeLastTime = nativeVideo.currentTime;
-          clearNativeStall();
-        }
-        var record = confirmedProgressRecord();
-        if (record && !nativeVideo.paused)
-          storePlayerProgress(record.position, record.duration, record.completed, false, true);
-      });
-      ["pause", "seeked", "ended"].forEach(function (eventName) {
-        nativeVideo.addEventListener(eventName, function () {
-          if (!isNative() || !nativeReady || disposed) return;
-          if (nativeVideo.paused || nativeVideo.ended) clearNativeStall();
-          checkpointCurrent(); updateNative(); renderBoltPlayPause(); resetIdle();
-        });
-      });
-      nativeVideo.addEventListener("waiting", watchNativeStall);
-      nativeVideo.addEventListener("stalled", watchNativeStall);
-      nativeVideo.addEventListener("error", function () {
-        if (!isNative() || nativeVideo.hidden || disposed) return;
-        var error = nativeVideo.error;
-        if (error && error.code === 2) recoverNative("VidRift could not load the video.");
-        else nativeFailed("VidRift could not play the video.");
-      });
-    }
     doc.addEventListener("keydown", onKey);
     if (desktopWatch) {
       doc.addEventListener("fullscreenchange", syncDesktopFullscreen);

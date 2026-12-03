@@ -12,12 +12,10 @@ function scope(value) {
 }
 
 function checkpoint(value, asset, now) {
-  const sintel = asset === "movie:45745" && value?.provider === "vidrift_native"
-    && Math.abs(value.duration - 889.092) <= 2;
   if (!value || typeof value !== "object"
-    || !sintel && !["vidbolt", "vidy", "vidzen", "stellar"].includes(value.provider)
+    || !["vidbolt", "vidy", "vidzen", "stellar"].includes(value.provider)
     || !Number.isFinite(value.position) || value.position <= 0 || value.position > value.duration
-    || !Number.isFinite(value.duration) || !sintel && value.duration < (asset.startsWith("tv:") ? 600 : 1200)
+    || !Number.isFinite(value.duration) || value.duration < (asset.startsWith("tv:") ? 600 : 1200)
     || value.duration > 10000000 || !Number.isSafeInteger(value.updatedAt)
     || value.updatedAt < now - DAY || value.updatedAt > now + 60000
     || typeof value.completed !== "boolean") return null;

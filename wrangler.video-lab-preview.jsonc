@@ -3,13 +3,13 @@
   "compatibility_date": "2026-10-25",
   "workers_dev": true,
   "keep_vars": true,
-  "vars": { "PAIRING_ONLY": true, "VIDRIFT_NATIVE_ENABLED": false },
+  "vars": { "PAIRING_ONLY": true },
   "secrets": { "required": ["TEAM_DOMAIN", "ACCESS_AUD", "OWNER_EMAIL", "PLAYER_BRIDGE_TOKEN", "SUBDL_API_KEY"] },
   "main": "./video-lab-preview-worker.js",
   "assets": {
     "directory": "./video-lab",
     "binding": "ASSETS",
-    "run_worker_first": ["/media/*", "/api/*", "/player-overlay.html", "/player-overlay"]
+    "run_worker_first": ["/media/*", "/api/*"]
   },
   "durable_objects": {
     "bindings": [

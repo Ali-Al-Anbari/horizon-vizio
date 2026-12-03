@@ -39,8 +39,7 @@
     if (!Number.isFinite(position) || position <= 0 || !Number.isFinite(duration) || duration <= 0 || duration > 10000000
         || position > duration + 2 || !Number.isFinite(updatedAt) || updatedAt <= 0
         || updatedAt > 8640000000000000
-        || ["vidbolt", "vidy", "stellar", "vidzen", "roya_tv", "youtube_official", "archive_pd", "akwam_relay", "vidrift_native"].indexOf(value.provider) < 0
-        || value.provider === "vidrift_native" && Math.abs(duration - 889.092) > 2
+        || ["vidbolt", "vidy", "stellar", "vidzen", "roya_tv", "youtube_official", "archive_pd", "akwam_relay"].indexOf(value.provider) < 0
         || ["vidbolt", "roya_tv", "youtube_official", "archive_pd", "akwam_relay"].indexOf(value.provider) < 0 && duration < 600) return null;
     return { position: Math.min(position, duration), duration: duration, updatedAt: updatedAt,
       provider: value.provider, completed: value.completed === true };
@@ -62,8 +61,6 @@
     if (type === "tv" && (!positive(season) || !positive(episode))) return null;
     artwork = artwork || {};
     var progress = progressRecord(artwork.progress);
-    if (progress && progress.provider === "vidrift_native"
-        && (type !== "movie" || id !== 45745 || artwork.section === "arabic")) progress = null;
     var built = { type: type, id: id, title: safeText(title, 160),
       season: type === "tv" ? season : null, episode: type === "tv" ? episode : null,
       subtitle: subtitle === "on" ? "on" : "off", at: at,
@@ -178,8 +175,7 @@
   }
   function mergeEnglishCheckpoint(storage, launch, sample) {
     var progress = progressRecord(sample);
-    if (!progress || !["vidbolt", "vidy", "stellar", "vidzen", "vidrift_native"].includes(progress.provider)
-        || progress.provider === "vidrift_native" && launch.asset !== "movie:45745"
+    if (!progress || !["vidbolt", "vidy", "stellar", "vidzen"].includes(progress.provider)
         || progress.updatedAt < launch.at || typeof sample.identity !== "string") return false;
     var parts = sample.identity.split(":");
     if (parts.slice(0, 2).join(":") !== launch.asset

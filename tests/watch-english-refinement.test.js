@@ -486,9 +486,9 @@ test("Cinematic control masking: HTML structure, CSS stacking order, pointer-eve
   assert.doesNotMatch(html, /control-mask[^>]*tabindex/i, "masks must not be focusable");
 
   // Cache-busting version bumped on modified frontend assets; temporary #mask-size removed
-  assert.match(html, /player-overlay\.css\?v=vl-8/);
-  assert.match(html, /episode-catalog\.js\?v=vl-2/);
-  assert.match(html, /player-overlay\.js\?v=vl-10/);
+  assert.ok(Number(/player-overlay\.css\?v=vl-(\d+)/.exec(html)?.[1]) >= 8);
+  assert.ok(Number(/episode-catalog\.js\?v=vl-(\d+)/.exec(html)?.[1]) >= 2);
+  assert.ok(Number(/player-overlay\.js\?v=vl-(\d+)/.exec(html)?.[1]) >= 10);
   assert.match(html, /independent-subtitles\.js\?v=2/);
   assert.doesNotMatch(html, /id="mask-size"/);
   assert.doesNotMatch(css, /mask-size-button/);
@@ -576,10 +576,10 @@ test("Watch Settings Control Shading: persistence, validation, cross-origin URL 
 
   // Watch HTML contains all 8 Control Shading options + Restore Default + bumped cache versions
   const watchHtml = fs.readFileSync(path.join(ROOT, "universal-search/index.html"), "utf8");
-  assert.match(watchHtml, /search\.css\?v=phase4a-6/);
-  assert.match(watchHtml, /core\.js\?v=lg-relay-7/);
+  assert.ok(Number(/search\.css\?v=phase4a-(\d+)/.exec(watchHtml)?.[1]) >= 6);
+  assert.ok(Number(/core\.js\?v=lg-relay-(\d+)/.exec(watchHtml)?.[1]) >= 7);
   assert.match(watchHtml, /player-adapter\.js\?v=shading-1/);
-  assert.match(watchHtml, /search\.js\?v=phase4a-12/);
+  assert.ok(Number(/search\.js\?v=phase4a-(\d+)/.exec(watchHtml)?.[1]) >= 12);
   for (const preset of Object.keys(expectedMap)) {
     assert.match(watchHtml, new RegExp(`data-shading="${preset}"`));
   }

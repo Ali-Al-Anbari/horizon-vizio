@@ -87,6 +87,10 @@ h1 { margin: 0; font-size: clamp(22px, 1.8vw, 34px); line-height: 1.12; }
 .control-row button:hover { background: rgba(72, 76, 80, .9); }
 .primary button { display: flex; flex-direction: column; align-items: center; justify-content: center; width: clamp(86px, 7vw, 118px); min-height: clamp(62px, 5.3vw, 82px); gap: .05rem; }
 .primary button[hidden] { display: none; }
+.primary #skip-segment {
+  width: auto; min-width: clamp(86px, 7vw, 118px); min-height: 2.6rem;
+  margin-bottom: .4rem; padding: 0 14px;
+}
 .primary button svg { width: clamp(23px, 1.75vw, 30px); height: clamp(23px, 1.75vw, 30px); flex: none; }
 .primary button small { font-size: clamp(12px, .8vw, 15px); font-variant-numeric: tabular-nums; }
 .primary #play-pause { width: clamp(102px, 8vw, 136px); border-color: rgba(255, 255, 255, .42); background: rgba(61, 65, 68, .94); }

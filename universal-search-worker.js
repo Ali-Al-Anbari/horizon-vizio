@@ -958,6 +958,7 @@ export async function api(request, env, options = {}) {
   if (request.method !== "GET") return json(405, { error: "method_not_allowed" });
   if (!env.TMDB_TOKEN) return json(503, { error: "metadata_unconfigured" });
   if (limited(request, Date.now())) return json(429, { error: "rate_limited" }, 0, 10);
+  if (url.pathname.startsWith("/api/skips/")) return skipSegments(url, env, options.fetch || fetch);
   let path, shape, ttl;
   if (url.pathname === "/api/recommendations") {
     if ([...url.searchParams.keys()].some(k => !["seeds", "avoid"].includes(k))
@@ -1121,9 +1122,21 @@ export async function api(request, env, options = {}) {
   } else {
     const parts = url.pathname.split("/");
     const kind = parts[2], type = parts[3], id = positive(parts[4]);
-    if (url.search || !id || !TYPES.has(type) || parts.length !== (kind === "season" ? 6 : 5))
+    if ((kind !== "trailer" && url.search) || !id || !TYPES.has(type) || parts.length !== (kind === "season" ? 6 : 5))
       return json(400, { error: "invalid_route" });
     if (kind === "title") { path = `/${type}/${id}?language=en-US&append_to_response=${type === "tv" ? "external_ids,credits,content_ratings" : "credits,release_dates"}`; shape = value => detail(value, type); ttl = 1800; }
+    else if (kind === "trailer") {
+      if (url.search && url.search !== "?language=ar") return json(400, { error: "invalid_query" });
+      const language = url.search ? "ar" : "en";
+      path = `/${type}/${id}/videos?language=${language}&include_video_language=${language},en`;
+      shape = value => {
+        const candidates = (Array.isArray(value.results) ? value.results : []).filter(video =>
+          video?.site === "YouTube" && video.type === "Trailer" && video.official === true
+          && /^[A-Za-z0-9_-]{11}$/.test(video.key));
+        return { youtubeId: (candidates.find(video => video.iso_639_1 === language) || candidates[0])?.key || null };
+      };
+      ttl = 1800;
+    }
     else if (kind === "providers") { path = `/${type}/${id}/watch/providers`; shape = value => providers(value, type, id); ttl = 900; }
     else if (kind === "season" && type === "tv") {
       const number = positive(parts[5], 100);
@@ -1226,6 +1239,46 @@ export async function api(request, env, options = {}) {
       { error: error.status === 404 ? "not_found" : "metadata_unavailable" });
     return json(504, { error: "metadata_timeout_or_network" });
   }
+  finally { clearTimeout(timer); }
+}
+
+async function skipSegments(url, env, fetcher) {
+  const reply = (status, segments = []) => Response.json({ segments }, { status, headers: {
+    "Access-Control-Allow-Origin": "*", "Cache-Control": status === 200 ? "public, max-age=300" : "no-store",
+  } });
+  const match = /^\/api\/skips\/(movie|tv)\/([1-9]\d{0,8})(?:\/([1-9]\d{0,3})\/([1-9]\d{0,3}))?$/.exec(url.pathname);
+  const rawDuration = url.searchParams.get("duration");
+  const milliseconds = Number(rawDuration);
+  if (!match || (match[1] === "tv") !== Boolean(match[3]) || !/^\d{1,8}$/.test(rawDuration || "")
+      || milliseconds < 5000 || milliseconds > 43200000 || [...url.searchParams].length !== 1) return reply(400);
+  const [, type, id, season, episode] = match;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4500);
+  try {
+    const ids = await tmdbJson(fetcher, env, `/${type}/${id}/external_ids`, controller.signal);
+    if (!/^tt\d{5,12}$/.test(ids?.imdb_id || "")) return reply(200);
+    const query = new URLSearchParams({ imdb_id: ids.imdb_id, duration: String(milliseconds / 1000), adjust: "none" });
+    if (type === "tv") { query.set("season", season); query.set("episode", episode); }
+    const response = await fetcher("https://api.skipdb.tv/api/segments?" + query, {
+      headers: { Accept: "application/json" }, signal: controller.signal, redirect: "error",
+    });
+    if (!response.ok) return reply(503);
+    const value = await response.json();
+    if (value?.imdb_id !== ids.imdb_id || (type === "tv"
+      ? value.season !== Number(season) || value.episode !== Number(episode)
+      : value.season != null || value.episode != null)) return reply(200);
+    const segments = ["intro", "recap"].flatMap(kind => {
+      const segment = value.segments?.[kind];
+      if (segment?.match !== "exact" || segment.adjusted !== false || !Number.isFinite(segment.offset_ms)
+          || Math.abs(segment.offset_ms) > 2000 || !Number.isFinite(segment.confidence)
+          || segment.confidence < 0.8 || segment.confidence > 1
+          || !Number.isSafeInteger(segment.start_ms) || !Number.isSafeInteger(segment.end_ms)
+          || segment.start_ms < 0 || segment.end_ms - segment.start_ms < 5000
+          || segment.end_ms - segment.start_ms > 300000 || segment.end_ms >= milliseconds) return [];
+      return [{ kind, start: segment.start_ms / 1000, end: segment.end_ms / 1000 }];
+    });
+    return reply(200, segments.sort((a, b) => a.end - b.end || a.start - b.start));
+  } catch { return reply(503); }
   finally { clearTimeout(timer); }
 }
 export {

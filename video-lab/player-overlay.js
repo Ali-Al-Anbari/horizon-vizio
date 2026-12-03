@@ -10,7 +10,7 @@
     NATIVE_FOCUS: "NATIVE_FOCUS",
   };
   var PREVIEW_ORIGIN = "https://horizon-video-lab-preview.ali-al-anbari.workers.dev";
-  var CONTROL_IDS = ["rewind", "play-pause", "forward", "previous-episode", "subtitles", "episodes", "next-episode", "manual-end", "provider-choice", "unload-provider", "diagnostics-open", "recover-provider", "experiment-play", "experiment-pause", "experiment-back", "experiment-forward", "experiment-volume", "experiment-unmute", "experiment-focus", "experiment-skip", "watch-exit", "watch-fullscreen", "audio-language", "vidzen-server"];
+  var CONTROL_IDS = ["rewind", "play-pause", "forward", "previous-episode", "subtitles", "episodes", "next-episode", "manual-end", "provider-choice", "unload-provider", "diagnostics-open", "recover-provider", "experiment-play", "experiment-pause", "experiment-back", "experiment-forward", "experiment-volume", "experiment-unmute", "experiment-focus", "experiment-skip", "watch-exit", "watch-fullscreen", "audio-language", "vidzen-server", "skip-segment"];
   var LEGACY_MASK_SIZE_KEY = "horizon-video-lab-mask-size-v1";
   var CONTROL_SHADING_PRESETS = {
     off: { top: 0, bottom: 0 },
@@ -179,6 +179,20 @@
     var checkpointAsset = isMovie ? "movie:" + currentEpisode.movieId : "tv:" + currentEpisode.showId;
     var checkpointSync = root.HorizonCheckpointSync
       && root.HorizonCheckpointSync.create(clock, nav, checkpointAsset, route.fromSearch && !route.invalid);
+    var playbackActivityAt = 0, activitySample = null;
+    function observePlaybackActivity(position, playing) {
+      if (!route.handoff || playbackActivityAt) return;
+      if (!playing) { activitySample = null; return; }
+      var stamp = Date.now();
+      if (activitySample) {
+        var delta = position - activitySample.position;
+        var elapsed = (stamp - activitySample.at) / 1000;
+        if (delta >= 0.75 && elapsed <= 15 && delta <= elapsed * 2 + 1)
+          playbackActivityAt = stamp;
+        else if (delta >= 0 && delta < 0.75 && elapsed <= 15) return;
+      }
+      activitySample = { position: position, at: stamp };
+    }
     function readPlayerProgress(identity) {
       try {
         var parsed = JSON.parse(playerProgressStorage && playerProgressStorage.getItem(PLAYER_PROGRESS_KEY) || "null");
@@ -216,6 +230,7 @@
       }
       var record = { identity: boltIdentity(), position: Math.min(position, duration), duration: duration,
         updatedAt: stamp, provider: provider, completed: completed === true };
+      if (playbackActivityAt) record.activityAt = playbackActivityAt;
       if (checkpointSync && !isMovie && currentEpisode.title) record.episodeTitle = currentEpisode.title.slice(0, 160);
       try {
         var parsed = JSON.parse(playerProgressStorage.getItem(PLAYER_PROGRESS_KEY) || "null");
@@ -229,7 +244,7 @@
           }
         }
         if (existing && existing.position === record.position && existing.duration === record.duration
-            && existing.completed === record.completed) {
+            && existing.completed === record.completed && (!record.activityAt || existing.activityAt === record.activityAt)) {
           if (checkpointSync) checkpointSync.flush(force, force);
           return existing;
         }
@@ -646,6 +661,9 @@
       labPositionAt = now();
       labPaused = true;
       providerPlaying = false;
+      if (!independentTimelineEnded && checkpoint.duration >= (isMovie ? 1200 : 600)) {
+        independentSubtitles.update(checkpoint.position, true);
+      }
       get("player-loading").hidden = true;
       get("command-status").textContent = "";
       renderTimeline(); renderBoltPlayPause(); resetIdle();
@@ -659,6 +677,9 @@
       if (target === baseline.position) return;
       if (virtualPaused) {
         virtualPaused.position = target;
+        if (!independentTimelineEnded && virtualPaused.duration >= (isMovie ? 1200 : 600)) {
+          independentSubtitles.update(target, true);
+        }
         get("command-status").textContent = "";
         return;
       }
@@ -815,6 +836,7 @@
       }
       s.restoreSent = true;
       s.restoreSentAt = now();
+      s.seekOrigin = s.position;
       s.seekTarget = target;
       s.seekUntil = now() + BOLT_SEEK_GRACE_MS;
       s.seekUnconfirmed = true;
@@ -850,6 +872,7 @@
         initializeBoltVolume(); // ready may have been missed.
         issueBoltRestore(s);
       } else if (message.type === "vidbolt:pause") {
+        activitySample = null;
         if (s.controlPending && s.controlPending.type === "play"
             && time - s.controlPending.at < BOLT_CONTROL_PENDING_MS) return;
         s.controlPending = null;
@@ -886,13 +909,19 @@
         if (s.firstTimeupdateAt === null) s.firstTimeupdateAt = time;
         if (typeof message.duration === "number" && isFinite(message.duration) && message.duration > 0)
           s.duration = message.duration;
-        var seekArrival = s.seekTarget !== null && Math.abs(message.currentTime - s.seekTarget) <= 2;
+        var seekDelta = s.seekTarget !== null ? Math.abs(message.currentTime - s.seekTarget) : Infinity;
+        var movedFromOrigin = s.seekOrigin === null || s.seekOrigin === undefined
+          || Math.abs(message.currentTime - s.seekOrigin) >= 4;
+        var seekArrival = s.seekTarget !== null && (seekDelta <= 2 || (movedFromOrigin && seekDelta <= 5));
+        observePlaybackActivity(message.currentTime, s.paused !== true && s.seekTarget === null
+          && !s.seekUnconfirmed && time >= s.seekUntil
+          && s.duration >= (isMovie ? 1200 : 600) && message.currentTime <= s.duration);
         if (s.progressReference === null || seekArrival || s.seekTarget !== null
             || s.seekUnconfirmed || message.currentTime < s.progressReference)
           s.progressReference = message.currentTime;
         if (s.seekUnconfirmed) s.seekUnconfirmed = false;
         if (seekArrival) {
-          s.seekTarget = null; s.seekUntil = time + 5000;
+          s.seekTarget = null; s.seekOrigin = null; s.seekUntil = time + 5000;
           s.captionSeekConfirmed = true;
           if (s.restoreSent) {
             s.restoreResult = "position confirmed";
@@ -942,6 +971,7 @@
         if (!isMovie && s.duration > 0 && message.currentTime / s.duration >= 0.95) startUpNext();
       }
       renderBoltPlayPause();
+      if (message.type !== "vidbolt:timeupdate") renderContextSkip();
     }
     function recoverBolt(reason) {
       if (disposed || provider !== providers.VIDBOLT || route.invalid || !boltSession || activeBatch) return;
@@ -1106,7 +1136,7 @@
         if (button) button.tabIndex = visible && !button.hidden
           && !button.disabled
             && (index < 12 || usesExperimentalRow() || index === 20
-            || index === 21 && desktopWatch || index === 22 || index === 23) ? 0 : -1;
+            || index === 21 && desktopWatch || index === 22 || index === 23 || index === 24) ? 0 : -1;
       });
     }
     function focusControl(index) {
@@ -1319,11 +1349,11 @@
       if (next !== selected) focusControl(next);
     }
     function navigateSharedControls(key) {
-      if (upNextTarget && !leavingUpNextFocus && key === "ArrowDown" && selected >= 3) {
+      if (upNextTarget && !leavingUpNextFocus && key === "ArrowDown" && selected >= 3 && selected !== 24) {
         focus(upNextButtons[0]);
         return true;
       }
-      var rows = [[0, 1, 2], [3, 5, 6, 8, 23, 11, 7, 9, 4, 22, 10, 21, 20]]
+      var rows = [[24], [0, 1, 2], [3, 5, 6, 8, 23, 11, 7, 9, 4, 22, 10, 21, 20]]
         .map(function (row) { return row.filter(function (index) {
           return controls[index] && !controls[index].hidden && !controls[index].disabled;
         }); }).filter(function (row) { return row.length; });
@@ -1331,7 +1361,8 @@
       if (rowIndex < 0) { focusControl(get("play-pause").disabled ? 8 : 1); return true; }
       var row = rows[rowIndex];
       var column = row.indexOf(selected);
-      if (upNextTarget && !leavingUpNextFocus && rowIndex === 1
+      if (upNextTarget && !leavingUpNextFocus && rowIndex === rows.length - 1
+          && row.some(function (index) { return index >= 3 && index !== 24; })
           && (key === "ArrowDown" || key === "ArrowRight" && column === row.length - 1)) {
         focus(upNextButtons[0]);
         return true;
@@ -1343,11 +1374,11 @@
         var nextRow = rows[rowIndex + (key === "ArrowDown" ? 1 : -1)];
         if (nextRow) {
           var target = Math.round(column * (nextRow.length - 1) / Math.max(1, row.length - 1));
-          if (rowIndex === 0 && key === "ArrowDown" && !isMovie) {
+          if (row.indexOf(1) !== -1 && key === "ArrowDown" && !isMovie) {
             var preferred = [3, 11, 6][column];
             if (nextRow.indexOf(preferred) !== -1) target = nextRow.indexOf(preferred);
           }
-          if (rowIndex === 0 && key === "ArrowDown" && isMovie) {
+          if (row.indexOf(1) !== -1 && key === "ArrowDown" && isMovie) {
             var moviePreferred = [8, 11, 21][column];
             if (nextRow.indexOf(moviePreferred) !== -1) target = nextRow.indexOf(moviePreferred);
           }
@@ -1959,6 +1990,8 @@
         query += "&position=" + encodeURIComponent(saved.position)
         + "&duration=" + encodeURIComponent(saved.duration) + "&updated=" + encodeURIComponent(saved.updatedAt)
         + "&progressProvider=" + encodeURIComponent(saved.provider) + (saved.completed ? "&completed=1" : "");
+      if (saved && playbackActivityAt && playbackActivityAt <= saved.updatedAt)
+        query += "&activityAt=" + encodeURIComponent(playbackActivityAt);
       if (!isMovie && route.handoff && playerProgressStorage) {
         try { var store = JSON.parse(playerProgressStorage.getItem(PLAYER_PROGRESS_KEY) || "null");
           var prefix = "tv:" + currentEpisode.showId + ":";
@@ -2110,6 +2143,7 @@
       return Math.floor(whole / 60) + ":" + (whole % 60 < 10 ? "0" : "") + whole % 60;
     }
     function renderTimeline() {
+      renderContextSkip();
       var timeline = get("playback-timeline");
       var labUsable = (provider === "vidy" || provider === "stellar" || provider === "vidzen")
         && labPosition !== null && labDuration !== null && labDuration > 0
@@ -2145,19 +2179,75 @@
         if (playheadEl.style) playheadEl.style.left = widthPct;
       }
     }
-    function sendBoltSeek(delta) {
+    var skipRequest = null, currentSkip = null, skipBoundary = null;
+    function showContextSkip(segment, timeLeft) {
+      var button = get("skip-segment");
+      if (!button) return;
+      if (skipBoundary !== null) clock.clearTimeout(skipBoundary);
+      skipBoundary = null;
+      currentSkip = segment;
+      button.hidden = !segment;
+      button.tabIndex = segment && state === STATES.CONTROLS_VISIBLE ? 0 : -1;
+      if (segment) {
+        button.textContent = segment.kind === "intro" ? "Skip Intro" : "Skip Recap";
+        if (timeLeft > 0) skipBoundary = clock.setTimeout(function () { showContextSkip(null); }, timeLeft);
+      } else if (doc.activeElement === button && state === STATES.CONTROLS_VISIBLE) focusControl(2);
+    }
+    function resetContextSkip() {
+      if (skipRequest) skipRequest.controller.abort();
+      skipRequest = null;
+      showContextSkip(null);
+    }
+    function renderContextSkip() {
+      if (!get("skip-segment") || !catalog.fetchSkipSegments || !route.fromSearch || !frameLoaded || providerFailed || disposed
+          || activeBatch || virtualPaused || typeof clock.fetch !== "function"
+          || typeof root.AbortController !== "function") return showContextSkip(null);
+      var bolt = provider === providers.VIDBOLT;
+      var usable = bolt ? boltSession && boltSession.identity === boltIdentity()
+        && boltSession.advancedAt !== null && boltSession.seekTarget === null && !boltSession.seekUnconfirmed
+        && !boltSeekPending && boltSession.endedAt === null
+        && (boltSession.paused === true || now() - boltPositionAt <= LAB_POSITION_FRESH_MS)
+        : provider === "vidzen" && labPositionUsable() && !labPending && !vidzenPending && !independentTimelineEnded;
+      var position = bolt ? boltPosition : labPosition;
+      var duration = bolt ? boltDuration : labDuration;
+      if (!usable || !Number.isFinite(position) || !Number.isFinite(duration)
+          || duration < (isMovie ? 1200 : 600) || duration > 43200) return showContextSkip(null);
+      var path = isMovie ? "movie/" + currentEpisode.movieId
+        : "tv/" + currentEpisode.showId + "/" + currentEpisode.season + "/" + currentEpisode.episode;
+      var key = path + "?duration=" + Math.round(duration * 1000);
+      if (!skipRequest || skipRequest.key !== key) {
+        resetContextSkip();
+        var lookup = { key: key, segments: [], controller: new AbortController() };
+        skipRequest = lookup;
+        catalog.fetchSkipSegments(clock, key, lookup.controller.signal).then(function (value) {
+          if (skipRequest !== lookup || !value || !Array.isArray(value.segments)) return;
+          lookup.segments = value.segments;
+          renderContextSkip();
+        }).catch(function () {});
+      }
+      var hit = skipRequest.segments.find(function (segment) {
+        return position >= segment.start && position < segment.end;
+      });
+      var elapsed = isPlaybackPausedOrEnded() ? 0 : now() - (bolt ? boltPositionAt : labPositionAt);
+      var left = hit ? (hit.end - position) * 1000 - elapsed : 0;
+      showContextSkip(left > 0 ? hit : null, !isPlaybackPausedOrEnded() && Math.min(left, LAB_POSITION_FRESH_MS - elapsed));
+    }
+    function sendBoltSeek(delta, allowPausedPosition) {
       if (provider !== providers.VIDBOLT || !boltSession || !frameLoaded || frame.src === "about:blank") return false;
       if (!providerReady && !providerPlaying && boltSession.paused !== true) return false;
       if (boltSeekPending) return false;
       var position = boltPosition;
       var positionAt = boltPositionAt;
-      if (position === null || !isFinite(position) || position < 0 || now() - positionAt > 15000) return false;
+      if (position === null || !isFinite(position) || position < 0
+          || now() - positionAt > 15000 && !(allowPausedPosition && boltSession.paused === true)) return false;
       var target = Math.max(0, Math.min(boltDuration !== null && boltDuration > 0 ? boltDuration : Infinity,
         position + delta));
       if (target === position) return false;
       if (!providers.sendCommand(frame, "seek", [target], provider)) return false;
       boltSeekPending = true;
+      showContextSkip(null);
       boltSession.seekUntil = now() + BOLT_SEEK_GRACE_MS;
+      boltSession.seekOrigin = position;
       boltSession.seekTarget = target;
       boltSession.seekUnconfirmed = false;
       boltSession.captionSeekConfirmed = false;
@@ -2250,6 +2340,7 @@
         boltSeekPending = true;
         if (boltSession) {
           boltSession.seekUntil = now() + BOLT_SEEK_GRACE_MS;
+          boltSession.seekOrigin = boltPosition;
           boltSession.seekTarget = args[0];
           boltSession.seekUnconfirmed = false;
           boltSession.captionSeekConfirmed = false;
@@ -2268,6 +2359,16 @@
     }
     function activateControl() {
       var id = CONTROL_IDS[selected];
+      if (id === "skip-segment") {
+        renderContextSkip();
+        if (!currentSkip) return;
+        if (provider === providers.VIDBOLT) sendBoltSeek(currentSkip.end - boltPosition, true);
+        else if (provider === "vidzen") {
+          sendVidzenControl("seek", currentSkip.end - labPosition);
+          if (vidzenPending) showContextSkip(null);
+        }
+        return;
+      }
       if (id.indexOf("experiment-") === 0) { activateExperimental(id); return; }
       if (usesExperimentalRow() && selected <= 2) return;
       if (provider === providers.VIDBOLT && selected <= 2) {
@@ -2667,6 +2768,8 @@
       clearConnectionTimer();
       independentSubtitles.clear();
       checkpointCurrent();
+      activitySample = null;
+      resetContextSkip();
       labPosition = null;
       labDuration = null;
       labPositionAt = 0;
@@ -2730,6 +2833,7 @@
       get("command-status").textContent = "";
     }
     function loadProviderFrame(resumeAt, recovering) {
+      resetContextSkip();
       labGeneration += 1;
       vidzenStatusAt = null;
       independentSubtitles.clear();
@@ -2815,7 +2919,7 @@
           duration: null, endedAt: null,
           paused: null, pauseIntent: false, controlPending: null, controlLastSentAt: null,
           healthy: false, suspected: null, suspectedDetail: null, watchdogCheckedAt: null,
-          suspectedAt: null, seekUntil: 0, seekTarget: null,
+          suspectedAt: null, seekUntil: 0, seekOrigin: null, seekTarget: null,
           seekUnconfirmed: false,
           monitorSince: now(),
           autoplayRequested: vidBoltAutoplay, volumeSentAt: null, volumeAttempts: 0,
@@ -2959,11 +3063,20 @@
           independentSubtitles.clear();
         } else if (credible && !independentTimelineEnded) {
           independentSubtitles.update(message.currentTime, true);
+        } else if (message.identityVerified && !independentTimelineEnded
+            && (message.type === "lab:play" || message.type === "lab:pause")
+            && labDuration !== null && labDuration >= (isMovie ? 1200 : 600)) {
+          if (message.currentTime !== null && message.currentTime <= labDuration + 2) {
+            independentSubtitles.update(message.currentTime, true);
+          }
         } else if (!message.identityVerified || message.currentTime !== null || message.duration !== null
             || (message.type !== "lab:play" && message.type !== "lab:pause")) {
           independentSubtitles.update(0, false);
         }
         if (credible) {
+          observePlaybackActivity(message.currentTime, !labPaused && !labPending && !vidzenPending
+            && !vidzenConfirmedCmd && !confirmedSeek
+            && (message.type === "lab:timeupdate" || message.type === "lab:status"));
           labPosition = message.currentTime;
           labDuration = message.duration;
           labPositionAt = now();
@@ -3065,10 +3178,10 @@
                 && isFinite(message.duration) && message.duration > 0) {
               boltDuration = message.duration;
             }
-            renderTimeline();
             if (boltSeekPending && boltSession && boltSession.seekTarget === null) {
               boltSeekPending = false;
             }
+            renderTimeline();
           }
           telemetry.textContent = providerLabel() + " reports " + Math.floor(message.currentTime)
             + "s" + (message.duration !== null && message.duration !== undefined

@@ -67,7 +67,7 @@ test("Continue suppression, explicit completion, and exact deletion preserve ind
   assert.equal(core.setContinueHidden(store, first, true), true);
   assert.equal(core.isContinueHidden(store, first), true);
   const newer = core.item("tv", 10, "Show", 1, 1, "off", 300, { progress: { ...progress, updatedAt: 2000 } });
-  assert.equal(core.isContinueHidden(store, newer), false);
+  assert.equal(core.isContinueHidden(store, newer), true, "a newer position alone does not restore a series");
   assert.equal(core.setHistoryWatched(store, "tv", 10, 1, 2, true), true);
   assert.equal(core.homepageFinished(core.readHistory(store)).some(row => row.episode === 2), false,
     "last actively watched episode remains authoritative");

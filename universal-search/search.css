@@ -119,12 +119,26 @@ body.watch-active .shell, body.watch-active .watch-content { height: 100vh; min-
 .watch-home { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 4px 12px 24px; scrollbar-width: thin; }
 .watch-hero { position: relative; min-height: clamp(270px, 36vh, 410px); display: flex; align-items: flex-end;
   isolation: isolate; background: #111b27; border-radius: 8px; overflow: hidden; }
-.watch-hero-art, .watch-hero-shade { position: absolute; inset: 0; pointer-events: none; }
+.watch-hero-art, .watch-hero-trailer, .watch-hero-shade { position: absolute; inset: 0; pointer-events: none; }
+.watch-hero-art { z-index: 0; }
+.watch-hero-trailer { z-index: 0; overflow: hidden; }
+.watch-hero-trailer video, .watch-hero-trailer iframe {
+  position: absolute; top: 50%; left: 50%; width: 100%; min-width: 100%;
+  height: 56.25vw; min-height: 100%; transform: translate(-50%, -50%);
+  border: 0; background: #090b12; object-fit: cover; opacity: 0;
+  transition: opacity 300ms ease-out; pointer-events: none;
+}
+.watch-hero-trailer .is-playing { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .watch-hero-trailer video, .watch-hero-trailer iframe { transition: none; }
+}
+.watch-hero-trailer-credit { display: block; margin-top: 8px; font-size: 11px; color: rgba(255,255,255,.55); }
+.watch-hero-trailer-credit[hidden] { display: none; }
 .watch-hero-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .watch-hero-art.is-poster img { object-fit: contain; object-position: right center; }
-.watch-hero-shade { background: linear-gradient(90deg, rgba(0,0,0,.96) 0%, rgba(0,0,0,.68) 38%, rgba(0,0,0,.1) 82%),
+.watch-hero-shade { z-index: 1; background: linear-gradient(90deg, rgba(0,0,0,.96) 0%, rgba(0,0,0,.68) 38%, rgba(0,0,0,.1) 82%),
   linear-gradient(0deg, rgba(0,0,0,.7), transparent 60%); }
-.watch-hero-copy { position: relative; z-index: 1; width: min(690px, 70%); padding: clamp(24px, 3vw, 52px); }
+.watch-hero-copy { position: relative; z-index: 2; width: min(690px, 70%); padding: clamp(24px, 3vw, 52px); }
 .watch-hero-eyebrow { margin: 0 0 6px; color: #cbd4dc; font-size: .75rem; letter-spacing: .22em; font-weight: 700; }
 .watch-hero h1 { margin: 0; font-size: clamp(2rem, 3.3vw, 3.7rem); line-height: 1.06; letter-spacing: -.04em; }
 .watch-hero-context { min-height: 1.3em; margin: 12px 0 22px; color: #e0e4e8; font-size: .92rem; }

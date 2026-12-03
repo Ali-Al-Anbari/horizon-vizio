@@ -57,7 +57,7 @@ test("VAplayer stays gated and processes only validated fixture telemetry in an 
     const payload = (position, duration, action, info) => ({
       type: "PLAYER_EVENT", data: {
         player_info: info, player_status: action,
-        player_progress: position, player_duration: duration
+        player_progress: position, player_duration: duration, quality: { label: "720p" }
       }
     });
     const send = async (position, duration = 8400, action = "playing", info = movie) => {
@@ -81,6 +81,8 @@ test("VAplayer stays gated and processes only validated fixture telemetry in an 
     assert.equal(visits.at(-1).pathname, "/embed/movie/550");
     assert.equal(visits.at(-1).searchParams.get("startAt"), "90");
     assert.equal(visits.at(-1).searchParams.get("autoplay"), "0");
+    assert.equal(visits.at(-1).searchParams.get("controls"), "true");
+    assert.equal(await page.locator("#start").isVisible(), false);
     assert.equal(await page.locator("iframe").getAttribute("sandbox"), "allow-scripts allow-same-origin");
     await page.clock.fastForward(18100);
     assert.match(await status.textContent(), /No advancing playback/);
@@ -103,6 +105,20 @@ test("VAplayer stays gated and processes only validated fixture telemetry in an 
     await page.getByText("Playback advancing", { exact: true }).waitFor();
     assert.equal(await time.textContent(), "1:40 / 140:00");
     assert.equal((await checkpoint())[0].position, 100);
+    assert.equal(await page.getByRole("progressbar").getAttribute("aria-valuenow"), "100");
+    assert.equal(await page.getByRole("progressbar").getAttribute("aria-valuemax"), "8400");
+    assert.equal(await page.getByRole("slider").count(), 0);
+    assert.equal(await page.locator("#quality").textContent(), "720p");
+    await page.locator("#focus-player").click();
+    assert.equal(await page.locator("iframe").evaluate(iframe => iframe === document.activeElement), true);
+    const stageBox = await page.locator("#stage").boundingBox();
+    await page.mouse.move(stageBox.x + 20, stageBox.y + 30);
+    await page.clock.fastForward(5001);
+    assert.match(await page.locator("#dock").getAttribute("class"), /is-idle/);
+    assert.deepEqual(await page.locator("#stage").boundingBox(), stageBox);
+    const dockBox = await page.locator("#dock").boundingBox();
+    await page.mouse.move(dockBox.x + 40, dockBox.y + 65);
+    assert.doesNotMatch(await page.locator("#dock").getAttribute("class"), /is-idle/);
     await page.locator("#captions").click();
     await page.getByText("Fixture caption", { exact: true }).waitFor();
     if (process.env.HORIZON_VAPLAYER_SCREENSHOTS) {
@@ -162,7 +178,7 @@ test("unsandboxed VAplayer requires the isolated launcher and validates the appr
   t.after(() => Promise.all([disabled.close(), enabled.close()]));
   const browser = await chromium.launch({ channel: "chrome" });
   t.after(() => browser.close());
-  const page = await browser.newPage();
+  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
   const path = "/vaplayer-lab.html?type=movie&id=45745";
   const visits = [];
   await page.route(provider + "/**", route => {
@@ -181,7 +197,7 @@ test("unsandboxed VAplayer requires the isolated launcher and validates the appr
   assert.equal(response.headers()["set-cookie"], undefined);
   await page.keyboard.press("ArrowRight");
   assert.equal(await page.locator("#start").evaluate(button => document.activeElement === button), true);
-  await page.keyboard.press("Enter");
+  await page.locator("#start").dispatchEvent("keydown", { key: "Select", bubbles: true });
   await page.frameLocator("iframe").getByRole("button").waitFor();
   assert.equal(await page.locator("iframe").getAttribute("sandbox"), null);
   assert.match(await page.locator("iframe").getAttribute("allow"), /fullscreen https:\/\/vaplayer\.ru/);
@@ -202,7 +218,17 @@ test("unsandboxed VAplayer requires the isolated launcher and validates the appr
   await page.locator("#reload").click();
   await page.frameLocator("iframe").getByRole("button").waitFor();
   assert.equal(visits.at(-1).searchParams.get("resumeAt"), "15");
-  await page.keyboard.press("Escape");
+  await page.locator("#fullscreen").click();
+  await page.waitForFunction(() => document.fullscreenElement === document.querySelector("main")
+    && document.querySelector("#fullscreen").getAttribute("aria-pressed") === "true");
+  if (process.env.HORIZON_VAPLAYER_SCREENSHOTS) {
+    await page.screenshot({ path: process.env.HORIZON_VAPLAYER_SCREENSHOTS + "/fixture-fullscreen.png" });
+  }
+  await page.locator("#back").click();
+  await page.waitForFunction(() => !document.fullscreenElement
+    && document.querySelector("#fullscreen").getAttribute("aria-pressed") === "false");
+  assert.equal(await page.locator("iframe").count(), 1);
+  await page.keyboard.press("Backspace");
   await page.waitForURL(enabled.origin + "/index.html");
   assert.equal(page.frames().length, 1);
 });

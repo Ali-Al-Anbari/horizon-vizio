@@ -41,8 +41,10 @@
     function safeStorage(backing) { var values = {};
       return { getItem: function (key) { if (Object.prototype.hasOwnProperty.call(values, key)) return values[key];
           try { return backing ? backing.getItem(key) : null; } catch (_error) { return null; } },
-        setItem: function (key, value) { values[key] = String(value);
-          try { if (backing) backing.setItem(key, value); } catch (_error) { /* Keep session copy. */ } } }; }
+        setItem: function (key, value) {
+          try { if (backing) { backing.setItem(key, value); delete values[key]; return; } } catch (_error) {}
+          values[key] = String(value);
+        } }; }
     local = safeStorage(previewHistoryMode ? null : local);
     session = safeStorage(session);
     if (previewScenario === "multi-ratings" && previewHistoryMode && recommendations) {
@@ -133,7 +135,8 @@
     var HERO_DELAYS = [0, 110, 150, 250, 300, 400, 500];
     function defaultAppearance() {
       return { delay: 0, fade: false, glide: true, hold: true,
-        scrollAnimations: true, artworkFade: false, carouselMovement: "instant" };
+        scrollAnimations: true, artworkFade: false, carouselMovement: "instant",
+        trailerAutoplay: true, trailerAutoplayExplicit: false };
     }
     function readHeroPreferences() {
       try {
@@ -142,9 +145,18 @@
           var result = defaultAppearance();
           if (HERO_DELAYS.indexOf(saved.delay) >= 0) result.delay = saved.delay;
           if (typeof saved.fade === "boolean") result.fade = saved.fade;
-          if (saved.version === 2) ["glide", "hold", "scrollAnimations", "artworkFade"].forEach(function (key) {
-            if (typeof saved[key] === "boolean") result[key] = saved[key];
-          });
+          if (saved.version === 2) {
+            ["glide", "hold", "scrollAnimations", "artworkFade"].forEach(function (key) {
+              if (typeof saved[key] === "boolean") result[key] = saved[key];
+            });
+            if (saved.trailerAutoplayExplicit === true && typeof saved.trailerAutoplay === "boolean") {
+              result.trailerAutoplay = saved.trailerAutoplay;
+              result.trailerAutoplayExplicit = true;
+            } else if (saved.trailerAutoplay === true) {
+              result.trailerAutoplay = true;
+              result.trailerAutoplayExplicit = true;
+            }
+          }
           if (saved.carouselMovement === "instant" || saved.carouselMovement === "glide")
             result.carouselMovement = saved.carouselMovement;
           return result;
@@ -153,13 +165,31 @@
       return defaultAppearance();
     }
     var heroPreferences = readHeroPreferences();
+    var trailer = root.HorizonDetailTrailer && root.HorizonDetailTrailer.create(doc, clock,
+      get("watch-hero-trailer"), get("trailer-credit"), 5000);
+    function heroTrailerKey(row) {
+      if (!row || (row.type !== "movie" && row.type !== "tv") || !row.id) return "";
+      return row.type + ":" + row.id + ":" + (contentLibrary === "arabic" ? "ar" : "en");
+    }
+    function syncHomeHeroTrailer(entry) {
+      if (!trailer) return;
+      if (disposed || doc.hidden || state.view !== "watch" || !heroPreferences.trailerAutoplay
+          || !entry || !entry.row || (entry.row.type !== "movie" && entry.row.type !== "tv")
+          || (homeMotion && homeMotion.mode === "hold")) {
+        trailer.stop();
+        return;
+      }
+      trailer.start(entry.row, contentLibrary === "arabic");
+    }
     function saveHeroPreferences() {
       local.setItem(HERO_PREF_KEY, JSON.stringify({ version: 2,
         delay: heroPreferences.delay, fade: heroPreferences.fade,
         glide: heroPreferences.glide, hold: heroPreferences.hold,
         scrollAnimations: heroPreferences.scrollAnimations,
         artworkFade: heroPreferences.artworkFade,
-        carouselMovement: heroPreferences.carouselMovement }));
+        carouselMovement: heroPreferences.carouselMovement,
+        trailerAutoplay: heroPreferences.trailerAutoplay,
+        trailerAutoplayExplicit: heroPreferences.trailerAutoplayExplicit === true }));
       doc.body.classList.toggle("watch-artwork-fade", heroPreferences.artworkFade);
     }
     doc.body.classList.toggle("watch-artwork-fade", heroPreferences.artworkFade);
@@ -211,7 +241,7 @@
         var saved = JSON.parse(session.getItem(core.HANDOFF_KEY) || "null");
         if (!core.validHandoff(saved, returned, type, Date.now())) return false;
         session.setItem(core.HANDOFF_KEY, "");
-        return true;
+        return saved;
       } catch (_error) { return false; }
     }
     var checkpointKey = "horizon-watch-checkpoint-access-v1";
@@ -262,9 +292,11 @@
           });
           if (!Object.keys(affected).length || contentLibrary !== "standard") return;
           if (state.view === "watch" && state.watchTab === "for-you") {
-            paintHomepage(core.homepageContinueCandidates(core.readHistory(local), local).filter(function (row) {
+            var syncedRows = core.readHistory(local);
+            paintHomepage(core.homepageContinueCandidates(syncedRows, local).filter(function (row) {
               return !core.isContinueHidden(local, row);
             }), true);
+            ensureContinueCatalogs(syncedRows);
           } else if ((state.view === "details" || state.view === "episodes") && state.title
               && affected[state.title.type + ":" + state.title.id]) {
             renderActions();
@@ -288,6 +320,7 @@
     }
     function setView(name) {
       var changed = state.view !== name;
+      if (changed && trailer && name !== "watch") trailer.stop();
       if (changed && state.view === "watch") {
         if (homeMotion) finishHorizontalMotion();
         clearHoldOutline();
@@ -305,6 +338,11 @@
         keyboardOpen = true;
       }
       state.view = name;
+      if (changed && name === "watch" && trailer) {
+        trailer.stop();
+        homeHeroEntry = null;
+        homeHeroRequestedEntry = null;
+      }
       ["watch", "search", "details", "episodes", "history", "settings"].forEach(function (view) { get(view + "-view").hidden = view !== name; });
       if (name === "details" || name === "episodes") {
         get("details-view").hidden = false;
@@ -1352,6 +1390,7 @@
       homeHeroTimer = 0; ++homeHeroToken;
       homeHeroRequestedEntry = homeHeroEntry;
       cancelHomeArtwork();
+      if (trailer) trailer.stop();
     }
     function setHomeArtwork(backdropPath, posterPath, onReady) {
       var art = get("watch-hero-art");
@@ -1461,6 +1500,7 @@
           text("watch-hero-context", "Your viewing history will appear here.");
           text("watch-hero-description", "Use Search to find a movie or show.");
         }
+        syncHomeHeroTrailer(entry);
         if (afterCommit) afterCommit();
       }
       if (!entry) { setHomeArtwork(null, null, commit); return; }
@@ -1469,6 +1509,10 @@
         detail && detail.poster || row.poster, commit);
     }
     function showHomeHero(entry, force) {
+      var nextTrailerKey = entry && entry.row ? heroTrailerKey(entry.row) : "";
+      if (trailer && trailer.currentKey() && trailer.currentKey() !== nextTrailerKey) {
+        trailer.stop();
+      }
       if (!force && entry === homeHeroRequestedEntry && (homeHeroTimer || homeArtPendingImage)) return;
       if (homeHeroTimer) clock.clearTimeout(homeHeroTimer);
       homeHeroTimer = 0;
@@ -1478,7 +1522,10 @@
       cancelHomeArtwork();
       var mode = watchPerformance ? watchPerformance.mode() : heroPreferences;
       if (mode.fixed && homeHeroEntry) return;
-      if (!force && entry && entry === homeHeroEntry) return;
+      if (!force && entry && entry === homeHeroEntry) {
+        syncHomeHeroTrailer(entry);
+        return;
+      }
       function settle() {
         homeHeroTimer = 0;
         if (disposed || state.view !== "watch" || token !== homeHeroToken) return;
@@ -1511,7 +1558,7 @@
       var row = entry.row;
       if (row.type === "movie") { openDetails(row); return; }
       homeOpenPending = false;
-      openDetails(row, row.season ? { season: row.season, episode: row.episode } : null);
+      openDetails(row, entry.group === "continue" ? null : (row.season ? { season: row.season, episode: row.episode } : null));
     }
     function isFilterActive(tab) {
       if (tab === "discover") {
@@ -2020,12 +2067,20 @@
           if (JSON.stringify(card.homeEntry.row) === JSON.stringify(row)) return;
           card.homeEntry.row = row; updateContinueCard(card, row);
           continueHost.querySelectorAll('.home-card[data-home-index="' + index + '"]').forEach(function (slot) {
+            if (slot.homeEntry) slot.homeEntry.row = row;
             updateContinueCard(slot, row);
           });
           var controller = homeCarousels.continue;
           if (controller && controller.pool) controller.pool.forEach(function (slot) {
-            if (slot.dataset.homeKey === card.dataset.homeKey) updateContinueCard(slot, row);
+            if (slot.dataset.homeKey === card.dataset.homeKey) {
+              if (slot.homeEntry) slot.homeEntry.row = row;
+              updateContinueCard(slot, row);
+            }
           });
+          if (homeHeroEntry && homeHeroEntry.group === "continue" && homeHeroEntry.row
+              && homeHeroEntry.row.type === row.type && homeHeroEntry.row.id === row.id) {
+            showHomeHero(card.homeEntry, true);
+          }
         });
         return;
       }
@@ -2496,17 +2551,19 @@
         if (restored) focus(restored);
       }
     }
-    function renderHomepage() {
-      var rows = previewRows || core.readHistory(local);
-      paintHomepage(core.homepageContinueCandidates(rows, local).filter(function (row) {
-        return !core.isContinueHidden(local, row);
-      }));
-      if (state.watchTab === "discover") {
-        loadDiscoverData();
-      }
-      if (!previewHistoryMode) core.groupedHistory(rows).filter(function (row) {
-        return row.type === "tv" && row.progress && row.progress.completed;
-      }).slice(0, 6).forEach(function (row) {
+    function ensureContinueCatalogs(rows) {
+      if (previewHistoryMode) return;
+      var seen = Object.create(null);
+      var needsCatalog = [];
+      core.groupedHistory(rows).forEach(function (row) {
+        if (!row || row.type !== "tv" || seen[row.id]) return;
+        var target = core.canonicalEpisodeTarget(rows, row.id, local);
+        if (core.isEpisodeCompleted(row) || (target && (target.completed || !target.hasCatalog))) {
+          seen[row.id] = true;
+          needsCatalog.push(row);
+        }
+      });
+      needsCatalog.slice(0, 6).forEach(function (row) {
         var catalog = core.readEpisodeCatalog(local, row.id);
         if (catalog && Date.now() - catalog.at < 6 * 60 * 60 * 1000
             || catalogRequests[row.id] === true
@@ -2520,6 +2577,16 @@
           }
         }, function () {}).finally(function () { catalogRequests[row.id] = Date.now(); });
       });
+    }
+    function renderHomepage() {
+      var rows = previewRows || core.readHistory(local);
+      paintHomepage(core.homepageContinueCandidates(rows, local).filter(function (row) {
+        return !core.isContinueHidden(local, row);
+      }));
+      if (state.watchTab === "discover") {
+        loadDiscoverData();
+      }
+      ensureContinueCatalogs(rows);
       refreshRecommendations();
     }
     function showWatch(resetFocus) {
@@ -2769,7 +2836,8 @@
         ["settings-poster-glide", "glide"],
         ["settings-hold-scroll", "hold"],
         ["settings-scroll-animations", "scrollAnimations"],
-        ["settings-artwork-fade", "artworkFade"]
+        ["settings-artwork-fade", "artworkFade"],
+        ["settings-trailer-autoplay", "trailerAutoplay"]
       ].forEach(function (pair) {
         var control = get(pair[0]);
         if (control) {
@@ -2777,7 +2845,9 @@
           control.setAttribute("aria-pressed", String(heroPreferences[pair[1]]));
         }
       });
-      var rows = core.readHistory(local), visible = core.homepageContinueCandidates(rows, local);
+      var rows = core.readHistory(local), visible = core.homepageContinueCandidates(rows, local).filter(function (row) {
+        return !core.isContinueHidden(local, row);
+      });
       var continueHost = get("settings-continue"), historyHost = get("settings-history"),
         actionsHost = get("settings-history-actions");
       if (continueHost) continueHost.replaceChildren();
@@ -2806,13 +2876,15 @@
       if (continueHost) {
         if (!visible.length) { var empty = doc.createElement("p"); empty.textContent = localize("No unfinished titles saved.");
           continueHost.appendChild(empty); }
-        visible.forEach(function (row) {
+        visible.forEach(function (row, index) {
           var line = doc.createElement("div"); line.className = "settings-entry";
           var name = doc.createElement("span"); name.textContent = row.title + " · " + homeContext(row);
-          var hidden = core.isContinueHidden(local, row);
           line.appendChild(name);
-          line.appendChild(button(hidden ? "Restore to Continue" : "Hide from Continue", function () {
-            core.setContinueHidden(local, row, !hidden); renderSettings(); focus(get("settings-toggle"));
+          line.appendChild(button("Remove from Continue Watching", function () {
+            core.setContinueHidden(local, row, true);
+            renderSettings();
+            var remaining = continueHost.querySelectorAll("button");
+            focus(remaining[Math.min(index, remaining.length - 1)] || get("settings-subpage-back"));
           })); continueHost.appendChild(line);
         });
       }
@@ -2846,15 +2918,15 @@
           actionsHost.appendChild(head);
 
           var btnRow = doc.createElement("div"); btnRow.className = "settings-history-actions-buttons";
-          var continueHidden = core.isContinueHidden(local, matchedRow);
-          var continueBtn = button(continueHidden ? "Restore to Continue" : "Hide from Continue", function () {
-            core.setContinueHidden(local, matchedRow, !continueHidden);
-            renderSettings();
-            var nextContinueBtn = actionsHost.querySelector('[data-history-action="continue"]');
-            focus(nextContinueBtn || get("settings-subpage-back"));
-          });
-          continueBtn.dataset.historyAction = "continue";
-          btnRow.appendChild(continueBtn);
+          if (visible.some(function (row) { return row.type === matchedRow.type && row.id === matchedRow.id; })) {
+            var continueBtn = button("Remove from Continue Watching", function () {
+              core.setContinueHidden(local, matchedRow, true);
+              renderSettings();
+              focus(actionsHost.querySelector("button") || get("settings-subpage-back"));
+            });
+            continueBtn.dataset.historyAction = "continue";
+            btnRow.appendChild(continueBtn);
+          }
 
           var confirmRemove = false;
           var removeBtn = button("Remove from History", function () {
@@ -3173,7 +3245,9 @@
         state.detailSource = "history"; state.title = row; launchMovie();
         return;
       }
-      row = core.lastWatchedEpisode(core.readHistory(local), row.id) || row;
+      var historyRows = core.readHistory(local);
+      var canonical = core.canonicalEpisodeTarget(historyRows, row.id, local);
+      row = (canonical && !canonical.isFinished ? canonical : null) || core.lastWatchedEpisode(historyRows, row.id) || row;
       state.detailSource = "history";
       state.title = row; state.season = row.season; state.subtitle = core.readSubtitlePref(local);
       state.episodes = [{ number: row.episode, title: row.episodeTitle }];
@@ -3322,7 +3396,8 @@
         var completed = canonical ? canonical.completed : (recent && (recent.manualWatched === true || recent.progress
           && recent.progress.completed && recent.manualWatched !== false));
         if (completed && (!canonical || !canonical.isNextUnwatched)) resolveNextContinue(recent);
-        var next = canonical && canonical.isNextUnwatched ? canonical
+        var next = canonical && canonical.isNextUnwatched
+          ? { season: canonical.season, episode: canonical.episode, title: canonical.episodeTitle || "" }
           : (completed && nextContinue && nextContinue.status === "ready" ? nextContinue.target : null);
         var noNext = canonical ? canonical.isFinished
           : (completed && nextContinue && nextContinue.status === "unavailable");
@@ -3337,7 +3412,7 @@
           function () {
             if (next) launchEpisode(next.season, next.episode, false, next.title);
             else if (noNext) browseEpisodes();
-            else if (recent && !completed) launchEpisode(recent.season, recent.episode, false);
+            else if ((canonical || recent) && !completed) launchEpisode(targetSeason, targetEpisode, false, canonical ? (canonical.episodeTitle || "") : "");
             else if (state.season && state.episodes.length) launchEpisode(state.season, state.episodes[0].number);
           }, "detail-primary", "primary");
         primary.disabled = completed && !next && !noNext || !recent && !state.episodes.length;
@@ -3349,11 +3424,11 @@
             : "Start watching when episode metadata loads");
         if (!recent && state.episodes.length) primary.textContent = localize("Play S" + state.season + " E" + state.episodes[0].number);
         primary.setAttribute("aria-label", localize(primary.getAttribute("aria-label")));
-        if (!noNext) checkArabicPrimary(primary, next ? next.season : recent ? recent.season : state.season,
-          next ? next.episode : recent ? recent.episode : state.episodes.length && state.episodes[0].number);
+        if (!noNext) checkArabicPrimary(primary, next ? next.season : (canonical ? canonical.season : recent ? recent.season : state.season),
+          next ? next.episode : (canonical ? canonical.episode : recent ? recent.episode : state.episodes.length && state.episodes[0].number));
         actions.appendChild(primary);
         if (resumable) actions.appendChild(detailAction("Start Over", function () {
-          launchEpisode(recent.season, recent.episode, true);
+          launchEpisode(targetSeason, targetEpisode, true);
         }, "detail-secondary", "start-over"));
         if (!noNext) actions.appendChild(detailAction("Episodes", browseEpisodes, "detail-secondary", "episodes"));
         actions.appendChild(detailAction("More Like This", function () {
@@ -3390,6 +3465,7 @@
       state.title = row; state.detail = null; state.season = null; nextContinue = null;
       state.episodes = [];
       state.subtitle = core.readSubtitlePref(local);
+      if (state.view === "details") startDetailTrailer();
       setView("details");
       var detailScroller = get("detail-scroller");
       if (detailScroller) {
@@ -3712,6 +3788,7 @@
     }
     function launchEpisode(season, episode, startOver, confirmedTitle) {
       if (launchingEpisode || !state.title || state.title.type !== "tv") return;
+      if (trailer) trailer.stop();
       var matching = core.readHistory(local).find(function (row) { return row.type === "tv" && row.id === state.title.id
         && row.season === season && row.episode === episode; });
       var progress = matching && matching.progress && (!matching.progress.completed || matching.manualWatched === false)
@@ -3753,6 +3830,7 @@
     }
     function launchMovie(startOver) {
       if (launchingEpisode || !state.title || state.title.type !== "movie") return;
+      if (trailer) trailer.stop();
       var record = core.readHistory(local).find(function (row) { return row.type === "movie" && row.id === state.title.id; });
       var progress = record && record.progress && !record.progress.completed ? record.progress : null;
       startOver = !!startOver || !!(record && record.progress && record.progress.completed);
@@ -4587,10 +4665,15 @@
       ["settings-poster-glide", "glide"],
       ["settings-hold-scroll", "hold"],
       ["settings-scroll-animations", "scrollAnimations"],
-      ["settings-artwork-fade", "artworkFade"]
+      ["settings-artwork-fade", "artworkFade"],
+      ["settings-trailer-autoplay", "trailerAutoplay"]
     ].forEach(function (pair) {
       get(pair[0]).addEventListener("click", function () {
         heroPreferences[pair[1]] = !heroPreferences[pair[1]];
+        if (pair[1] === "trailerAutoplay") {
+          heroPreferences.trailerAutoplayExplicit = true;
+          if (!heroPreferences.trailerAutoplay && trailer) trailer.stop();
+        }
         saveHeroPreferences();
         this.textContent = localize(heroPreferences[pair[1]] ? "On" : "Off");
         this.setAttribute("aria-pressed", String(heroPreferences[pair[1]]));
@@ -4598,7 +4681,11 @@
       });
     });
     get("settings-appearance-reset").addEventListener("click", function () {
+      var trailerAutoplay = heroPreferences.trailerAutoplay;
+      var trailerAutoplayExplicit = heroPreferences.trailerAutoplayExplicit;
       heroPreferences = defaultAppearance();
+      heroPreferences.trailerAutoplay = trailerAutoplay;
+      heroPreferences.trailerAutoplayExplicit = trailerAutoplayExplicit;
       saveHeroPreferences();
       renderSettings();
       focus(this);
@@ -4854,7 +4941,14 @@
     if (finePointer && root.history && root.history.replaceState && clock.addEventListener) {
       clock.addEventListener("popstate", restoreBrowserView);
     }
+    if (trailer) {
+      doc.addEventListener("visibilitychange", function () {
+        if (doc.hidden) trailer.stop();
+        else if (state.view === "watch" && homeHeroEntry) syncHomeHeroTrailer(homeHeroEntry);
+      });
+    }
     clock.addEventListener("pagehide", function () { if (homeMotion) finishHorizontalMotion();
+      if (trailer) trailer.stop();
       disposed = true; if (searchTimer !== null) clock.clearTimeout(searchTimer);
       if (activeAbort) activeAbort.abort(); });
     try {
@@ -4887,18 +4981,25 @@
           core.writeHistory(local, core.item("tv", returned.id, old && old.title || returned.showTitle, entry.season, entry.episode,
             returned.subtitle, entry.progress.updatedAt, Object.assign({}, old || {}, prior || {}, { progress: entry.progress })));
         });
+        if (acceptedEpisodeProgress) core.restoreContinueAfterPlayback(local, { type: "tv", id: returned.id },
+          acceptedHandoff.at, returned.activityAt, acceptedEpisodeProgress, "english");
         if (old || acceptedEpisodeProgress || acceptedHandoff && returned.showTitle) {
           var returnedArtwork = episodeRow
             ? Object.assign({}, old ? { poster: old.poster, backdrop: old.backdrop, tvdbId: old.tvdbId } : {}, episodeRow)
             : (old ? { poster: old.poster, backdrop: old.backdrop, tvdbId: old.tvdbId } : {});
           returnedArtwork.episodeTitle = episodeRow && episodeRow.episodeTitle || returned.episodeTitle || "";
           returnedArtwork.progress = acceptedEpisodeProgress || episodeRow && episodeRow.progress || null;
-          var writtenAt = (acceptedEpisodeProgress && acceptedEpisodeProgress.updatedAt) || Date.now();
+          var previousActive = core.readActiveEpisode(local, returned.id);
+          var existingCompletedAt = !acceptedEpisodeProgress && episodeRow && episodeRow.progress
+            && core.isEpisodeCompleted(episodeRow)
+            && previousActive && previousActive.season === returned.season && previousActive.episode === returned.episode
+            && previousActive.at <= episodeRow.progress.updatedAt
+            ? episodeRow.progress.updatedAt : null;
+          var writtenAt = (acceptedEpisodeProgress && acceptedEpisodeProgress.updatedAt) || existingCompletedAt || Date.now();
           core.writeHistory(local, core.item("tv", returned.id,
             old && old.title || returned.showTitle || "TV Show", returned.season, returned.episode,
             returned.subtitle, writtenAt, returnedArtwork));
           if (acceptedHandoff || acceptedEpisodeProgress) {
-            var previousActive = core.readActiveEpisode(local, returned.id);
             if (!previousActive || previousActive.at <= writtenAt) core.writeActiveEpisode(local, returned.id, {
               season: returned.season,
               episode: returned.episode,
@@ -4915,7 +5016,10 @@
         }
       }
       if (returnedMovie) {
-        var acceptedMovieProgress = consumePlaybackHandoff(returnedMovie, "movie") ? returnedMovie.progress : null;
+        var movieHandoff = consumePlaybackHandoff(returnedMovie, "movie");
+        var acceptedMovieProgress = movieHandoff ? returnedMovie.progress : null;
+        if (acceptedMovieProgress) core.restoreContinueAfterPlayback(local, { type: "movie", id: returnedMovie.id },
+          movieHandoff.at, returnedMovie.activityAt, acceptedMovieProgress, "english");
         var existingMovie = core.readHistory(local).find(function (row) { return row.type === "movie"
           && row.id === returnedMovie.id; });
         if (acceptedMovieProgress && existingMovie) core.writeHistory(local, core.item("movie", returnedMovie.id,

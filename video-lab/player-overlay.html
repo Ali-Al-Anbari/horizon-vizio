@@ -7,15 +7,15 @@
     <meta name="color-scheme" content="dark" />
     <title>Horizon Video Lab · Player Overlay</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="player-overlay.css?v=vl-8" />
+    <link rel="stylesheet" href="player-overlay.css?v=vl-9" />
     <script src="focus-lease.js" defer></script>
     <script src="player-bridge-client.js" defer></script>
-    <script src="episode-catalog.js?v=vl-2" defer></script>
+    <script src="episode-catalog.js?v=vl-3" defer></script>
     <script src="playback-providers.js?v=vl-2" defer></script>
     <script src="player-diagnostics.js" defer></script>
     <script src="independent-subtitles.js?v=2" defer></script>
     <script src="checkpoint-sync.js?v=3" defer></script>
-    <script src="player-overlay.js?v=vl-10" defer></script>
+    <script src="player-overlay.js?v=vl-11" defer></script>
   </head>
   <body>
     <main id="player-shell" class="player-shell">
@@ -39,6 +39,9 @@
           <p id="provider-telemetry" class="telemetry">Playback time and progress are unavailable from this embedded player.</p>
           <div id="playback-timeline" class="playback-timeline" aria-label="Reported playback progress" hidden>
             <span id="timeline-current">0:00</span><div class="timeline-track" aria-hidden="true"><span id="timeline-fill"></span><span id="timeline-playhead"></span></div><span id="timeline-duration">0:00</span>
+          </div>
+          <div class="control-row primary segment-action">
+            <button id="skip-segment" type="button" tabindex="-1" title="Timestamps from SkipDB" hidden></button>
           </div>
           <div class="control-row primary" aria-label="Playback actions">
             <button id="rewind" type="button" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M11 5v14L1 12l10-7zm11 0v14L12 12l10-7z"/></svg><small id="rewind-label">−10s</small></button>

@@ -249,6 +249,11 @@
     }
     return { resolve: resolve, current: current, load: load };
   }
+  function fetchSkipSegments(clock, path, signal) {
+    return clock.fetch("https://horizon-universal-search-preview.ali-al-anbari.workers.dev/api/skips/" + path, {
+      credentials: "omit", signal: signal
+    }).then(function (response) { return response.ok ? response.json() : null; });
+  }
   root.HorizonEpisodes = { episode: episode, episodeFor: episodeFor, parse: parse, pageUrl: pageUrl, embedUrl: embedUrl,
-    normalize: normalize, resolveFromRows: resolveFromRows, createResolver: createResolver };
+    normalize: normalize, resolveFromRows: resolveFromRows, createResolver: createResolver, fetchSkipSegments: fetchSkipSegments };
 })(typeof window !== "undefined" ? window : globalThis);

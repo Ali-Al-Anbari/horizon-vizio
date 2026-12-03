@@ -235,7 +235,7 @@
     var scopedStamp = hiddenItems[sectionTitleKey(row, sec)];
     var legacyStamp = sec === SECTION_ENGLISH ? hiddenItems[row.type + ":" + row.id] : undefined;
     var stamp = Number.isFinite(scopedStamp) ? scopedStamp : legacyStamp;
-    return Number.isFinite(stamp) && stamp >= (row.progress ? row.progress.updatedAt : row.at);
+    return Number.isFinite(stamp);
   }
 
   /**

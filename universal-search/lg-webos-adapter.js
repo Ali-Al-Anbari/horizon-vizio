@@ -79,28 +79,37 @@
     ytApiPromise = new Promise(function (resolve, reject) {
       var prev = root.onYouTubeIframeAPIReady;
       var settled = false;
-      var timer = setTimeout(function () {
-        if (!settled) { settled = true; reject(new Error("YouTube IFrame API timed out")); }
-      }, 8000);
-      root.onYouTubeIframeAPIReady = function () {
-        if (typeof prev === "function") { try { prev(); } catch (_e) {} }
-        if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          if (root.YT && root.YT.Player) resolve(root.YT);
-          else reject(new Error("YT.Player missing"));
-        }
-      };
       var script = doc.createElement("script");
+      function finish(error) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (root.onYouTubeIframeAPIReady === ready) root.onYouTubeIframeAPIReady = prev;
+        script.onerror = null;
+        if (error) { script.remove(); reject(new Error(error)); }
+        else resolve(root.YT);
+      }
+      var timer = setTimeout(function () {
+        finish("YouTube IFrame API timed out");
+      }, 8000);
+      function ready() {
+        if (typeof prev === "function") { try { prev(); } catch (_e) {} }
+        finish(root.YT && root.YT.Player ? null : "YT.Player missing");
+      }
+      root.onYouTubeIframeAPIReady = ready;
       script.src = "https://www.youtube.com/iframe_api";
       script.async = true;
       script.onerror = function () {
-        if (!settled) { settled = true; clearTimeout(timer); reject(new Error("Failed to load YouTube IFrame API")); }
+        finish("Failed to load YouTube IFrame API");
       };
       (doc.head || doc.body || doc.documentElement).appendChild(script);
+    }).catch(function (error) {
+      ytApiPromise = null;
+      throw error;
     });
     return ytApiPromise;
   }
+  root.HorizonLoadYouTubeApi = loadYouTubeApi;
 
   var hlsLibPromise = null;
   function loadHlsLibrary(doc) {
@@ -200,6 +209,9 @@
                   '<span id="lg-timeline-playhead" class="timeline-playhead"></span>' +
                 '</div>' +
                 '<span id="lg-timeline-duration">0:00</span>' +
+              '</div>' +
+              '<div class="control-row primary segment-action">' +
+                '<button id="lg-skip-segment" class="segment-skip" type="button" tabindex="-1" title="Timestamps from SkipDB" hidden></button>' +
               '</div>' +
               '<div class="control-row primary" aria-label="Playback actions">' +
                 '<button id="lg-player-rew" type="button" tabindex="-1" aria-label="Rewind 10s">' +
@@ -417,14 +429,15 @@
     var btnSubtitles = doc.getElementById("lg-player-subtitles");
     var btnNative = doc.getElementById("lg-player-native");
     var btnBack = doc.getElementById("lg-player-back");
+    var btnSkip = doc.getElementById("lg-skip-segment");
 
     var CONTROLS_ORDER = [
       btnRew, btnPlay, btnFf,
-      btnPrev, btnEpisodes, btnNext, null, btnSubtitles, btnNative, btnBack, pTimelineTrack
+      btnPrev, btnEpisodes, btnNext, null, btnSubtitles, btnNative, btnBack, pTimelineTrack, btnSkip
     ];
     var CONTROL_IDS = [
       "rewind", "play-pause", "forward",
-      "previous-episode", "episodes", "next-episode", "provider-choice", "subtitles", "native", "watch-exit", "timeline"
+      "previous-episode", "episodes", "next-episode", "provider-choice", "subtitles", "native", "watch-exit", "timeline", "skip-segment"
     ];
     var IDLE_MS = 5000;
     var SEEK_COUNTS = [1, 3, 6, 12, 30, 60];
@@ -447,6 +460,75 @@
     var progressTimer = 0;
     var controlsHideTimer = 0;
     var returnFocusNode = null;
+    var skipLookup = null, activeSkip = null;
+
+    function observeActivity(sess, position, duration, playing) {
+      if (sess.activityAt) return;
+      if (!playing || !Number.isFinite(position) || !Number.isFinite(duration) || position > duration) {
+        sess.activitySample = null;
+        return;
+      }
+      var stamp = Date.now(), previous = sess.activitySample;
+      if (previous) {
+        var advance = position - previous.position, elapsed = (stamp - previous.at) / 1000;
+        if (advance >= 0.75 && elapsed <= 15 && advance <= elapsed * 2 + 1) {
+          sess.activityAt = stamp;
+          if (sess.observedPlayback) saveObservedProgress();
+        } else if (advance >= 0 && advance < 0.75 && elapsed <= 15) return;
+      }
+      sess.activitySample = { position: position, at: stamp };
+    }
+
+    function setSkip(segment) {
+      if (!btnSkip) return;
+      activeSkip = segment;
+      btnSkip.hidden = !segment;
+      btnSkip.tabIndex = segment && controlsVisible ? 0 : -1;
+      if (segment) btnSkip.textContent = tr(segment.kind === "intro" ? "Skip Intro" : "Skip Recap");
+      else if (doc.activeElement === btnSkip && controlsVisible) focusControl(2);
+    }
+
+    function renderNativeSkip(sess, element) {
+      if (!btnSkip || !sess.observedPlayback || element.seeking || element.ended || element.error
+          || !element.seekable || !element.seekable.length || !Number.isFinite(element.duration)
+          || element.duration <= 5 || element.duration > 43200) { setSkip(null); return; }
+      var id = canonicalTmdbId(sess.item);
+      var episode = sess.item.type === "tv" ? "/" + sess.season + "/" + sess.episode : "";
+      if (!id || (episode && (!sess.season || !sess.episode)) || !root.fetch) { setSkip(null); return; }
+      var duration = Math.round(element.duration * 1000);
+      var key = sess.item.type + "/" + id + episode + "?duration=" + duration;
+      if (!skipLookup || skipLookup.key !== key || skipLookup.media !== element) {
+        if (skipLookup) skipLookup.abort();
+        var controller = relayAbortController();
+        var lookup = { key: key, media: element, segments: [], abort: function () { controller.abort(); } };
+        skipLookup = lookup;
+        root.fetch("/api/skips/" + key, { signal: controller.signal }).then(function (response) {
+          return response.ok ? response.json() : null;
+        }).then(function (value) {
+          if (skipLookup !== lookup || !value || !Array.isArray(value.segments)) return;
+          lookup.segments = value.segments;
+          renderNativeSkip(sess, element);
+        }).catch(function () {});
+      }
+      var position = element.currentTime;
+      var hit = skipLookup.segments.find(function (segment) {
+        if (!(position >= segment.start && position < segment.end)) return false;
+        for (var i = 0; i < element.seekable.length; i++) {
+          if (segment.end >= element.seekable.start(i) && segment.end <= element.seekable.end(i)) return true;
+        }
+        return false;
+      });
+      setSkip(hit || null);
+    }
+    if (btnSkip) btnSkip.addEventListener("click", function () {
+      var sess = state.playerSession;
+      if (!sess || !videoEl) return;
+      renderNativeSkip(sess, videoEl);
+      if (!activeSkip) return;
+      try { videoEl.currentTime = activeSkip.end; } catch (_error) { setSkip(null); return; }
+      setSkip(null);
+      resetIdle();
+    });
 
     function isPlaybackPaused() {
       if (videoEl) return !!videoEl.paused;
@@ -553,7 +635,7 @@
     }
 
     function navigateSharedControls(key) {
-      var rows = [[10], [0, 1, 2], [3, 4, 5, 6, 7, 8, 9]].map(function (row) {
+      var rows = [[10], [11], [0, 1, 2], [3, 4, 5, 6, 7, 8, 9]].map(function (row) {
         return row.filter(function (idx) {
           var b = CONTROLS_ORDER[idx];
           if (!b || b.hidden || b.disabled) return false;
@@ -597,6 +679,9 @@
     }
 
     function clearOverlayMedia() {
+      if (skipLookup) skipLookup.abort();
+      skipLookup = null;
+      setSkip(null);
       stopRelayStartupTimer();
       if (relayRetryTimer) { clearTimeout(relayRetryTimer); relayRetryTimer = 0; }
       if (relayRequest) { relayRequest.abort(); relayRequest = null; }
@@ -657,6 +742,8 @@
       );
       if (entry) {
         core.writeHistory(root.localStorage, entry, sessionSection);
+        if (core.restoreContinueAfterPlayback)
+          core.restoreContinueAfterPlayback(root.localStorage, entry, sess.startedAt, sess.activityAt, rec, sessionSection);
         if (sess.item.type === "tv" && sess.season && sess.episode && typeof core.writeActiveEpisode === "function") {
           core.writeActiveEpisode(root.localStorage, sess.item.id, { season: sess.season, episode: sess.episode, at: now }, sessionSection);
         }
@@ -848,6 +935,7 @@
       });
       element.addEventListener("pause", function () {
         if (!active()) return;
+        sess.activitySample = null;
         if (sess.relay && !element.error) {
           sess.relay.wasPlaying = false;
           if (element.readyState >= 2) stopRelayStartupTimer();
@@ -867,8 +955,16 @@
           resetIdle();
         }
         confirmPosition();
+        observeActivity(sess, element.currentTime, element.duration,
+          !element.paused && !element.seeking && element.readyState >= 2);
         if (!sess.relay && element.currentTime > 0) sess.observedPlayback = true;
         updateTimeBar(element.currentTime || 0, element.duration || sess.durationSec);
+        renderNativeSkip(sess, element);
+      });
+      element.addEventListener("seeking", function () {
+        if (!active()) return;
+        sess.activitySample = null;
+        setSkip(null);
       });
       element.addEventListener("seeked", function () {
         if (!active()) return;
@@ -876,10 +972,12 @@
         confirmPosition(true);
         if (!sess.relay) sess.observedPlayback = true;
         updateTimeBar(element.currentTime || 0, element.duration || sess.durationSec);
+        renderNativeSkip(sess, element);
         saveObservedProgress();
       });
       element.addEventListener("ended", function () {
         if (!active()) return;
+        setSkip(null);
         confirmPosition();
         updatePlayPauseVisual(false);
         showControls(sess.nextEpisode && btnNext && !btnNext.disabled ? 5 : 1);
@@ -888,6 +986,7 @@
       });
       element.addEventListener("error", function () {
         if (!active()) return;
+        setSkip(null);
         if (sess.relay) {
           recoverRelayPlayback(option, arItem, sess, sess.relay.wasPlaying, !relayStarted);
           return;
@@ -1345,6 +1444,7 @@
             if (typeof ytPlayer.getCurrentTime === "function") {
               var cur = ytPlayer.getCurrentTime();
               var dur = ytPlayer.getDuration();
+                observeActivity(sess, cur, dur, ytPlayer.getPlayerState() === 1);
               if (cur > 0) sess.observedPlayback = true;
               if (Number.isFinite(cur)) updateTimeBar(cur, dur || sess.durationSec);
             }
@@ -1397,6 +1497,7 @@
         return;
       }
       if (ytPlayer && typeof ytPlayer.seekTo === "function") {
+        state.playerSession.activitySample = null;
         ytPlayer.seekTo(t, true);
         updateTimeBar(t, dur);
         resetSeekSelection();
@@ -1492,8 +1593,9 @@
     }, { passive: true });
 
     // G. Playback hook registered with universal-search/search.js for Arabic titles ONLY
-    root.__HORIZON_LG_LAUNCH__ = function (type, id, season, episode, startOver, confirmedTitle, forcedSection) {
+    root.__HORIZON_LG_LAUNCH__ = function (type, id, season, episode, startOver, confirmedTitle, forcedSection, startedAt) {
       if (!providersMod) return false;
+      startedAt = startedAt || Date.now();
       var launchSection = (forcedSection === "arabic" || forcedSection === "english")
         ? forcedSection
         : (pendingTransitionSection || ((app.state && app.state.contentLibrary === "arabic") ? "arabic" : "english"));
@@ -1539,7 +1641,7 @@
       var pending = waitingForFlag || (lookup && lookup.pending);
       function reopenSelection() {
         var focusTarget = returnFocusNode;
-        root.__HORIZON_LG_LAUNCH__(type, id, season, episode, startOver, confirmedTitle, launchSection);
+        root.__HORIZON_LG_LAUNCH__(type, id, season, episode, startOver, confirmedTitle, launchSection, startedAt);
         returnFocusNode = focusTarget;
       }
       if (pending && (!option || option.availability !== "playable")) {
@@ -1583,6 +1685,7 @@
         var mp4Ep = providersMod.strictEpisodeLookup(arItem, season, episode);
         state.playerSession = {
           mode: "mp4",
+          startedAt: startedAt,
           section: launchSection,
           providerId: option.providerId,
           item: arItem,
@@ -1615,6 +1718,7 @@
         var hlsNextEp = type === "tv" ? arabic.findNextVerifiedEpisode(id, hlsSeason, hlsEpisode) : null;
         var activeHlsSess = {
           mode: "hls",
+          startedAt: startedAt,
           section: launchSection,
           providerId: option.providerId,
           item: arItem,
@@ -1662,6 +1766,7 @@
       var nextEp = type === "tv" ? arabic.findNextVerifiedEpisode(id, target.season, target.episode) : null;
       state.playerSession = {
         mode: "youtube",
+        startedAt: startedAt,
         section: launchSection,
         providerId: option.providerId,
         item: arItem,

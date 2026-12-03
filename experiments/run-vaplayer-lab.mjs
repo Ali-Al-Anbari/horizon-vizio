@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 
 const hostname = "vaplayer.localhost";
 const staticFiles = new Set(["vaplayer-lab.html", "vaplayer-lab.js", "vaplayer-lab.css",
-  "embed-lab.css", "independent-subtitles.js"]);
+  "embed-lab.css", "player-overlay.css", "independent-subtitles.js"]);
 const types = { html: "text/html; charset=utf-8", js: "text/javascript", css: "text/css" };
 const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
   + "frame-src https://vaplayer.ru; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
@@ -11,7 +11,7 @@ const smartCastUA = "Mozilla/5.0 Vizio SmartCast Chrome/79.0";
 async function withWatch(callback, availability = false, verifiedAsset = null, options = {}) {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, userAgent: options.userAgent });
+    const page = await browser.newPage({ viewport: options.viewport || { width: 1280, height: 720 }, userAgent: options.userAgent });
     if (options.withoutAbortController) await page.addInitScript(() => { window.AbortController = undefined; });
     page.setDefaultTimeout(5000);
     const tickets = [];
@@ -61,6 +61,8 @@ async function withWatch(callback, availability = false, verifiedAsset = null, o
         }
         return route.fulfill({ json: { available: isVerified(url.searchParams.get("id")) } });
       }
+      if (options.fixtureSkips && url.pathname === "/api/skips/movie/1316416")
+        return route.fulfill({ json: { segments: [{ kind: "intro", start: 1.25, end: 9 }] } });
       if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 404 });
       const file = new URL("." + (url.pathname === "/" ? "/index.html" : url.pathname), assets);
       if (!file.href.startsWith(assets.href)) return route.abort();
@@ -94,6 +96,47 @@ async function openArabicMovie(page, id, title) {
     app.openDetails({ id, type: "movie", title, date: "2024-01-04" });
   }, { id, title });
 }
+
+test("SmartCast skip moves the native media clock and actual playback restores a removed movie", async () => {
+  await withWatch(async page => {
+    await selectArabicLibrary(page);
+    await openArabicMovie(page, 1316416, "سيكو سيكو");
+    await page.evaluate(() => {
+      const core = window.HorizonSearchCore;
+      const movie = core.item("movie", 1316416, "سيكو سيكو", null, null, "off", Date.now());
+      core.writeHistory(localStorage, movie, "arabic");
+      core.setContinueHidden(localStorage, movie, true, "arabic");
+    });
+    const primary = page.locator("#detail-actions .detail-primary");
+    await primary.filter({ hasText: /^Play$/ }).click();
+    const video = page.locator("#lg-html5-video");
+    await page.waitForFunction(() => {
+      const media = document.getElementById("lg-html5-video");
+      return media?.videoWidth && media.currentTime >= 1.35;
+    });
+    await video.evaluate(media => media.pause());
+    const skip = page.locator("#lg-skip-segment");
+    await skip.waitFor();
+    await page.locator("#lg-player-ff").focus();
+    await page.keyboard.press("ArrowUp");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "lg-skip-segment");
+    if (process.env.HORIZON_CINEMATIC_SCREENSHOTS) {
+      const folder = process.env.HORIZON_CINEMATIC_SCREENSHOTS;
+      await mkdir(folder, { recursive: true });
+      await page.screenshot({ path: folder + "/native-skip.png", animations: "disabled" });
+    }
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => {
+      const media = document.getElementById("lg-html5-video");
+      return media && !media.seeking && Math.abs(media.currentTime - 9) < 0.1 && media.paused;
+    });
+    await skip.waitFor({ state: "hidden" });
+    assert.equal(await page.evaluate(() => window.HorizonSearchCore.isContinueHidden(localStorage,
+      { type: "movie", id: 1316416 }, "arabic")), false);
+  }, true, "movie-1316416", {
+    userAgent: smartCastUA, paired: true, fixtureSkips: true, viewport: { width: 1920, height: 1080 }
+  });
+});
 
 test("SmartCast OK enters the shared player after a transient catalog failure", async () => {
   let releaseCatalog;

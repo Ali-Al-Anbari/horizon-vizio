@@ -6,12 +6,12 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline'; img-src 'self' https://image.tmdb.org https://i.ytimg.com https://btttr.cc https://d3mfc5qyv0pefp.cloudfront.net https://img.roya.tv https://arabcinemeta.osamayousry.com data:; media-src 'self' https://horizon.129-213-139-127.sslip.io https://archive.org https://*.archive.org https://*.us.archive.org https://test-streams.mux.dev https://media.w3.org https://vod.kwikmotion.com https://*.kwikmotion.com blob:; connect-src 'self' https://horizon.129-213-139-127.sslip.io https://www.youtube.com https://backend.roya.tv https://ticket.roya-tv.com https://vod.kwikmotion.com https://*.kwikmotion.com https://arabcinemeta.osamayousry.com; object-src 'none'; frame-src https://www.youtube.com https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'" />
   <title>Horizon Watch</title>
   <link rel="icon" href="data:," />
-  <link rel="stylesheet" href="search.css?v=phase4a-6" />
+  <link rel="stylesheet" href="search.css?v=phase4a-8" />
   <link rel="stylesheet" href="lg-webos-compat.css?v=lg-2" />
-  <link rel="stylesheet" href="horizon-video-lab-controls.css?v=vl-3" />
+  <link rel="stylesheet" href="horizon-video-lab-controls.css?v=vl-4" />
   <script src="lg-compat.js?v=lg-2" defer></script>
-  <script src="history-sections.js?v=sec-2" defer></script>
-  <script src="core.js?v=lg-relay-7" defer></script>
+  <script src="history-sections.js?v=sec-3" defer></script>
+  <script src="core.js?v=lg-relay-8" defer></script>
   <script src="recommendations.js" defer></script>
   <script src="discover-engine.js" defer></script>
   <script src="player-adapter.js?v=shading-1" defer></script>
@@ -21,9 +21,10 @@
   <script src="arabic-search-engine.js?v=ar-3" defer></script>
   <script src="arabic-catalog.js?v=lg-4" defer></script>
   <script src="arabic-providers.js?v=lg-7" defer></script>
-  <script src="watch-i18n.js?v=1" defer></script>
-  <script src="lg-webos-adapter.js?v=lg-16" defer></script>
-  <script src="search.js?v=phase4a-12" defer></script>
+  <script src="watch-i18n.js?v=3" defer></script>
+  <script src="lg-webos-adapter.js?v=lg-17" defer></script>
+  <script src="detail-trailer.js?v=2" defer></script>
+  <script src="search.js?v=phase4a-14" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -60,11 +61,13 @@
         </div>
         <span class="watch-home-wordmark" aria-hidden="true" hidden>HORIZON<small>WATCH</small></span>
         <div id="watch-hero-art" class="watch-hero-art" aria-hidden="true"></div>
+        <div id="watch-hero-trailer" class="watch-hero-trailer" aria-hidden="true"></div>
         <div class="watch-hero-shade" aria-hidden="true"></div>
         <div id="watch-hero-copy" class="watch-hero-copy">
           <h1 id="watch-hero-title"></h1>
           <p id="watch-hero-context" class="watch-hero-context"></p>
           <p id="watch-hero-description" class="watch-hero-description"></p>
+          <span id="trailer-credit" class="watch-hero-trailer-credit" hidden>Trailer © Blender Foundation | durian.blender.org (CC BY 3.0)</span>
         </div>
       </div>
       <h2 id="watch-active-heading" class="watch-active-heading" aria-hidden="true" hidden></h2>
@@ -376,6 +379,7 @@
             <h3>Hero Preview</h3>
             <div class="settings-list">
               <div class="settings-entry"><span>Hero Update Delay<small>Delay before updating backdrop when moving across posters.</small></span><button id="settings-hero-delay" data-focus type="button"></button></div>
+              <div class="settings-entry"><span>Trailer Autoplay<small>Play available official trailers muted in the Watch hero after 5 seconds.</small></span><button id="settings-trailer-autoplay" aria-label="Trailer Autoplay" data-focus type="button"></button></div>
             </div>
             <h3 style="margin-top:20px;">Playback</h3>
             <div class="settings-list">

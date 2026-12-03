@@ -18,6 +18,40 @@ const request = (action, body, origin = action === "write" ? lab : watch) =>
     body: JSON.stringify(body)
   });
 
+test("removed series and movies require a later playback session with proven activity", () => {
+  const entries = new Map();
+  const storage = { getItem: key => entries.get(key) || null, setItem: (key, value) => entries.set(key, value) };
+  const original = Date.now;
+  try {
+    Date.now = () => now;
+    const row = core.item("tv", 2190, "Show", 13, 2, "off", now - 100, { progress: sample(200, now - 100) });
+    core.writeHistory(storage, row, "english");
+    core.setContinueHidden(storage, row, true, "english");
+    const movie = core.item("movie", 550, "Movie", null, null, "off", now - 100, {
+      progress: { ...sample(30, now - 100, "movie:550"), duration: 6000 }
+    });
+    core.writeHistory(storage, movie, "english");
+    core.setContinueHidden(storage, movie, true, "english");
+    Date.now = () => now + 10000;
+    const episode = (position, stamp, activityAt) => ({
+      ...sample(position, now + stamp, "tv:2190:13:3"), activityAt,
+    });
+    const oldLaunch = { ...access, at: now - 50 }, newLaunch = { ...access, at: now + 500 };
+    assert.equal(core.mergeEnglishCheckpoint(storage, oldLaunch, episode(30, 600, now + 550)), true);
+    assert.equal(core.mergeEnglishCheckpoint(storage, newLaunch, episode(50, 900)), true);
+    assert.equal(core.isContinueHidden(storage, row, "english"), true);
+    assert.equal(core.isContinueHidden(storage, row, "arabic"), false);
+    assert.equal(core.mergeEnglishCheckpoint(storage, newLaunch, episode(55, 1200, now + 1100)), true);
+    assert.equal(core.isContinueHidden(storage, row, "english"), false);
+    assert.equal(core.isContinueHidden(storage, movie, "english"), true);
+    assert.equal(core.readHistory(storage, "english").find(item => item.episode === 2).progress.position, 200);
+    assert.equal(core.homepageContinueCandidates(core.readHistory(storage, "english"), storage)
+      .find(item => item.type === "tv").episode, 3);
+    assert.equal(core.restoreContinueAfterPlayback(storage, movie, now + 500, now + 1100,
+      { ...movie.progress, updatedAt: now + 1200 }, "english"), true);
+  } finally { Date.now = original; }
+});
+
 test("checkpoint API isolates origin, capability, title and episode, with idempotent recency", async () => {
   const entries = new Map();
   let writes = 0;

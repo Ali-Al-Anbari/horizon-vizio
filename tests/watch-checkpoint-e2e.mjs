@@ -83,9 +83,11 @@ test("English checkpoints survive cross-origin page termination and rebuild Watc
       core.writeHistory(localStorage, core.item("tv", 2190, "South Park", 13, 2, "off", Date.now() - 1000,
         { section: "arabic", episodeTitle: "Arabic fixture",
           progress: { position: 34, duration: 600, updatedAt: Date.now() - 1000, provider: "akwam_relay" } }), "arabic");
+      core.setContinueHidden(localStorage, { type: "tv", id: 2190 }, true, "english");
       app.openDetails({ type: "tv", id: 2190, title: "South Park", date: "1997-08-13" });
-      app.launchEpisode(13, 2);
     });
+    await page.clock.fastForward(1000);
+    await page.evaluate(() => window.HorizonUniversalSearch.app.launchEpisode(13, 2));
     await page.waitForURL(url => url.origin === lab);
     assert.match(new URL(page.url()).hash, /^#checkpoint=[a-f0-9]{32}$/);
     function frame(provider = bolt) {
@@ -126,6 +128,7 @@ test("English checkpoints survive cross-origin page termination and rebuild Watc
     await page.clock.fastForward(16000);
     await report(410);
     await confirmed(410);
+    assert.ok(writes.flat().some(item => item.position === 410 && Number.isSafeInteger(item.activityAt)));
 
     async function seek(button, position) {
       const since = writes.length;
@@ -197,6 +200,8 @@ test("English checkpoints survive cross-origin page termination and rebuild Watc
     await page.goto(watchUrl);
     const card = page.locator('#watch-continue-row .home-card[data-home-key="tv:2190"]').first();
     await card.filter({ hasText: "S13 E3" }).waitFor();
+    assert.equal(await page.evaluate(() => window.HorizonSearchCore.isContinueHidden(localStorage,
+      { type: "tv", id: 2190 }, "english")), false);
     assert.equal(await card.locator(".home-progress-fill").evaluate(fill => fill.style.width), "56%");
     assert.equal(await page.evaluate(() => localStorage.getItem("horizon-video-lab-progress-v1")), null);
     await card.focus();

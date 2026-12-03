@@ -1,5 +1,7 @@
+main { height: 100vh; min-height: 0; }
+main:fullscreen, main:-webkit-full-screen { height: 100vh; background: #000; }
+.stage { min-height: 0; }
 .stage iframe { pointer-events: auto; }
-button:disabled { opacity: .48; }
 .stage #caption {
   top: auto;
   bottom: 16%;
@@ -12,4 +14,19 @@ button:disabled { opacity: .48; }
   text-shadow: 0 1px 4px #000, 0 0 6px #000;
   pointer-events: none;
 }
-#timing { margin: 0; font-variant-numeric: tabular-nums; }
+#dock {
+  position: static;
+  flex: 0 0 auto;
+  min-height: 136px;
+  padding: 12px 12px 0;
+}
+#dock .action-row { margin: 0; padding: 0; }
+#dock .action-row button { padding: 0; border-radius: 50%; }
+#dock .action-row button:disabled { cursor: default; }
+#dock .action-row button[aria-pressed="true"] { border-color: #a8c9ff; }
+#dock > * { transition: opacity 250ms ease; }
+#dock.is-idle > * { opacity: 0; pointer-events: none; }
+#dock:focus-within > * { opacity: 1; pointer-events: auto; }
+#quality { color: #c4d1df; }
+#status, #caption-status { margin: .4rem auto 0; line-height: 1.4; text-align: center; }
+@media (prefers-reduced-motion: reduce) { #dock > * { transition: none; } }

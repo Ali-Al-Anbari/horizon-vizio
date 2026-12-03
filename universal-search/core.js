@@ -193,6 +193,7 @@
         manualWatched: match ? match.manualWatched : null, manualOnly: !!(match && match.manualOnly), progress: progress }));
     if (!entry || historyDeletions(storage)[historyKey(entry, "english")] >= launch.at) return false;
     writeHistory(storage, entry, "english");
+    restoreContinueAfterPlayback(storage, entry, launch.at, sample.activityAt, progress, "english");
     if (type === "tv") {
       var active = readActiveEpisode(storage, id, "english");
       if (!active || active.at < progress.updatedAt) writeActiveEpisode(storage, id,
@@ -265,31 +266,55 @@
     });
     if (!row) return false;
     backupHistory(storage); row.manualWatched = watched;
+    if (watched === true || watched === false) {
+      var active = type === "tv" ? readActiveEpisode(storage, id, sec) : null;
+      var floor = Math.max(row.at || 0, row.progress ? row.progress.updatedAt : 0,
+        active && active.season === season && active.episode === episode ? active.at : 0);
+      row.at = Math.max(Date.now(), floor + 1);
+    }
     try { storage.setItem(HISTORY_KEY, JSON.stringify({ version: 2, items: rows })); return true; }
     catch (_error) { return false; }
   }
   function hiddenContinue(storage) {
     try { var parsed = JSON.parse(storage.getItem(HIDDEN_CONTINUE_KEY) || "null");
-      return parsed && parsed.version === 1 && parsed.items && typeof parsed.items === "object" ? parsed.items : {};
+      if (!parsed || !parsed.items || typeof parsed.items !== "object") return {};
+      if (parsed.version === 2) return parsed.items;
+      if (parsed.version !== 1) return {};
+      var migrated = Object.create(null), now = Date.now();
+      Object.keys(parsed.items).forEach(function (key) {
+        if (Number.isFinite(parsed.items[key])) migrated[key] = Math.max(now, parsed.items[key]);
+      });
+      storage.setItem(HIDDEN_CONTINUE_KEY, JSON.stringify({ version: 2, items: migrated }));
+      return migrated;
     } catch (_error) { return {}; }
   }
   function setContinueHidden(storage, row, hidden, optSection) {
     if (!row || !positive(row.id)) return false;
     var sm = sectionsMod(), sec = resolveSection(storage, optSection);
     var items = hiddenContinue(storage), key = sm ? sm.sectionTitleKey(row, sec) : (row.type + ":" + row.id);
-    if (hidden) items[key] = row.progress ? row.progress.updatedAt : row.at;
+    if (hidden) items[key] = Date.now();
     else {
       delete items[key];
       if (sm && sec === "english") delete items[row.type + ":" + row.id];
     }
-    try { storage.setItem(HIDDEN_CONTINUE_KEY, JSON.stringify({ version: 1, items: items })); return true; }
+    try { storage.setItem(HIDDEN_CONTINUE_KEY, JSON.stringify({ version: 2, items: items })); return true; }
     catch (_error) { return false; }
   }
   function isContinueHidden(storage, row, optSection) {
     var sm = sectionsMod();
     if (sm) return sm.isSectionContinueHidden(hiddenContinue(storage), row, resolveSection(storage, optSection));
     var stamp = hiddenContinue(storage)[row.type + ":" + row.id];
-    return Number.isFinite(stamp) && stamp >= (row.progress ? row.progress.updatedAt : row.at);
+    return Number.isFinite(stamp);
+  }
+  function restoreContinueAfterPlayback(storage, row, startedAt, activityAt, progress, optSection) {
+    if (!row || !progress || !Number.isSafeInteger(startedAt) || !Number.isSafeInteger(activityAt)
+        || activityAt < startedAt || activityAt > progress.updatedAt || activityAt > Date.now()) return false;
+    var sm = sectionsMod(), sec = resolveSection(storage, optSection), items = hiddenContinue(storage);
+    var legacyKey = row.type + ":" + row.id;
+    var key = sm ? sm.sectionTitleKey(row, sec) : legacyKey;
+    var stamp = Math.max(Number.isFinite(items[key]) ? items[key] : -Infinity,
+      sec === "english" && Number.isFinite(items[legacyKey]) ? items[legacyKey] : -Infinity);
+    return Number.isFinite(stamp) && startedAt > stamp && setContinueHidden(storage, row, false, sec);
   }
   function clearProgress(storage, type, id, season, episode, optSection) {
     var sm = sectionsMod(), sec = resolveSection(storage, optSection);
@@ -434,13 +459,14 @@
 
     function makeTarget(season, episode, epRow, isNextUnwatched, isFinished, completed, at, baseEp) {
       var ref = epRow || baseEp || episodes[0] || {};
+      var sameEpBase = baseEp && baseEp.season === season && baseEp.episode === episode ? baseEp : null;
       return {
         id: showId,
         type: "tv",
         title: ref.title || "",
         season: season,
         episode: episode,
-        episodeTitle: (epRow && epRow.episodeTitle) || (baseEp && baseEp.episodeTitle) || "",
+        episodeTitle: (epRow && epRow.episodeTitle) || (sameEpBase && sameEpBase.episodeTitle) || "",
         poster: (epRow && epRow.poster) || ref.poster || null,
         backdrop: (epRow && epRow.backdrop) || ref.backdrop || null,
         tvdbId: ref.tvdbId || null,
@@ -473,14 +499,14 @@
       var maxDepth = 200;
       while (maxDepth-- > 0) {
         var row = findEpisode(current.season, current.episode);
-        var rowUpdated = row && row.progress ? row.progress.updatedAt : (row ? row.at : 0);
+        var rowUpdated = row ? Math.max(row.progress ? row.progress.updatedAt : 0, row.at || 0) : 0;
         var isActiveEp = current.season === activePointer.season && current.episode === activePointer.episode;
         var fresh = row && (rowUpdated >= activePointer.at
-          || (isActiveEp && row.progress && rowUpdated >= activePointer.at - 2000));
+          || (isActiveEp && row.progress && row.progress.updatedAt >= activePointer.at - 2000));
         if (fresh && isEpisodeCompleted(row)) {
           var nextCandidate = catalog ? nextCatalogEpisode(current, catalog) : null;
           if (!nextCandidate) {
-            return makeTarget(current.season, current.episode, row, false, true, true, rowUpdated, row);
+            return makeTarget(current.season, current.episode, row, false, !!catalog, true, rowUpdated, row);
           }
           current = nextCandidate;
           currentBase = row;
@@ -808,6 +834,7 @@
       showTitle: safeText(params.get("showTitle"), 120),
       progressBatch: batch,
       episodeTrail: trail,
+      ...(params.has("activityAt") ? { activityAt: Number(params.get("activityAt")) } : {}),
       handoff: /^[A-Za-z0-9_-]{8,80}$/.test(params.get("handoff") || "") ? params.get("handoff") : null,
       progress: progressRecord({ position: Number(params.get("position")), duration: Number(params.get("duration")),
         updatedAt: Number(params.get("updated")), provider: params.get("progressProvider"),
@@ -817,6 +844,7 @@
     var params = new URLSearchParams(search || "");
     var id = Number(params.get("id"));
     return params.get("return") === "1" && params.get("type") === "movie" && positive(id) ? { id: id,
+      ...(params.has("activityAt") ? { activityAt: Number(params.get("activityAt")) } : {}),
       handoff: /^[A-Za-z0-9_-]{8,80}$/.test(params.get("handoff") || "") ? params.get("handoff") : null,
       progress: progressRecord({ position: Number(params.get("position")), duration: Number(params.get("duration")),
         updatedAt: Number(params.get("updated")), provider: params.get("progressProvider"),
@@ -841,6 +869,7 @@
     homepageContinueCandidates: homepageContinueCandidates, homepageFinished: homepageFinished,
     importHomeSnapshot: importHomeSnapshot, deleteHistory: deleteHistory,
     setHistoryWatched: setHistoryWatched, setContinueHidden: setContinueHidden, isContinueHidden: isContinueHidden,
+    restoreContinueAfterPlayback: restoreContinueAfterPlayback,
     continueRows: continueRows, lastWatchedEpisode: lastWatchedEpisode,
     nextConfirmedEpisode: nextConfirmedEpisode, episodeProgressFraction: episodeProgressFraction,
     canonicalEpisodeTarget: canonicalEpisodeTarget, isEpisodeCompleted: isEpisodeCompleted, nextCatalogEpisode: nextCatalogEpisode,

@@ -24,8 +24,11 @@ function checkpoint(value, asset, now) {
     ? !value.identity.startsWith(asset + ":") || !/^[1-9]\d{0,3}:[1-9]\d{0,3}$/.test(value.identity.slice(asset.length + 1))
     : value.identity !== asset)) return null;
   const { identity, position, duration, updatedAt, provider, completed } = value;
+  const activityAt = Number.isSafeInteger(value.activityAt) && value.activityAt >= now - DAY
+    && value.activityAt <= updatedAt ? value.activityAt : null;
   const episodeTitle = tv && typeof value.episodeTitle === "string" ? value.episodeTitle.slice(0, 160) : "";
-  return { identity, position, duration, updatedAt, provider, completed, ...(episodeTitle ? { episodeTitle } : {}) };
+  return { identity, position, duration, updatedAt, provider, completed,
+    ...(activityAt ? { activityAt } : {}), ...(episodeTitle ? { episodeTitle } : {}) };
 }
 
 async function binding(env, access) {

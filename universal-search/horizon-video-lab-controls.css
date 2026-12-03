@@ -305,6 +305,13 @@
 #lg-player-overlay .primary button[hidden] {
   display: none;
 }
+#lg-player-overlay .primary .segment-skip {
+  width: auto;
+  min-height: 2.6rem;
+  height: auto;
+  margin-bottom: .4rem;
+  padding: 3px 14px;
+}
 
 #lg-player-overlay .primary button svg {
   width: clamp(25px, 2vw, 36px);

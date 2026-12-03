@@ -11,10 +11,10 @@
   }
 
   function timestamp(value) {
-    var match = /^(?:(\d{1,3}):)?(\d{1,2}):(\d{2})[,.](\d{2,3})$/.exec(value.trim());
+    var match = /^(?:(\d{1,3}):)?(\d{1,2}):(\d{2})(?:[,.](\d{1,3}))?$/.exec(value.trim());
     if (!match) return null;
     var hours = Number(match[1] || 0), minutes = Number(match[2]), seconds = Number(match[3]);
-    var millis = Number(match[4].padEnd(3, "0"));
+    var millis = match[4] ? Number(match[4].padEnd(3, "0")) : 0;
     if (minutes > 59 || seconds > 59) return null;
     return hours * 3600 + minutes * 60 + seconds + millis / 1000;
   }
@@ -40,7 +40,7 @@
       var end = timestamp((parts[1] || "").trim().split(/\s+/)[0]);
       var value = cleanText(lines.slice(index + 1).join("\n"));
       if (start === null || end === null || end <= start || !value) return;
-      cues.push({ start: start, end: end, text: value });
+      cues.push(Object.freeze({ start: start, end: end, text: value }));
     });
     cues.sort(function (a, b) { return a.start - b.start || a.end - b.end; });
     var maxEnd = 0;
@@ -72,6 +72,7 @@
     var fetcher = options.fetch || root.fetch.bind(root);
     var pairFetcher = options.pairFetch;
     var caption = options.caption;
+    if (caption && typeof caption.setAttribute === "function") caption.setAttribute("dir", "auto");
     var status = options.status;
     var target = null, generation = 0, enabled = false, offsetSteps = 0;
     var cues = [], lastText = "", lastTime = null, loading = false, available = false;
@@ -110,6 +111,14 @@
       var next = direction === 0 ? 0 : offsetSteps + (direction > 0 ? 1 : -1);
       if (!Number.isSafeInteger(next) || next === offsetSteps) return offsetSteps / 2;
       offsetSteps = next;
+      renderCurrentCue();
+      announce(); return offsetSteps / 2;
+    }
+    function setOffset(seconds) {
+      if (!Number.isFinite(seconds)) return offsetSteps / 2;
+      var steps = Math.round(seconds * 2);
+      if (!Number.isSafeInteger(steps)) return offsetSteps / 2;
+      offsetSteps = steps || 0;
       renderCurrentCue();
       announce(); return offsetSteps / 2;
     }
@@ -175,7 +184,7 @@
             cache: "no-store", headers: { "X-Horizon-Action": "pair" } });
         }).catch(function () { /* Renewal is best effort and never blocks playback. */ });
     }
-    return { setTarget: setTarget, setEnabled: setEnabled, adjust: adjust, resetOffset: resetOffset, restore: restore,
+    return { setTarget: setTarget, setEnabled: setEnabled, adjust: adjust, setOffset: setOffset, resetOffset: resetOffset, restore: restore,
       update: update, load: load, refreshPairing: refreshPairing, clear: clear, state: state };
   }
 

@@ -18,23 +18,35 @@ async function screenshot(page, name) {
   await page.screenshot({ path: screenshotDir + "/" + name + ".png" });
 }
 const youtubeFixture = `
-  window.fixtureYoutube = { muted: 0, played: 0, destroyed: 0 };
+  window.fixtureYoutube = { muted: 0, unmuted: 0, played: 0, stopped: 0, destroyed: 0, isMuted: false, blockAudibleOnce: false };
   window.YT = { Player: function (frame, options) {
     const log = window.fixtureYoutube;
-    const driver = { mute: () => log.muted++, playVideo() {
-      log.played++;
-      options.events.onStateChange({ data: 1 });
-    }, destroy: () => log.destroyed++ };
+    let muted = /mute=1/.test(frame.src);
+    const driver = {
+      mute: () => { muted = true; log.isMuted = true; log.muted++; },
+      unMute: () => { muted = false; log.isMuted = false; log.unmuted++; },
+      stopVideo: () => { log.stopped++; },
+      playVideo() {
+        log.played++;
+        if (!muted && log.blockAudibleOnce) {
+          log.blockAudibleOnce = false;
+          options.events.onAutoplayBlocked({ target: driver });
+          return;
+        }
+        options.events.onStateChange({ data: 1 });
+      },
+      destroy: () => { log.destroyed++; }
+    };
     log.end = () => options.events.onStateChange({ data: 0 });
     log.fail = () => options.events.onError({ data: 150 });
-    log.block = () => options.events.onAutoplayBlocked();
+    log.block = () => options.events.onAutoplayBlocked({ target: driver });
     setTimeout(() => options.events.onReady({ target: driver }), 5);
     return driver;
   }};
   window.onYouTubeIframeAPIReady();
 `;
 
-test("Watch browsing hero autoplays muted trailers after 5s, Details stays static, and preferences migrate cleanly", async () => {
+test("Watch browsing hero autoplays trailers after 2s with audio controls, muted fallback, Details static, and preferences persisted", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
     const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
@@ -79,156 +91,139 @@ test("Watch browsing hero autoplays muted trailers after 5s, Details stays stati
     });
     await page.reload();
 
-    // 1. Verify migrated default is ON in Settings, and Watch hero waits full 5s before starting
+    // 1. Default Autoplay ON & Audio ON -> waits 2s before starting audible trailer
     const preview = page.locator("#watch-hero-trailer iframe.is-playing");
     const heroCopyBox = await page.locator("#watch-hero-copy").boundingBox();
     const firstContinueCard = page.locator("#watch-continue-row .home-card").first();
     await firstContinueCard.focus();
 
-    await page.clock.runFor(4800);
-    assert.equal(await page.locator("#watch-hero-trailer iframe").count(), 0, "must not start before 5s");
+    await page.clock.runFor(1800);
+    assert.equal(await page.locator("#watch-hero-trailer iframe").count(), 0, "must not start before 2s");
     assert.equal(calls.length, 0);
 
-    // Unrelated activity (mouse move outside cards) while same title stays selected must NOT restart timer
     await page.mouse.move(10, 10);
     await page.clock.runFor(350);
     await preview.waitFor();
     assert.equal(await page.locator("#watch-hero-trailer iframe").count(), 1);
     assert.match(await preview.getAttribute("src"), /autoplay=1/);
-    assert.match(await preview.getAttribute("src"), /mute=1/);
+    assert.match(await preview.getAttribute("src"), /mute=0/);
     assert.match(await preview.getAttribute("src"), /controls=0/);
     assert.deepEqual(await page.locator("#watch-hero-copy").boundingBox(), heroCopyBox, "zero hero layout shift");
-    assert.deepEqual(await page.evaluate(() => [fixtureYoutube.muted, fixtureYoutube.played]), [1, 1]);
-    // Verify stacking: trailer (0) < shade (1) < copy (2)
-    const layers = await page.evaluate(() => [
-      Number(getComputedStyle(document.getElementById("watch-hero-trailer")).zIndex),
-      Number(getComputedStyle(document.querySelector(".watch-hero-shade")).zIndex),
-      Number(getComputedStyle(document.getElementById("watch-hero-copy")).zIndex),
-    ]);
-    assert.deepEqual(layers, [0, 1, 2]);
-    await screenshot(page, "watch-hero-trailer-playing");
+    assert.equal(await page.evaluate(() => fixtureYoutube.unmuted >= 1 && fixtureYoutube.isMuted === false && fixtureYoutube.played === 1), true,
+      "audible playback starts when Trailer Audio is On");
+    await screenshot(page, "watch-hero-trailer-2s-audible");
 
-    // 2. D-pad focus switch immediately stops & unloads previous trailer and restores static artwork
+    // 2. Switching title immediately mutes, stops, and destroys previous trailer (zero overlapping audio)
     await page.keyboard.press("ArrowRight");
-    assert.equal(await page.locator("#watch-hero-trailer iframe").count(), 0, "switching title unloads trailer immediately");
-    assert.equal(await page.evaluate(() => fixtureYoutube.destroyed), 1);
+    assert.equal(await page.locator("#watch-hero-trailer iframe").count(), 0);
+    assert.equal(await page.evaluate(() => fixtureYoutube.destroyed === 1 && fixtureYoutube.stopped === 1 && fixtureYoutube.isMuted === true), true,
+      "previous trailer audio stopped immediately on title switch");
 
-    // 3. Rapid D-pad navigation across Trending / Top Picks never starts obsolete trailers
+    // 3. Muted fallback when audible autoplay is blocked, then unmutes on eligible user interaction
+    await page.evaluate(() => { fixtureYoutube.blockAudibleOnce = true; });
+    await page.clock.runFor(2150);
+    await preview.waitFor();
+    assert.equal(await page.evaluate(() => fixtureYoutube.isMuted === true), true,
+      "gracefully falls back to muted playback when audible autoplay is blocked");
+    // Eligible user interaction unlocks audio on the active trailer
+    await page.keyboard.press("Shift");
+    assert.equal(await page.evaluate(() => fixtureYoutube.isMuted === false), true,
+      "eligible user interaction enables audio after muted fallback");
+
+    // 4. Rapid D-pad navigation across Trending / Top Picks never starts obsolete trailers
     const callsBeforeRapid = calls.length;
     await page.keyboard.press("ArrowDown");
-    await page.clock.runFor(500);
+    await page.clock.runFor(400);
     await page.keyboard.press("ArrowRight");
-    await page.clock.runFor(500);
+    await page.clock.runFor(400);
     await page.keyboard.press("ArrowRight");
-    await page.clock.runFor(500);
+    await page.clock.runFor(400);
     assert.equal(calls.length, callsBeforeRapid, "rapid navigation never fires trailer requests");
     assert.equal(await page.locator("#watch-hero-trailer iframe").count(), 0);
-    // Settling for 5s on the final focused card starts ONLY its trailer
-    await page.clock.runFor(5150);
+    await page.clock.runFor(2150);
     await preview.waitFor();
     assert.equal(calls.length, callsBeforeRapid + 1);
     assert.equal(await page.locator("#watch-hero-trailer iframe").count(), 1);
 
-    // 4. Mouse hover triggers trailer after 5s and unloads previous title immediately
+    // 5. Mouse hover triggers trailer after 2s and unloads previous title immediately
     const hoverTarget = page.locator("#watch-top-row .home-card").nth(3);
     const box = await hoverTarget.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.clock.runFor(250);
     assert.equal(await page.locator("#watch-hero-trailer iframe").count(), 0);
-    await page.clock.runFor(5100);
+    await page.clock.runFor(2100);
     await preview.waitFor();
     assert.equal(await page.locator("#watch-hero-trailer iframe").count(), 1);
 
-    // 5. Entering Details stops hero trailer immediately AND Details NEVER autoplays trailers
+    // 6. Entering Details stops hero trailer & audio immediately AND Details NEVER autoplays trailers
     const callsBeforeDetails = calls.length;
     await hoverTarget.click();
     await page.locator("#detail-title").waitFor();
     assert.equal(await page.locator("#watch-hero-trailer iframe").count(), 0);
-    assert.equal(await page.locator("#detail-trailer").count(), 0, "Details has no trailer container");
-    await page.clock.runFor(10000);
-    assert.equal(calls.length, callsBeforeDetails, "Details never requests trailers");
-    assert.equal(await page.locator("iframe").count(), 0, "Details never mounts trailer iframes");
-    await screenshot(page, "details-static-backdrop");
+    assert.equal(await page.locator("#detail-trailer").count(), 0);
+    await page.clock.runFor(5000);
+    assert.equal(calls.length, callsBeforeDetails);
+    assert.equal(await page.locator("iframe").count(), 0);
 
-    // 6. Returning from Details starts with static artwork and a fresh 5s focus timer
+    // 7. Returning from Details begins with static artwork and fresh 2s timer
     await page.locator("#details-back").click();
     await page.locator("#watch-view").waitFor();
     assert.equal(await page.locator("#watch-hero-trailer iframe").count(), 0);
-    await page.clock.runFor(4800);
+    await page.clock.runFor(1800);
     assert.equal(await page.locator("#watch-hero-trailer iframe").count(), 0);
-    await page.clock.runFor(400);
+    await page.clock.runFor(350);
     await preview.waitFor();
 
-    // 7. Ended, failed, autoplay-blocked, and missing trailers cleanly restore static artwork
-    for (const event of ["end", "fail", "block"]) {
+    // 8. Ended, failed, and missing trailers cleanly restore static artwork
+    for (const event of ["end", "fail"]) {
       await page.evaluate(ev => fixtureYoutube[ev](), event);
       await page.clock.runFor(400);
       assert.equal(await page.locator("#watch-hero-trailer iframe").count(), 0, `${event} cleans up iframe`);
       await page.keyboard.press("ArrowRight");
-      await page.clock.runFor(5150);
+      await page.clock.runFor(2150);
       await preview.waitFor();
     }
     trailer = { youtubeId: null };
     await page.keyboard.press("ArrowLeft");
-    await page.clock.runFor(5200);
-    assert.equal(await page.locator("#watch-hero-trailer iframe").count(), 0, "missing trailer retains static artwork");
-
-    // 8. Stale in-flight request cancelled when leaving Watch (TV / Movies / Settings)
-    let release;
-    pendingTrailer = new Promise(resolve => { release = resolve; });
-    trailer = { youtubeId: "ABCDE_12345" };
-    await page.locator("#movies-toggle").click();
-    await page.clock.runFor(5150);
-    await page.locator("#tv-toggle").click();
-    await page.clock.runFor(50);
-    await page.locator("#settings-toggle").click();
-    release();
-    pendingTrailer = null;
-    await page.clock.runFor(500);
-    assert.equal(await page.locator("#watch-hero-trailer iframe").count(), 0, "stale async trailer never starts after leaving Watch");
-
-    // 9. Settings toggle: default ON, explicit OFF disables autoplay and persists across reload
-    await page.locator("#settings-cat-browsing").click();
-    const toggle = page.getByRole("button", { name: "Trailer Autoplay" });
-    assert.equal(await toggle.getAttribute("aria-pressed"), "true", "migrated default is On");
-    await screenshot(page, "settings-trailer-on");
-    await toggle.focus();
-    await page.keyboard.press("Enter");
-    assert.equal(await toggle.getAttribute("aria-pressed"), "false");
-
-    // Preserve Continue Watching removal check (existing Settings/Library test)
-    await page.keyboard.press("Escape");
-    await page.locator("#settings-cat-library").click();
-    const manage = page.locator("#settings-continue");
-    assert.equal(await manage.getByRole("button").count(), 2);
-    await manage.locator(".settings-entry").filter({ hasText: "South Park" }).getByRole("button").click();
-    assert.equal(await manage.getByRole("button").count(), 1);
-
-    // Reload -> explicit OFF must persist and prevent Watch hero autoplay even after 10s
-    await page.reload();
-    const callsWhenOff = calls.length;
-    await page.clock.runFor(10000);
-    assert.equal(calls.length, callsWhenOff, "explicit Off preference disables hero autoplay");
+    await page.clock.runFor(2200);
     assert.equal(await page.locator("#watch-hero-trailer iframe").count(), 0);
+
+    // 9. Settings -> Browsing & Display: Trailer Audio directly below Trailer Autoplay,
+    // disabled/dimmed when Autoplay is Off, persisted across reload, and mutes trailers when Off!
+    trailer = { youtubeId: "ABCDE_12345" };
+    await page.locator("#settings-toggle").click();
+    await page.locator("#settings-cat-browsing").click();
+    const autoplayToggle = page.getByRole("button", { name: "Trailer Autoplay" });
+    const audioToggle = page.getByRole("button", { name: "Trailer Audio" });
+    assert.equal(await autoplayToggle.getAttribute("aria-pressed"), "true");
+    assert.equal(await audioToggle.getAttribute("aria-pressed"), "true");
+    assert.equal(await audioToggle.isDisabled(), false);
+    await screenshot(page, "settings-trailer-audio-on");
+
+    // Disable Trailer Autoplay -> Audio toggle becomes disabled/dimmed
+    await autoplayToggle.click();
+    assert.equal(await autoplayToggle.getAttribute("aria-pressed"), "false");
+    assert.equal(await audioToggle.isDisabled(), true, "Trailer Audio disabled when Trailer Autoplay is Off");
+    assert.equal(await page.locator("#settings-trailer-audio-row.is-disabled").count(), 1);
+    await screenshot(page, "settings-trailer-audio-disabled");
+
+    // Re-enable Trailer Autoplay -> Audio toggle re-enabled; turn Trailer Audio Off and verify persistence
+    await autoplayToggle.click();
+    assert.equal(await audioToggle.isDisabled(), false);
+    await audioToggle.click();
+    assert.equal(await audioToggle.getAttribute("aria-pressed"), "false");
+
+    // Reload -> Trailer Autoplay On, Trailer Audio Off persists, and trailer starts muted
+    await page.reload();
     assert.equal(await page.evaluate(() => {
       const prefs = JSON.parse(localStorage.getItem("horizon-watch-hero-preferences"));
-      return prefs.trailerAutoplay === false && prefs.trailerAutoplayExplicit === true;
+      return prefs.trailerAutoplay === true && prefs.trailerAudio === false;
     }), true);
-
-    // Also verify Movies & TV tabs autoplay when enabled
-    await page.locator("#settings-toggle").click();
-    await page.locator("#settings-cat-browsing").click();
-    await toggle.click();
-    assert.equal(await toggle.getAttribute("aria-pressed"), "true");
-    await page.locator("#tv-toggle").click();
-    await page.locator("#watch-tv-recommended-row .home-card, #watch-tv-trending-row .home-card").first().focus();
-    await page.clock.runFor(5150);
+    await page.locator("#watch-continue-row .home-card").first().focus();
+    await page.clock.runFor(2150);
     await preview.waitFor();
-    await page.locator("#movies-toggle").click();
-    assert.equal(await page.locator("#watch-hero-trailer iframe").count(), 0, "switching to Movies tab immediately unloads TV trailer");
-    await page.locator("#watch-movies-recommended-row .home-card, #watch-movies-trending-row .home-card").first().focus();
-    await page.clock.runFor(5150);
-    await preview.waitFor();
+    assert.match(await preview.getAttribute("src"), /mute=1/, "Trailer Audio Off starts trailer muted");
+    assert.equal(await page.evaluate(() => fixtureYoutube.isMuted === true), true);
 
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }

@@ -136,7 +136,7 @@
     function defaultAppearance() {
       return { delay: 0, fade: false, glide: true, hold: true,
         scrollAnimations: true, artworkFade: false, carouselMovement: "instant",
-        trailerAutoplay: true, trailerAutoplayExplicit: false };
+        trailerAutoplay: true, trailerAutoplayExplicit: false, trailerAudio: true };
     }
     function readHeroPreferences() {
       try {
@@ -146,7 +146,7 @@
           if (HERO_DELAYS.indexOf(saved.delay) >= 0) result.delay = saved.delay;
           if (typeof saved.fade === "boolean") result.fade = saved.fade;
           if (saved.version === 2) {
-            ["glide", "hold", "scrollAnimations", "artworkFade"].forEach(function (key) {
+            ["glide", "hold", "scrollAnimations", "artworkFade", "trailerAudio"].forEach(function (key) {
               if (typeof saved[key] === "boolean") result[key] = saved[key];
             });
             if (saved.trailerAutoplayExplicit === true && typeof saved.trailerAutoplay === "boolean") {
@@ -166,7 +166,8 @@
     }
     var heroPreferences = readHeroPreferences();
     var trailer = root.HorizonDetailTrailer && root.HorizonDetailTrailer.create(doc, clock,
-      get("watch-hero-trailer"), get("trailer-credit"), 5000);
+      get("watch-hero-trailer"), get("trailer-credit"), 2000);
+    if (trailer && typeof trailer.setAudioEnabled === "function") trailer.setAudioEnabled(heroPreferences.trailerAudio);
     function heroTrailerKey(row) {
       if (!row || (row.type !== "movie" && row.type !== "tv") || !row.id) return "";
       return row.type + ":" + row.id + ":" + (contentLibrary === "arabic" ? "ar" : "en");
@@ -179,7 +180,19 @@
         trailer.stop();
         return;
       }
-      trailer.start(entry.row, contentLibrary === "arabic");
+      trailer.start(entry.row, contentLibrary === "arabic", heroPreferences.trailerAudio);
+    }
+    function syncTrailerAudioSettingUI() {
+      var audioBtn = get("settings-trailer-audio");
+      var audioRow = get("settings-trailer-audio-row");
+      var disabled = !heroPreferences.trailerAutoplay;
+      if (audioBtn) {
+        audioBtn.textContent = localize(heroPreferences.trailerAudio ? "On" : "Off");
+        audioBtn.setAttribute("aria-pressed", String(heroPreferences.trailerAudio));
+        audioBtn.disabled = disabled;
+        audioBtn.setAttribute("aria-disabled", String(disabled));
+      }
+      if (audioRow) audioRow.classList.toggle("is-disabled", disabled);
     }
     function saveHeroPreferences() {
       local.setItem(HERO_PREF_KEY, JSON.stringify({ version: 2,
@@ -189,7 +202,8 @@
         artworkFade: heroPreferences.artworkFade,
         carouselMovement: heroPreferences.carouselMovement,
         trailerAutoplay: heroPreferences.trailerAutoplay,
-        trailerAutoplayExplicit: heroPreferences.trailerAutoplayExplicit === true }));
+        trailerAutoplayExplicit: heroPreferences.trailerAutoplayExplicit === true,
+        trailerAudio: heroPreferences.trailerAudio }));
       doc.body.classList.toggle("watch-artwork-fade", heroPreferences.artworkFade);
     }
     doc.body.classList.toggle("watch-artwork-fade", heroPreferences.artworkFade);
@@ -2845,6 +2859,7 @@
           control.setAttribute("aria-pressed", String(heroPreferences[pair[1]]));
         }
       });
+      syncTrailerAudioSettingUI();
       var rows = core.readHistory(local), visible = core.homepageContinueCandidates(rows, local).filter(function (row) {
         return !core.isContinueHidden(local, row);
       });
@@ -4666,13 +4681,21 @@
       ["settings-hold-scroll", "hold"],
       ["settings-scroll-animations", "scrollAnimations"],
       ["settings-artwork-fade", "artworkFade"],
-      ["settings-trailer-autoplay", "trailerAutoplay"]
+      ["settings-trailer-autoplay", "trailerAutoplay"],
+      ["settings-trailer-audio", "trailerAudio"]
     ].forEach(function (pair) {
-      get(pair[0]).addEventListener("click", function () {
+      var control = get(pair[0]);
+      if (!control) return;
+      control.addEventListener("click", function () {
+        if (pair[1] === "trailerAudio" && !heroPreferences.trailerAutoplay) return;
         heroPreferences[pair[1]] = !heroPreferences[pair[1]];
         if (pair[1] === "trailerAutoplay") {
           heroPreferences.trailerAutoplayExplicit = true;
           if (!heroPreferences.trailerAutoplay && trailer) trailer.stop();
+          syncTrailerAudioSettingUI();
+        } else if (pair[1] === "trailerAudio") {
+          if (trailer && typeof trailer.setAudioEnabled === "function") trailer.setAudioEnabled(heroPreferences.trailerAudio);
+          syncTrailerAudioSettingUI();
         }
         saveHeroPreferences();
         this.textContent = localize(heroPreferences[pair[1]] ? "On" : "Off");
@@ -4683,9 +4706,11 @@
     get("settings-appearance-reset").addEventListener("click", function () {
       var trailerAutoplay = heroPreferences.trailerAutoplay;
       var trailerAutoplayExplicit = heroPreferences.trailerAutoplayExplicit;
+      var trailerAudio = heroPreferences.trailerAudio;
       heroPreferences = defaultAppearance();
       heroPreferences.trailerAutoplay = trailerAutoplay;
       heroPreferences.trailerAutoplayExplicit = trailerAutoplayExplicit;
+      heroPreferences.trailerAudio = trailerAudio;
       saveHeroPreferences();
       renderSettings();
       focus(this);
@@ -4942,6 +4967,11 @@
       clock.addEventListener("popstate", restoreBrowserView);
     }
     if (trailer) {
+      ["pointerdown", "keydown"].forEach(function (eventName) {
+        doc.addEventListener(eventName, function () {
+          if (state.view === "watch" && typeof trailer.unlockAudio === "function") trailer.unlockAudio();
+        }, { passive: true });
+      });
       doc.addEventListener("visibilitychange", function () {
         if (doc.hidden) trailer.stop();
         else if (state.view === "watch" && homeHeroEntry) syncHomeHeroTrailer(homeHeroEntry);

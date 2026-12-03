@@ -6,7 +6,8 @@
 
   function create(doc, clock, host, credit, delayMs) {
     var title, idle, deadline, request, video, frame, youtube;
-    var waitMs = Number.isFinite(delayMs) && delayMs >= 0 ? delayMs : 5000;
+    var audioEnabled = true, mutedFallback = false;
+    var waitMs = Number.isFinite(delayMs) && delayMs >= 0 ? delayMs : 2000;
     function titleKey(row, arabic) {
       if (!row || ["movie", "tv"].indexOf(row.type) < 0 || !/^[1-9]\d{0,8}$/.test(String(row.id))) return "";
       return row.type + ":" + row.id + ":" + (arabic ? "ar" : "en");
@@ -14,22 +15,38 @@
     function clearVideo() {
       clock.clearTimeout(deadline);
       deadline = null;
+      mutedFallback = false;
       var player = youtube;
       var oldFrame = frame;
       youtube = null;
       frame = null;
-      if (player) { try { player.destroy(); } catch (_error) {} }
+      if (player) {
+        try { if (typeof player.mute === "function") player.mute(); } catch (_error) {}
+        try { if (typeof player.stopVideo === "function") player.stopVideo(); } catch (_error) {}
+        try { player.destroy(); } catch (_error) {}
+      }
       if (oldFrame) oldFrame.remove();
       if (host && host.parentNode) host.parentNode.classList.remove("has-trailer");
       if (video) {
         var old = video;
         video = null;
+        old.muted = true;
         old.pause();
         old.removeAttribute("src");
         old.load();
         old.remove();
       }
       if (credit) credit.hidden = true;
+    }
+    function applyAudioState(player, media) {
+      var wantAudio = audioEnabled && !mutedFallback;
+      if (player) {
+        try {
+          if (wantAudio && typeof player.unMute === "function") player.unMute();
+          else if (!wantAudio && typeof player.mute === "function") player.mute();
+        } catch (_error) {}
+      }
+      if (media) media.muted = !wantAudio;
     }
     function embedYouTube(active, id) {
       if (typeof root.HorizonLoadYouTubeApi !== "function") return;
@@ -41,7 +58,7 @@
         var params = {
           enablejsapi: "1",
           autoplay: "1",
-          mute: "1",
+          mute: audioEnabled ? "0" : "1",
           controls: "0",
           playsinline: "1",
           rel: "0",
@@ -69,12 +86,17 @@
           youtube = new YT.Player(embed, { events: {
             onReady: function (event) {
               if (!current()) return;
-              try { event.target.mute(); event.target.playVideo(); } catch (_error) { finish(); }
+              try {
+                if (audioEnabled && !mutedFallback && typeof event.target.unMute === "function") event.target.unMute();
+                else if (typeof event.target.mute === "function") event.target.mute();
+                event.target.playVideo();
+              } catch (_error) { finish(); }
             },
             onStateChange: function (event) {
               if (!current()) return;
               if (event.data === 1) {
                 clock.clearTimeout(deadline);
+                applyAudioState(youtube, null);
                 if (host.parentNode) host.parentNode.classList.add("has-trailer");
                 embed.classList.add("is-playing");
               } else if (event.data === 0 && embed.classList.contains("is-playing")) {
@@ -88,7 +110,21 @@
               }
             },
             onError: finish,
-            onAutoplayBlocked: finish
+            onAutoplayBlocked: function (event) {
+              if (!current()) return;
+              var target = (event && event.target) || youtube;
+              if (audioEnabled && !mutedFallback && target && typeof target.mute === "function") {
+                mutedFallback = true;
+                clock.clearTimeout(deadline);
+                deadline = clock.setTimeout(finish, 10000);
+                try {
+                  target.mute();
+                  if (typeof target.playVideo === "function") target.playVideo();
+                  return;
+                } catch (_error) {}
+              }
+              finish();
+            }
           } });
         } catch (_error) { finish(); }
       }).catch(function () {});
@@ -106,8 +142,8 @@
       clearVideo();
       var media = doc.createElement("video");
       video = media;
-      media.muted = true;
-      media.defaultMuted = true;
+      media.muted = !audioEnabled;
+      media.defaultMuted = !audioEnabled;
       media.playsInline = true;
       media.preload = "metadata";
       media.addEventListener("playing", function () {
@@ -135,10 +171,23 @@
       host.appendChild(media);
       media.src = url;
       deadline = clock.setTimeout(finish, 8000);
+      function tryMutedFallback() {
+        if (video !== media || title !== active) return;
+        if (audioEnabled && !mutedFallback) {
+          mutedFallback = true;
+          media.muted = true;
+          try {
+            var retry = media.play();
+            if (retry && retry.catch) retry.catch(finish);
+            return;
+          } catch (_error) {}
+        }
+        finish();
+      }
       try {
         var pending = media.play();
-        if (pending && pending.catch) pending.catch(finish);
-      } catch (_error) { finish(); }
+        if (pending && pending.catch) pending.catch(tryMutedFallback);
+      } catch (_error) { tryMutedFallback(); }
     }
     function load() {
       idle = null;
@@ -166,16 +215,32 @@
           if (request === controller) request = null;
         });
     }
+    function setAudioEnabled(enabled) {
+      audioEnabled = !!enabled;
+      if (!audioEnabled) mutedFallback = false;
+      applyAudioState(youtube, video);
+    }
+    function unlockAudio() {
+      if (!audioEnabled || !mutedFallback || (!youtube && !video)) return;
+      mutedFallback = false;
+      applyAudioState(youtube, video);
+    }
     return {
-      start: function (row, arabic) {
+      start: function (row, arabic, audio) {
+        if (typeof audio === "boolean") audioEnabled = audio;
         var nextKey = titleKey(row, arabic);
         if (!nextKey) { stop(); return; }
-        if (title && title.key === nextKey) return;
+        if (title && title.key === nextKey) {
+          applyAudioState(youtube, video);
+          return;
+        }
         stop();
         if (doc.hidden) return;
         title = { type: row.type, id: row.id, arabic: !!arabic, key: nextKey };
         idle = clock.setTimeout(load, waitMs);
       },
+      setAudioEnabled: setAudioEnabled,
+      unlockAudio: unlockAudio,
       currentKey: function () { return title ? title.key : ""; },
       stop: stop
     };

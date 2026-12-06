@@ -695,7 +695,12 @@
     if (mode !== "on" && mode !== "off") return;
     try { storage.setItem(SUBTITLE_KEY, JSON.stringify({ version: 1, mode: mode })); } catch (_error) {}
   }
+  function mobileWatch() { return !!(root.HorizonWatchMobile && root.HorizonWatchMobile.enabled); }
+  // Phones play through the same-origin /lab route so the installed app never leaves its scope.
+  function playerOrigin() { return mobileWatch() && root.location ? root.location.origin + "/lab" : PLAYER_ORIGIN; }
   function readLibraryPref(storage) {
+    // Mobile is English-only; the stored (possibly synced) Arabic preference is left untouched.
+    if (mobileWatch()) return "standard";
     try {
       var value = JSON.parse(storage.getItem(CONTENT_LIBRARY_KEY));
       return value && value.version === 1 && value.mode === "arabic" ? "arabic" : "standard";
@@ -735,7 +740,7 @@
   function tvPlayerUrl(id, season, episode, subtitle, title, tvdbId, progress, startOver, handoff, shading) {
     if (!positive(id) || !positive(season) || !positive(episode)) return null;
     var validShading = validControlShading(shading);
-    var url = PLAYER_ORIGIN + "/player-overlay.html?season=" + season + "&episode=" + episode
+    var url = playerOrigin() + "/player-overlay.html?season=" + season + "&episode=" + episode
       + "&sub=" + (subtitle === "on" ? "on" : "off") + "&showId=" + id + "&from=search&provider=vidbolt";
     return url + (safeText(title, 120) ? "&name=" + encodeURIComponent(safeText(title, 120)) : "")
       + (positive(tvdbId) ? "&tvdb=" + tvdbId : "") + playerResumeParams(progress, startOver)
@@ -745,7 +750,7 @@
   function moviePlayerUrl(id, title, progress, startOver, handoff, shading) {
     if (!positive(id)) return null;
     var validShading = validControlShading(shading);
-    return PLAYER_ORIGIN + "/player-overlay.html?type=movie&id=" + id + "&from=search&provider=vidbolt"
+    return playerOrigin() + "/player-overlay.html?type=movie&id=" + id + "&from=search&provider=vidbolt"
       + (safeText(title, 120) ? "&name=" + encodeURIComponent(safeText(title, 120)) : "")
       + playerResumeParams(progress, startOver)
       + (typeof handoff === "string" && /^[A-Za-z0-9_-]{8,80}$/.test(handoff) ? "&handoff=" + handoff : "")

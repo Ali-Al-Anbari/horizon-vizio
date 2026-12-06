@@ -1734,8 +1734,8 @@ test("unpaired subtitle menu opens existing Video Lab setup and preserves episod
   app.key("ArrowDown"); app.key("ArrowDown"); app.key("ArrowDown");
   assert.equal(app.document.activeElement.id, "independent-subtitle-setup");
   app.key("Enter");
-  assert.equal(app.navigation.at(-1), "/player-setup.html");
-  assert.equal(values.get("horizon_video_lab_pair_return_v1"), "/player-overlay.html" + search);
+  assert.equal(app.navigation.at(-1), "player-setup.html");
+  assert.equal(values.get("horizon_video_lab_pair_return_v1"), "player-overlay.html" + search);
 });
 
 test("existing setup returns to the selected episode after pairing", async () => {
@@ -1751,7 +1751,7 @@ test("existing setup returns to the selected episode after pairing", async () =>
     document: { getElementById: id => nodes[id] },
     sessionStorage: { getItem: key => values.get(key) || null,
       removeItem: key => values.delete(key) },
-    location: { origin: previewOrigin }, URL,
+    location: { origin: previewOrigin, href: previewOrigin + "/player-setup" }, URL,
     fetch: async () => ({ ok: true, json: async () => ({ state: "paired" }) }),
     window: { addEventListener() {} },
   };
@@ -1773,7 +1773,7 @@ test("valid Video Lab pairing rotates asynchronously after subtitle lookup", asy
     } });
   app.key("ArrowUp"); app.get("subtitles").focus(); app.key("Enter");
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(requests.map(([url]) => url), ["/api/pair/session", "/api/pair/rotate"]);
+  assert.deepEqual(requests.map(([url]) => url), ["api/pair/session", "api/pair/rotate"]);
   assert.equal(requests[0][1].credentials, "same-origin");
   assert.equal(requests[1][1].headers["X-Horizon-Action"], "pair");
   assert.equal(app.state(), "SUBMENU_OPEN");

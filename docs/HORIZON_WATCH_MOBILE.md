@@ -71,8 +71,73 @@ Screenshots are in `artifacts/horizon-mobile/`.
 - iPhone Safari and Add to Home Screen: standalone launch, status bar overlay, safe areas, `100dvh`, swipe-back, and muted trailer autoplay.
 - Android Chrome: the install prompt, the maskable icon crop, and the back gesture.
 - WebKit was not run (no Playwright WebKit build installed).
-- Leaving the PWA for the Video Lab player is a cross-origin navigation. iOS and Android show an "out of scope" browser bar there, and element fullscreen is unavailable on iPhone.
+- Playback: see "Mobile playback" below for the short iPhone check.
 - Smart TV: a final check on Vizio and LG that nothing changed. Detection is UA-based, like the existing code.
+
+## Mobile playback (English, VidBolt)
+
+### Root causes (measured, not assumed)
+
+1. **No sound, and on some phones no playback.** iOS WebKit and Android Chrome only let the cross-origin VidBolt frame start media with sound after a touch *inside that frame*.
+   - Measured in WebKit (iPhone 15 profile): a tap on the parent page followed by `postMessage({type:"play"})` leaves the video `paused`, with `videoWidth 0`. A touch on VidBolt's own Play button gives `paused:false, muted:false`, time advancing, 1920px frames.
+   - After that one touch, Horizon's `play`/`pause` postMessages work for the rest of the iframe's life.
+   - Before this fix, Horizon loaded VidBolt with `autoPlay=true` and kept the iframe at `pointer-events: none`. VidBolt's code catches `NotAllowedError` and retries muted, so the phone got **silent** video at best.
+   - VidBolt's message API only accepts `play`, `pause`, `seek` and `volume` (it sets `volume`, never `muted`), and the user could not reach VidBolt's own unmute button. Where muted autoplay is also blocked (for example Low Power Mode), nothing played at all.
+   - Auth, cookies, CSP and storage are not involved: the player page and the VidBolt iframe need no credentials.
+2. **Browser chrome on playback.** Watch launched the player with a cross-origin navigation to `horizon-video-lab-preview…`, which is outside the PWA scope, so iOS and Android showed their out-of-scope browser UI.
+
+### Fix
+
+- **Same-origin route** (`cloud/watch-lab-route.js`, mounted at `/lab/*` in `watch-worker-entry.js`).
+  - The Watch worker forwards to the existing Video Lab worker through a `VIDEO_LAB` service binding. It is the same player code with no copy.
+  - Exposed: GET/HEAD static player files, plus exactly `/api/subtitles` and `/api/pair/{start,status,session,rotate}`. Owner, bridge and media routes return 404.
+  - POSTs must carry this origin's `Origin` header, which is Video Lab's own CSRF rule checked at the Watch edge, before it is translated.
+  - Watch cookies are not forwarded. Video Lab's pairing cookies are renamed `__Host-horizon_lab_*` on the Watch host, so they cannot collide with Watch's own pairing cookies. API responses are `no-store`.
+  - `video-lab-media-worker.js` falls back to `env.ASSETS` for non-media paths, so binding requests reach the static files whatever the asset router does.
+- **Launch:** `core.js` builds `<origin>/lab/player-overlay.html…` only when `HorizonWatchMobile.enabled`. TV and desktop keep `PLAYER_ORIGIN`.
+- **Player paths:** the player's API, setup and return paths are relative, and Exit returns to the same host under `/lab`, so the same files work on both origins.
+- **Tap to start:** on touch players (`touchWatch`), VidBolt loads without `autoPlay` and the shell gets `tap-to-start`.
+  - The first tap goes to VidBolt's Play button. Only Horizon's Exit button stays on top.
+  - The first `vidbolt:play` event hands control back to Horizon's overlay, so tap-to-reveal, Play/Pause, seek, subtitles and timing work as before.
+  - A Reload or new episode is a new iframe, so it asks for one tap again.
+- **English-only on mobile:** `readLibraryPref` and `activeSection` return English when mobile. The stored (possibly synced) Arabic preference is never written. The Library switch is hidden. Arabic entry points only exist in the Arabic library. TV and desktop are untouched.
+- **Service worker:** `/lab/*` is passed through, never cached. Cache version `horizon-watch-m2`.
+- **Temporary phone report:** the player's Diagnostics panel shows a "Phone report" line with states and timings only (installed app, inside Watch, waiting for tap, ready/play/time updates, position, last advance, paused, visibility). It shows no URLs, cookies or tokens.
+
+### Evidence (real VidBolt, CC-licensed and public-domain titles)
+
+- Sintel (TMDB 45745, CC-BY) and Night of the Living Dead (TMDB 10331, public domain), run through local Watch + `/lab` emulation with catalog `/api` from the deployed Watch.
+- WebKit iPhone 15 and Chrome Pixel 7 (with `--autoplay-policy=document-user-activation-required`), portrait and landscape, all pass:
+  - Details → Play stays on `/lab/player-overlay.html` (same origin).
+  - Video stays paused until a tap on VidBolt Play, then plays `muted:false`, `videoWidth 1920` (3840 for 10331), time advancing.
+  - Horizon controls reveal on tap; Horizon Pause and Play drive the media.
+  - Exit returns to Details with no VidBolt frame left.
+- History and resume:
+  - Exit at about 64 s records the position, and Details shows **Resume movie**.
+  - The title appears in Continue Watching on Home.
+  - Resume plays from 54 s (Horizon's restore rewinds 10 s).
+- System pause, then Horizon Play: plays. Reload shows tap-to-start again, then plays.
+- Subtitles:
+  - Requests go to `/lab/api/subtitles` and `/lab/api/pair/session`.
+  - Unpaired opens `/lab/player-setup.html` with a relative return path.
+- The SW served no `/lab` or `/api` response. The cache holds only Watch static files.
+- Screenshots: `artifacts/horizon-mobile/playback-iphone-webkit-portrait.png` and `playback-iphone-webkit-landscape.png`.
+- Not run here: real iOS Safari or standalone hardware, and the service binding live on Cloudflare. The forwarding is unit-tested in `tests/watch-lab-route.test.js`.
+
+### Known limits
+
+- VidBolt's own control bar briefly appears behind Horizon's after a tap, and stays while paused. That is VidBolt's built-in UI, the same as on desktop and TV today.
+- One extra tap per new player (first play, Reload, new episode). The platform requires it for sound in a cross-origin frame.
+- Subtitles on the phone need one Video Lab pairing from inside the app (Connect Video Lab, then approve at Video Lab `/owner`). Pairings made earlier in Safari are on another origin and do not carry over.
+
+### iPhone check (5 minutes, after deploying both workers)
+
+1. Delete the old Home Screen icon. In Safari open the Watch URL, Share → Add to Home Screen, and launch it.
+2. Open Sintel → **Play movie**. Expected: no Safari bar, the player fills the screen, with VidBolt's round Play button and Horizon's back arrow.
+3. Tap VidBolt's Play. Expected: picture **with sound** within a few seconds.
+4. Tap the video. Horizon controls appear. Test Pause and Play, +10 s, subtitles, and rotating the phone.
+5. Exit (top-left). Expected: back on Sintel's Details, still inside the app.
+6. If anything fails: tap the video, then **Diagnostics** (the pulse icon), and send a screenshot of the "Phone report" line.
 
 ## Commands
 
@@ -82,9 +147,9 @@ python3 -m http.server 8798 --directory universal-search   # http://localhost:87
 python3 -m http.server 8799 --directory video-lab           # player overlay
 node --test tests/*.test.js
 
-# deploy (not run)
-npx wrangler deploy --config wrangler.universal-search-preview.jsonc   # Watch + PWA
-npx wrangler deploy --config wrangler.video-lab-preview.jsonc          # player touch support
+# deploy (not run). Video Lab first: Watch's service binding targets it.
+npx wrangler deploy --config wrangler.video-lab-preview.jsonc          # player + assets fallback
+npx wrangler deploy --config wrangler.universal-search-preview.jsonc   # Watch + PWA + /lab route
 ```
 
 ## Known limitations

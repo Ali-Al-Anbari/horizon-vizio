@@ -8,9 +8,9 @@
   var active = false;
   try {
     var returnPath = sessionStorage.getItem("horizon_video_lab_pair_return_v1");
-    var destination = returnPath && new URL(returnPath, location.origin);
+    var destination = returnPath && new URL(returnPath, location.href);
     if (returnPath && returnPath.length <= 1000 && destination.origin === location.origin
-        && destination.pathname === "/player-overlay.html") {
+        && /^(\/lab)?\/player-overlay(\.html)?$/.test(destination.pathname)) {
       link.href = destination.pathname + destination.search;
       link.addEventListener("click", function () {
         sessionStorage.removeItem("horizon_video_lab_pair_return_v1");
@@ -37,7 +37,7 @@
   }
   function poll() {
     if (!active) return;
-    api("/api/pair/status", true).then(function (result) {
+    api("api/pair/status", true).then(function (result) {
       if (result.state === "paired") paired();
       else if (result.state === "pending" || result.state === "approved") {
         status.textContent = "Waiting for owner approval…";
@@ -47,14 +47,14 @@
   }
   start.addEventListener("click", function () {
     if (active) return;
-    api("/api/pair/start", true).then(function (result) {
+    api("api/pair/start", true).then(function (result) {
       active = true;
       code.textContent = result.code;
       status.textContent = "Waiting for owner approval…";
       timer = setTimeout(poll, 1500);
     }, function (error) { status.textContent = "Pairing failed: " + error.message; });
   });
-  api("/api/pair/session", false).then(paired, function () {
+  api("api/pair/session", false).then(paired, function () {
     status.textContent = "Press Show pairing code to begin.";
     start.focus();
   });

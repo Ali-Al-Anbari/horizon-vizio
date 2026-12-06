@@ -412,7 +412,10 @@ test("failed embed provider stays isolated from the main Horizon interface", () 
       assert.match(text, /"directory": "\.\/video-lab"/);
       assert.match(text, /"name": "horizon-video-lab-preview"/);
     } else {
-      assert.doesNotMatch(text, /video-lab/, name);
+      // Watch reaches the player only through its same-origin /lab service binding.
+      const allowed = name === "wrangler.universal-search-preview.jsonc"
+        ? text.replace('{ "binding": "VIDEO_LAB", "service": "horizon-video-lab-preview" }', "") : text;
+      assert.doesNotMatch(allowed, /video-lab/, name);
     }
   }
   const lab = readFileSync(new URL("../video-lab/index.html", import.meta.url), "utf8");

@@ -13,6 +13,7 @@
   function activeSection(storage, contentLibraryKey) {
     var key = contentLibraryKey || "horizon-watch-content-library-v1";
     if (!storage || typeof storage.getItem !== "function") return SECTION_ENGLISH;
+    if (root.HorizonWatchMobile && root.HorizonWatchMobile.enabled) return SECTION_ENGLISH; // mobile is English-only
     try {
       var parsed = JSON.parse(storage.getItem(key) || "null");
       return parsed && parsed.version === 1 && parsed.mode === SECTION_ARABIC

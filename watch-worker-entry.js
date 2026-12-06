@@ -4,6 +4,7 @@ import ownerCss from "./frontend/owner.css";
 import ownerJs from "./frontend/owner.js";
 import { LaunchQueue as BaseLaunchQueue } from "./cloud/bridge-worker.js";
 import { newerCheckpoints, watchCheckpointApi } from "./cloud/watch-checkpoint-api.js";
+import { labRoute } from "./cloud/watch-lab-route.js";
 
 export class LaunchQueue extends BaseLaunchQueue {
   checkpointTable() {
@@ -61,6 +62,7 @@ const OWNER_ASSETS = new Map([
 export default {
   fetch(request, env) {
     const path = new URL(request.url).pathname;
+    if (path.startsWith("/lab/")) return labRoute(request, env);
     if (path === "/api/playback-checkpoints/write" || path === "/api/playback-checkpoints/read")
       return watchCheckpointApi(request, env);
     const ownerAsset = OWNER_ASSETS.get(path);

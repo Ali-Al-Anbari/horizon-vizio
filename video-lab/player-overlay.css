@@ -243,3 +243,12 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
   position: fixed; z-index: 7; top: auto; right: 12px; bottom: 14px; left: 12px; width: auto; max-width: 520px;
   margin: 0 auto; transform: none; max-height: 72vh; overflow-y: auto; overscroll-behavior: contain; }
 .player-shell.watch-touch #independent-subtitle-offset { text-align: center; font-variant-numeric: tabular-nums; }
+
+/* Touch start: the first tap must land inside the VidBolt frame (see setTapToStart). Only Exit stays on top. */
+.player-shell.watch-touch.tap-to-start #player-frame { pointer-events: auto; }
+.player-shell.watch-touch.tap-to-start #player-loading,
+.player-shell.watch-touch.tap-to-start #remote-capture { display: none; }
+.player-shell.watch-touch.tap-to-start .overlay { opacity: 1; visibility: hidden; pointer-events: none; background: none; }
+.player-shell.watch-touch.tap-to-start .overlay * { visibility: hidden; }
+.player-shell.watch-touch.tap-to-start #watch-exit { visibility: visible; pointer-events: auto; }
+.player-shell.watch-touch.tap-to-start #watch-exit * { visibility: visible; }

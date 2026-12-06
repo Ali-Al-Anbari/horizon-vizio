@@ -123,6 +123,10 @@
     var vidFastMode = providers.BASELINE;
     var vidLinkMode = "defaultOff";
     var vidBoltAutoplay = true;
+    // iOS/Android only let the cross-origin VidBolt frame start sound after a touch inside that frame
+    // (a tap on Horizon's controls does not count). Touch players load without autoplay and let the
+    // first tap reach VidBolt's own Play button; Horizon's controls take over once VidBolt reports play.
+    function setTapToStart(on) { playerShell.classList[on ? "add" : "remove"]("tap-to-start"); }
     var boltAutoRecover = true;
     var boltStartupGraceMs = options && typeof options.boltStartupGraceMs === "number"
       && isFinite(options.boltStartupGraceMs) && options.boltStartupGraceMs >= 30000
@@ -864,6 +868,7 @@
         issueBoltRestore(s);
       } else if (message.type === "vidbolt:play") {
         if (s.playAt === null) s.playAt = time;
+        setTapToStart(false);
         if (s.controlPending && s.controlPending.type === "pause"
             && time - s.controlPending.at < BOLT_CONTROL_PENDING_MS) return;
         s.controlPending = null;
@@ -1505,8 +1510,8 @@
           saveSubtitleOffset(independentSubtitles.resetOffset());
         } else {
           try { clock.sessionStorage && clock.sessionStorage.setItem("horizon_video_lab_pair_return_v1",
-            "/player-overlay.html" + nav.search); } catch (_error) {}
-          nav.replace("/player-setup.html");
+            "player-overlay.html" + nav.search); } catch (_error) {}
+          nav.replace("player-setup.html");
           return;
         }
         focus(independentButtons[independentMenuIndex]);
@@ -1980,6 +1985,11 @@
       }
       return catalog.pageUrl(currentEpisode, subtitleMode, manualEndEnabled, "list", route.fromSearch, route.showTitle, route.tvdbId, provider);
     }
+    // Under Watch's same-origin /lab route, return to that same host (keeps the installed app in scope).
+    function watchHome() {
+      return /^\/lab\//.test(nav.pathname || "") ? nav.origin + "/"
+        : "https://horizon-universal-search-preview.ali-al-anbari.workers.dev/";
+    }
     function watchReturnUrl(episodes) {
       var query = isMovie ? "?return=1&type=movie&id=" + currentEpisode.movieId
         : "?return=1" + (episodes ? "&episodes=1" : "") + "&showId=" + currentEpisode.showId
@@ -2015,7 +2025,7 @@
           if (batch && batch.length) query += "&progressBatch=" + encodeURIComponent(JSON.stringify(batch));
         } catch (_error) {}
       }
-      return "https://horizon-universal-search-preview.ali-al-anbari.workers.dev/" + query;
+      return watchHome() + query;
     }
     function launchEpisode(target) {
       checkpointCurrent();
@@ -2034,7 +2044,7 @@
     }
     function exitPlayer() {
       if (!route.fromSearch) { dispose(); nav.replace("embed-matrix.html"); return; }
-      var url = isMovie && route.invalid ? "https://horizon-universal-search-preview.ali-al-anbari.workers.dev/"
+      var url = isMovie && route.invalid ? watchHome()
         : watchReturnUrl(false);
       dispose(); nav.replace(url);
     }
@@ -2616,7 +2626,27 @@
       display.hidden = false;
       display.textContent = message;
     }
+    function renderPhoneDiagnostics() {
+      // Temporary phone report: states and timings only, never URLs, cookies or tokens.
+      var line = get("diag-phone");
+      if (!line || !touchWatch) return;
+      var s = boltSession, t = now();
+      function age(at) { return at === null || at === undefined ? "no" : "yes (" + Math.round((t - at) / 1000) + "s ago)"; }
+      var standalone = !!(clock.matchMedia && clock.matchMedia("(display-mode: standalone)").matches)
+        || root.navigator.standalone === true;
+      line.hidden = false;
+      line.textContent = "Phone report · installed app: " + (standalone ? "yes" : "no")
+        + " · player inside Watch: " + (/\/lab\//.test(nav.pathname || "") ? "yes" : "no")
+        + " · provider: " + providerLabel()
+        + (s ? " · waiting for first tap: " + (playerShell.classList.contains("tap-to-start") ? "yes" : "no")
+          + " · ready: " + age(s.readyAt) + " · play: " + age(s.playAt)
+          + " · time updates: " + age(s.firstTimeupdateAt)
+          + " · position: " + (typeof s.position === "number" ? Math.round(s.position) + "s" : "none")
+          + " · last advance: " + age(s.advancedAt) + " · paused: " + s.paused : " · no VidBolt session")
+        + " · page visible: " + (doc.visibilityState || "unknown");
+    }
     function renderDiagnostics() {
+      renderPhoneDiagnostics();
       var data = diagnostics.snapshot();
       var labLine = get("diag-experimental");
       labLine.hidden = !playbackOnly();
@@ -2881,7 +2911,7 @@
       var url = route.invalid ? null : providers.embedUrl(currentEpisode, provider, subtitleMode,
         nav.origin, catalog, provider === providers.VIDFAST ? vidFastMode
           : provider === providers.VIDLINK ? vidLinkMode
-          : provider === providers.VIDBOLT ? (vidBoltAutoplay ? "autoPlayTrue" : "autoPlayOff")
+          : provider === providers.VIDBOLT ? (vidBoltAutoplay && !touchWatch ? "autoPlayTrue" : "autoPlayOff")
           : compatibilityMode, labStart, currentAudioLanguage, currentVidzenServer);
       labRestoreTarget = playbackOnly() && (provider === "vidy" || provider === "stellar" || provider === "vidzen")
         ? labStart : null;
@@ -2907,6 +2937,7 @@
         get("player-loading").hidden = true;
       }
       frame.src = url;
+      setTapToStart(touchWatch && provider === providers.VIDBOLT);
       if (provider === providers.VIDBOLT) {
         var restoreForSession = null;
         if (boltRestoreRequest && boltRestoreRequest.identity === boltIdentity()) {
@@ -2930,7 +2961,7 @@
           suspectedAt: null, seekUntil: 0, seekOrigin: null, seekTarget: null,
           seekUnconfirmed: false,
           monitorSince: now(),
-          autoplayRequested: vidBoltAutoplay, volumeSentAt: null, volumeAttempts: 0,
+          autoplayRequested: vidBoltAutoplay && !touchWatch, volumeSentAt: null, volumeAttempts: 0,
           restoreTarget: restoreForSession ? restoreForSession.target : null,
           restoreKind: restoreForSession ? restoreForSession.kind : null,
           restoreBaseline: restoreForSession && restoreForSession.kind === "resume" ? selectedProgress : null,

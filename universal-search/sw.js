@@ -1,7 +1,7 @@
 // Horizon Watch service worker. Registered only by mobile.js on phones and tablets, never on TVs.
 // Caches same-origin static app files only: never /api/*, cross-origin artwork, trailers, tickets or video.
 "use strict";
-var VERSION = "horizon-watch-m1";
+var VERSION = "horizon-watch-m2";
 var SHELL = ["/offline.html", "/icons/horizon-mark.svg", "/icons/icon-192.png", "/manifest.webmanifest"];
 var STATIC = /\.(?:js|css|svg|png|webp|webmanifest|woff2?)$/;
 
@@ -29,7 +29,8 @@ self.addEventListener("fetch", function (event) {
   var request = event.request;
   if (request.method !== "GET" || request.headers.has("range")) return;
   var url = new URL(request.url);
-  if (url.origin !== self.location.origin || url.pathname.indexOf("/api/") === 0) return;
+  // The /lab player route is the Video Lab worker: its pages, files and API are never handled here.
+  if (url.origin !== self.location.origin || url.pathname.indexOf("/api/") === 0 || url.pathname.indexOf("/lab/") === 0) return;
 
   // Pages are always fetched fresh so a deploy is picked up on the next launch.
   if (request.mode === "navigate") {

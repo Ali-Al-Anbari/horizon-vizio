@@ -262,7 +262,8 @@ export default {
     }
     if (RELAY_SOURCES.has(path)) return relayMedia(request);
     const size = MEDIA.get(path);
-    if (!size) return new Response("Not found", { status: 404 });
+    // Static player files for requests arriving through the Watch /lab service binding.
+    if (!size) return env.ASSETS && !path.startsWith("/media/") ? env.ASSETS.fetch(request) : new Response("Not found", { status: 404 });
     return serveMedia(request, env.ASSETS, size);
   },
 };

@@ -15,6 +15,7 @@
   },
   "migrations": [{ "tag": "watch-pairing-v1", "new_sqlite_classes": ["LaunchQueue"] }],
   "ai": { "binding": "AI" },
+  "services": [{ "binding": "VIDEO_LAB", "service": "horizon-video-lab-preview" }],
   "assets": {
     "directory": "./universal-search",
     "binding": "ASSETS",

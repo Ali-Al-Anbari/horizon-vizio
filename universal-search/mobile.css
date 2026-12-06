@@ -303,3 +303,7 @@ html.hz-mobile #episodes-back { display: none !important; }
   html.hz-mobile .detail-copy { max-width: 60%; }
   html.hz-mobile .detail-actions .detail-primary { flex-basis: auto; flex-grow: 0; min-width: 240px; }
 }
+
+/* Mobile is English-only: the Arabic library switch stays on TV and desktop. */
+html.hz-mobile #settings-panel-library > h3:first-child,
+html.hz-mobile .settings-entry:has(#settings-content-library) { display: none; }

@@ -148,7 +148,7 @@
       loading = true; error = null; announce();
       var params = new URLSearchParams({ type: target.type, tmdb_id: String(target.id) });
       if (target.type === "tv") { params.set("season", String(target.season)); params.set("episode", String(target.episode)); }
-      return fetcher("/api/subtitles?" + params, { credentials: "same-origin" }).then(function (response) {
+      return fetcher("api/subtitles?" + params, { credentials: "same-origin" }).then(function (response) {
         if (response.ok) return response.json();
         if (response.status !== 403 && root.location && /^(localhost|127\.0\.0\.1)$/.test(root.location.hostname)
             && target.type === "tv" && target.id === 2190 && target.season === 15 && target.episode === 7)
@@ -176,11 +176,11 @@
     }
     function refreshPairing() {
       if (typeof pairFetcher !== "function") return Promise.resolve();
-      return pairFetcher("/api/pair/session", { credentials: "same-origin", cache: "no-store" })
+      return pairFetcher("api/pair/session", { credentials: "same-origin", cache: "no-store" })
         .then(function (response) { return response.ok ? response.json() : null; })
         .then(function (session) {
           if (!session || session.state !== "paired" || session.rotationDue !== true) return;
-          return pairFetcher("/api/pair/rotate", { method: "POST", credentials: "same-origin",
+          return pairFetcher("api/pair/rotate", { method: "POST", credentials: "same-origin",
             cache: "no-store", headers: { "X-Horizon-Action": "pair" } });
         }).catch(function () { /* Renewal is best effort and never blocks playback. */ });
     }

@@ -7,15 +7,15 @@
     <meta name="color-scheme" content="dark" />
     <title>Horizon Video Lab · Player Overlay</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="player-overlay.css?v=vl-10" />
+    <link rel="stylesheet" href="player-overlay.css?v=vl-11" />
     <script src="focus-lease.js" defer></script>
     <script src="player-bridge-client.js" defer></script>
     <script src="episode-catalog.js?v=vl-3" defer></script>
     <script src="playback-providers.js?v=vl-2" defer></script>
     <script src="player-diagnostics.js" defer></script>
-    <script src="independent-subtitles.js?v=2" defer></script>
+    <script src="independent-subtitles.js?v=3" defer></script>
     <script src="checkpoint-sync.js?v=3" defer></script>
-    <script src="player-overlay.js?v=vl-12" defer></script>
+    <script src="player-overlay.js?v=vl-13" defer></script>
   </head>
   <body>
     <main id="player-shell" class="player-shell">
@@ -114,6 +114,7 @@
           <div class="diagnostics-header"><h2>Video Lab diagnostics</h2><button id="diagnostics-close" type="button" tabindex="-1">Close · Back</button></div>
           <p class="diagnostics-note">Local browser probes and provider status. Provider media requests are not inspected.</p>
           <p id="diag-experimental" class="diagnostics-note" hidden></p>
+          <p id="diag-phone" class="diagnostics-note" hidden></p>
           <div id="compat-controls" class="compat-controls" hidden>
             <p id="diag-variant">CineSrc test: Baseline</p>
             <button id="compat-quality" type="button" tabindex="-1">Quality 480</button>

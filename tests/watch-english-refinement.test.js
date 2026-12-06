@@ -489,7 +489,7 @@ test("Cinematic control masking: HTML structure, CSS stacking order, pointer-eve
   assert.ok(Number(/player-overlay\.css\?v=vl-(\d+)/.exec(html)?.[1]) >= 8);
   assert.ok(Number(/episode-catalog\.js\?v=vl-(\d+)/.exec(html)?.[1]) >= 2);
   assert.ok(Number(/player-overlay\.js\?v=vl-(\d+)/.exec(html)?.[1]) >= 10);
-  assert.match(html, /independent-subtitles\.js\?v=2/);
+  assert.match(html, /independent-subtitles\.js\?v=3/);
   assert.doesNotMatch(html, /id="mask-size"/);
   assert.doesNotMatch(css, /mask-size-button/);
 

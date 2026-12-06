@@ -23,7 +23,7 @@ test("production hostname never requests the synthetic fixture", async () => {
   track.setTarget({ type: "tv", id: 2190, season: 15, episode: 7 }, false);
   await track.load();
   assert.equal(requested.length, 1);
-  assert.match(requested[0], /^\/api\/subtitles\?/);
+  assert.match(requested[0], /^api\/subtitles\?/);
   assert.equal(track.state().available, false);
 });
 

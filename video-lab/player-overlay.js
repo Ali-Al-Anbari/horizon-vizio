@@ -1132,7 +1132,7 @@
     }
     function resetIdle() {
       clearIdle();
-      if (state === STATES.CONTROLS_VISIBLE && !disposed && !activeBatch && !isPlaybackPausedOrEnded()) {
+      if (state === STATES.CONTROLS_VISIBLE && !disposed && !scrub && !activeBatch && !isPlaybackPausedOrEnded()) {
         idleTimer = clock.setTimeout(function () {
           idleTimer = null;
           if (state === STATES.CONTROLS_VISIBLE) hideControls();
@@ -1203,6 +1203,7 @@
         resetIdle();
         return;
       }
+      scrub = null;
       var restoreUpNextFocus = !!upNextTarget;
       episodeLookup += 1;
       episodeLookupPending = false;
@@ -2160,6 +2161,54 @@
       var whole = Math.max(0, Math.floor(seconds));
       return Math.floor(whole / 60) + ":" + (whole % 60 < 10 ? "0" : "") + whole % 60;
     }
+    // Pointer scrubbing: preview while held, one seek on release through the provider's existing path.
+    var scrub = null;
+    function canScrub() {
+      if (!desktopWatch || disposed || state !== STATES.CONTROLS_VISIBLE || get("playback-timeline").hidden
+          || frame.src === "about:blank" && !virtualPaused) return false;
+      if (provider === providers.VIDBOLT) return !!boltSession && frameLoaded && !boltSeekPending
+        && (providerReady || providerPlaying || boltSession.paused === true);
+      if (transportMode() === "virtual") return !labPending && !!(virtualPaused || labPositionUsable());
+      return provider === "vidzen" && frameLoaded && !vidzenPending && labPositionUsable();
+    }
+    function drawTimeline(position, duration) {
+      get("timeline-current").textContent = boltClock(position);
+      get("timeline-duration").textContent = boltClock(duration);
+      var widthPct = Math.max(0, Math.min(100, position / duration * 100)).toFixed(2) + "%";
+      var fillEl = get("timeline-fill"), playheadEl = get("timeline-playhead");
+      if (fillEl && fillEl.style) fillEl.style.width = widthPct;
+      if (playheadEl && playheadEl.style) playheadEl.style.left = widthPct;
+    }
+    function moveScrub(event) {
+      var box = get("timeline-track").getBoundingClientRect();
+      if (!box.width) return;
+      scrub.target = Math.max(0, Math.min(1, (event.clientX - box.left) / box.width)) * scrub.duration;
+      drawTimeline(scrub.target, scrub.duration);
+    }
+    function startScrub(event) {
+      if (scrub || event.button > 0 || !canScrub()) return;
+      var duration = provider === providers.VIDBOLT ? boltDuration
+        : virtualPaused ? virtualPaused.duration : labDuration;
+      if (!(duration > 0) || !isFinite(duration)) return;
+      event.preventDefault();
+      scrub = { id: event.pointerId, duration: duration, target: null, provider: provider, identity: boltIdentity() };
+      try { get("timeline-track").setPointerCapture(event.pointerId); } catch (_error) {}
+      clearIdle();
+      moveScrub(event);
+    }
+    function endScrub(commit) {
+      var done = scrub;
+      if (!done) return;
+      scrub = null;
+      if (commit && done.target !== null && done.provider === provider && done.identity === boltIdentity() && canScrub()) {
+        if (provider === providers.VIDBOLT) sendBoltSeek(done.target - boltPosition, true);
+        else if (transportMode() === "virtual")
+          virtualSeek(done.target - (virtualPaused ? virtualPaused.position : labPosition));
+        else sendVidzenControl("seek", done.target - labPosition);
+      }
+      renderTimeline();
+      resetIdle();
+    }
     function renderTimeline() {
       renderContextSkip();
       var timeline = get("playback-timeline");
@@ -2173,6 +2222,11 @@
         && boltPosition <= boltDuration + 2
         && (boltSession.paused === true || now() - boltPositionAt <= 15000);
       timeline.hidden = !usable;
+      if (scrub) {
+        // Playback reports must not move the playhead out from under the finger.
+        if (usable) return drawTimeline(scrub.target, scrub.duration);
+        scrub = null;
+      }
       var fillEl = get("timeline-fill");
       var playheadEl = get("timeline-playhead");
       if (!usable) {
@@ -2184,18 +2238,8 @@
         }
         return;
       }
-      var position = labUsable ? labPosition : boltPosition;
-      var duration = labUsable ? labDuration : boltDuration;
-      get("timeline-current").textContent = boltClock(position);
-      get("timeline-duration").textContent = boltClock(duration);
-      var progress = Math.max(0, Math.min(100, position / duration * 100));
-      var widthPct = progress.toFixed(2) + "%";
-      if (fillEl) {
-        if (fillEl.style) fillEl.style.width = widthPct;
-      }
-      if (playheadEl) {
-        if (playheadEl.style) playheadEl.style.left = widthPct;
-      }
+      drawTimeline(virtualPaused ? virtualPaused.position : labUsable ? labPosition : boltPosition,
+        labUsable ? labDuration : boltDuration);
     }
     var skipRequest = null, currentSkip = null, skipBoundary = null;
     function showContextSkip(segment, timeLeft) {
@@ -3654,6 +3698,24 @@
     if (touchWatch) overlay.addEventListener("pointerdown", function () {
       if (state === STATES.CONTROLS_VISIBLE) resetIdle();
     }, { passive: true });
+    var track = get("timeline-track");
+    if (desktopWatch && track) {
+      track.classList.add("is-scrubbable");
+      track.addEventListener("pointerdown", startScrub);
+      doc.addEventListener("pointermove", function (event) {
+        if (scrub && event.pointerId === scrub.id) moveScrub(event);
+      });
+      doc.addEventListener("pointerup", function (event) {
+        if (scrub && event.pointerId === scrub.id) { moveScrub(event); endScrub(true); }
+      });
+      doc.addEventListener("pointercancel", function (event) {
+        if (scrub && event.pointerId === scrub.id) endScrub(false);
+      });
+      // Rotation or resize changes the geometry under the finger: abandon rather than seek somewhere unintended.
+      ["resize", "orientationchange", "blur"].forEach(function (name) {
+        clock.addEventListener(name, function () { endScrub(false); });
+      });
+    }
     clock.addEventListener("resize", renderUpNextTitleOverflow);
     clock.addEventListener("pagehide", dispose);
     doc.addEventListener("visibilitychange", function () {

@@ -47,6 +47,21 @@
     });
   } else arrange();
 
+  // The app never scrolls the document itself. iOS pans it to reveal a focused field (and on rotation or
+  // resume) and can leave that offset behind, which lifts the fixed bottom navigation. Undo it.
+  function settle() {
+    root.setTimeout(function () {
+      var field = doc.activeElement;
+      if (field && /^(INPUT|TEXTAREA|SELECT)$/.test(field.tagName)) return; // keyboard is open
+      if (root.scrollX || root.scrollY) root.scrollTo(0, 0);
+    }, 120);
+  }
+  ["focusout", "orientationchange", "resize", "pageshow", "scroll"].forEach(function (name) {
+    root.addEventListener(name, settle, { passive: true });
+  });
+  doc.addEventListener("visibilitychange", settle);
+  if (root.visualViewport) root.visualViewport.addEventListener("resize", settle);
+
   if ("serviceWorker" in nav && (root.location.protocol === "https:" || root.location.hostname === "localhost")) {
     root.addEventListener("load", function () {
       nav.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" }).catch(function () {});

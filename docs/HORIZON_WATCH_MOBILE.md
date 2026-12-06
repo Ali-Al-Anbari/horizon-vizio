@@ -157,3 +157,10 @@ npx wrangler deploy --config wrangler.universal-search-preview.jsonc   # Watch +
 - Some status copy still mentions the remote ("press OK to submit"). The phone keyboard's Go key does the same thing.
 - Rows render every card on mobile. Artwork is lazy-loaded, so this is fine at the current row sizes.
 - Pre-existing, not fixed: `renderDiag is not defined` is thrown from `lg-webos-adapter.js` (lines ~916/925) during in-page playback.
+
+## Refinements (SW `horizon-watch-m4`)
+
+- **Timeline:** desktop and touch can click, tap or drag it; one seek on release through the existing provider paths. TV D-pad is unchanged.
+- **Details overlap:** the TV rule `.detail-information { transform: translateY(120px) }` is reset on mobile.
+- **Bottom nav:** `mobile.js` returns a left-over document scroll offset to 0 once no field is focused. Not yet verified on an iPhone.
+- **Dynamic Island:** the media indicator is iOS's own activity for the playing video; left unchanged. Hero trailers are destroyed before launch.

@@ -10,6 +10,9 @@ html.hz-mobile {
   --m-bg: #090b12;
   --m-accent: #8abaff;
   font-size: 16px;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
   background: var(--m-bg);
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
@@ -199,7 +202,8 @@ html.hz-mobile .detail-actions .detail-primary {
 html.hz-mobile .detail-actions .detail-secondary { flex: 1 1 auto; border-radius: 6px; }
 html.hz-mobile .detail-actions .detail-feedback { flex: 0 1 auto; }
 html.hz-mobile .detail-status { font-size: 13px; }
-html.hz-mobile .detail-information { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin-top: 22px;
+/* The TV rule shifts facts down 120px (paint only), which covers the episode list in a scrolling page. */
+html.hz-mobile .detail-information { transform: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin-top: 22px;
   max-width: none; left: auto; right: auto; bottom: auto; }
 html.hz-mobile .detail-information .detail-fact:nth-child(n+7) { display: block; }
 html.hz-mobile .detail-fact-label { font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; }

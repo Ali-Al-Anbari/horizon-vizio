@@ -161,6 +161,9 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 .playback-timeline { display: flex; align-items: center; gap: clamp(18px, 2.4vw, 46px); width: 100%; margin-bottom: .65rem; font-size: clamp(14px, 1vw, 20px); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .playback-timeline[hidden] { display: none; }
 .timeline-track { position: relative; display: block; flex: 1 1 auto; min-width: 0; height: 5px; border-radius: 5px; background: rgba(255, 255, 255, .35); overflow: visible; }
+/* Taller invisible hit area; the track looks the same. */
+.timeline-track.is-scrubbable { cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.timeline-track.is-scrubbable::before { content: ""; position: absolute; inset: -18px -9px; }
 #timeline-fill { position: absolute; top: 0; left: 0; height: 100%; width: 0; max-width: 100%; border-radius: inherit; background: #4da9ed; pointer-events: none; }
 #timeline-playhead { position: absolute; top: 50%; left: 0; width: 18px; height: 18px; margin-top: -9px; margin-left: -9px; border-radius: 50%; background: #fff; box-shadow: 0 0 4px rgba(0, 0, 0, .5); pointer-events: none; }
 .control-row { gap: clamp(20px, 3.5vw, 66px); }

@@ -7,7 +7,7 @@
     <meta name="color-scheme" content="dark" />
     <title>Horizon Video Lab · Player Overlay</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="player-overlay.css?v=vl-11" />
+    <link rel="stylesheet" href="player-overlay.css?v=vl-12" />
     <script src="focus-lease.js" defer></script>
     <script src="player-bridge-client.js" defer></script>
     <script src="episode-catalog.js?v=vl-3" defer></script>
@@ -15,7 +15,7 @@
     <script src="player-diagnostics.js" defer></script>
     <script src="independent-subtitles.js?v=3" defer></script>
     <script src="checkpoint-sync.js?v=3" defer></script>
-    <script src="player-overlay.js?v=vl-13" defer></script>
+    <script src="player-overlay.js?v=vl-14" defer></script>
   </head>
   <body>
     <main id="player-shell" class="player-shell">
@@ -38,7 +38,7 @@
           <div class="player-dock">
           <p id="provider-telemetry" class="telemetry">Playback time and progress are unavailable from this embedded player.</p>
           <div id="playback-timeline" class="playback-timeline" aria-label="Reported playback progress" hidden>
-            <span id="timeline-current">0:00</span><div class="timeline-track" aria-hidden="true"><span id="timeline-fill"></span><span id="timeline-playhead"></span></div><span id="timeline-duration">0:00</span>
+            <span id="timeline-current">0:00</span><div id="timeline-track" class="timeline-track" aria-hidden="true"><span id="timeline-fill"></span><span id="timeline-playhead"></span></div><span id="timeline-duration">0:00</span>
           </div>
           <div class="control-row primary segment-action">
             <button id="skip-segment" type="button" tabindex="-1" title="Timestamps from SkipDB" hidden></button>

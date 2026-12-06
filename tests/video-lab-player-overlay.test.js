@@ -13,7 +13,7 @@ const independentScript = readFileSync(new URL("../video-lab/independent-subtitl
 const listHtml = readFileSync(new URL("../video-lab/episode-list-placeholder.html", import.meta.url), "utf8");
 const listScript = readFileSync(new URL("../video-lab/episode-list-placeholder.js", import.meta.url), "utf8");
 const playerScript = readFileSync(new URL("../video-lab/player-overlay.js", import.meta.url), "utf8");
-const ids = ["player-frame", "player-loading", "remote-capture", "overlay", "seek-preview", "playback-timeline", "timeline-current", "timeline-duration", "timeline-fill", "timeline-playhead", "provider-indicator", "rewind", "rewind-label", "play-pause", "play-pause-label", "forward", "forward-label", "subtitles", "vidzen-server", "vidzen-server-label", "vidzen-server-menu", "vidzen-server-options",
+const ids = ["player-frame", "player-loading", "remote-capture", "overlay", "seek-preview", "playback-timeline", "timeline-current", "timeline-duration", "timeline-fill", "timeline-playhead", "timeline-track", "provider-indicator", "rewind", "rewind-label", "play-pause", "play-pause-label", "forward", "forward-label", "subtitles", "vidzen-server", "vidzen-server-label", "vidzen-server-menu", "vidzen-server-options",
   "episodes", "previous-episode", "next-episode", "manual-end", "show-title", "metadata-credit", "metadata-provider-credit", "episode-caption", "up-next", "up-next-title", "up-next-identity", "up-next-separator", "up-next-name-viewport", "up-next-name", "up-next-play",
   "subtitle-menu", "subtitle-mode", "menu-title", "menu-description", "menu-cancel", "menu-change",
   "horizon-caption-text", "independent-subtitle-menu", "independent-subtitle-status",
@@ -153,7 +153,7 @@ function setup({ search = "?sub=on", adapter = null, animationFrame = true, epis
       setAttribute(name, value) { attributes[name] = String(value); },
       removeAttribute(name) { delete attributes[name]; if (name === "src") source = ""; },
       getAttribute(name) { return Object.prototype.hasOwnProperty.call(attributes, name) ? attributes[name] : null; },
-      addEventListener(name, handler) { (handlers[name] ||= []).push(handler); },
+      addEventListener(name, handler) { (handlers[name] ||= []).push(handler); if (name === "pointerdown" && id === "timeline-track") element.press = handler; },
       fire(name) { emit(handlers, name, { target: element }); },
       focus() { document.activeElement = element; emit(handlers, "focus", { target: element }); },
       click() { emit(handlers, "click", { target: element }); },
@@ -3914,4 +3914,29 @@ test("Video Lab: ArrowDown from active control bar focuses Retry directly and fa
   fallback.key("ArrowDown");
   assert.notEqual(fallback.document.activeElement.id, "recover-provider", "hidden Retry is not focused");
   assert.equal(fallback.get(fallback.document.activeElement.id).hidden, false, "falls back to valid visible control");
+});
+
+test("timeline drag previews without seeking, ignores playback reports, and seeks once on release", () => {
+  const app = setup({ search: "?type=movie&id=550&provider=vidbolt&from=search", desktop: true });
+  const track = app.get("timeline-track");
+  const handlers = {};
+  app.get("player-frame").fire("load");
+  app.message({ type: "play" }, "https://vidbolt.xyz");
+  app.message({ type: "timeupdate", time: 100, duration: 2000 }, "https://vidbolt.xyz");
+  app.get("player-shell").click();
+  track.getBoundingClientRect = () => ({ left: 0, width: 200 });
+  const seeks = () => app.posted.filter(m => m.data.type === "seek");
+  // The harness only passes a target to element handlers, so the press is dispatched through the captured listener.
+  track.press({ pointerId: 1, button: 0, clientX: 50, preventDefault() {} });
+  app.document.fire("pointermove", { pointerId: 1, clientX: 100 });
+  app.message({ type: "timeupdate", time: 101, duration: 2000 }, "https://vidbolt.xyz");
+  assert.equal(app.get("timeline-playhead").style.left, "50.00%");
+  assert.equal(seeks().length, 0);
+  app.document.fire("pointercancel", { pointerId: 1 });
+  assert.equal(seeks().length, 0);
+  track.press({ pointerId: 2, button: 0, clientX: 50, preventDefault() {} });
+  app.document.fire("pointerup", { pointerId: 2, clientX: 900 });
+  app.document.fire("pointerup", { pointerId: 2, clientX: 900 });
+  assert.equal(seeks().length, 1);
+  assert.match(JSON.stringify(seeks()[0].data), /2000/);
 });

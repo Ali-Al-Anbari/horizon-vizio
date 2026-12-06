@@ -231,3 +231,15 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 @media (prefers-reduced-motion: reduce) {
   .up-next-name-viewport.is-overflowing .up-next-name { animation: none; }
 }
+/* Horizon Watch on phones and tablets (player-overlay.js adds .watch-touch only there). */
+.player-shell.watch-touch .action-row { flex-wrap: wrap; justify-content: center; gap: 10px 12px; }
+.player-shell.watch-touch .action-row .control-row { display: contents; }
+.player-shell.watch-touch .action-row button { min-width: 44px; min-height: 44px; }
+.player-shell.watch-touch #watch-exit { position: fixed; z-index: 6; top: 18px; left: 14px; }
+.player-shell.watch-touch .player-heading { padding-left: 54px; }
+.player-shell.watch-touch button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.player-shell.watch-touch .independent-subtitle-menu button, .player-shell.watch-touch .provider-menu button { min-height: 46px; }
+.player-shell.watch-touch .independent-subtitle-menu, .player-shell.watch-touch .subtitle-menu {
+  position: fixed; z-index: 7; top: auto; right: 12px; bottom: 14px; left: 12px; width: auto; max-width: 520px;
+  margin: 0 auto; transform: none; max-height: 72vh; overflow-y: auto; overscroll-behavior: contain; }
+.player-shell.watch-touch #independent-subtitle-offset { text-align: center; font-variant-numeric: tabular-nums; }

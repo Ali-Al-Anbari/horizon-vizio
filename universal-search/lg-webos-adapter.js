@@ -1585,6 +1585,18 @@
     });
     btnBack.addEventListener("click", closePlayerOverlay);
 
+    // Phones: taps do not reliably emit pointermove, so a tap on the picture toggles the controls.
+    // Decide from the state at touch start: some browsers emit a pointermove (which shows controls) before click.
+    var tapStartVisible = false;
+    if (root.HorizonWatchMobile && root.HorizonWatchMobile.enabled) overlay.addEventListener("pointerdown", function () {
+      tapStartVisible = controlsVisible;
+    }, { capture: true, passive: true });
+    if (root.HorizonWatchMobile && root.HorizonWatchMobile.enabled) overlay.addEventListener("click", function (event) {
+      var control = event.target.closest && event.target.closest("button, input, a");
+      if (!state.playerOpen || (control && control !== remoteCapture)) return;
+      if (stage && stage.querySelector(".lg-player-status-card")) return;
+      if (tapStartVisible) hideControls(true); else showControls(selectedControlIdx);
+    });
     overlay.addEventListener("pointermove", function () {
       if (!state.playerOpen) return;
       if (stage && stage.querySelector(".lg-player-status-card")) return;

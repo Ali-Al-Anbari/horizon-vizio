@@ -81,7 +81,9 @@
     applyLibraryLanguage();
     var isSmartTvRuntime = /Vizio|SmartCast|Web0S|webOS|SmartTV|NetCast/i.test((clock.navigator && clock.navigator.userAgent) || "")
       || /(?:^\?|&)lg=1(?:&|$)/.test((nav && nav.search) || "");
-    var finePointer = !!(clock.matchMedia && clock.matchMedia("(pointer: fine)").matches) && !isSmartTvRuntime;
+    // Touch phones/tablets reuse the desktop pointer paths (native keyboard, browser history) with mobile.css.
+    var mobileUi = !isSmartTvRuntime && doc.documentElement.classList.contains("hz-mobile");
+    var finePointer = (mobileUi || !!(clock.matchMedia && clock.matchMedia("(pointer: fine)").matches)) && !isSmartTvRuntime;
     var hoverPointer = finePointer && !!clock.matchMedia("(hover: hover)").matches;
     doc.body.classList.toggle("watch-desktop-pointer", finePointer);
     var keyboardLang = contentLibrary === "arabic" ? "ar" : "en";
@@ -520,21 +522,23 @@
         var dropdown = element.closest("#seasons-dropdown");
         if (dropdown) revealInScroller(element, dropdown, false, 8);
       }
+      // Touch users scroll themselves; programmatic reveals would jump the page on every tap.
+      else if (mobileUi) { /* no reveal */ }
       else if (episodeScroll) {
         revealInScroller(element, episodeScroll, false, 18);
         revealInScroller(element, episodeScroll, true, 24);
       }
-      var detailScroller = element.closest("#detail-scroller");
+      var detailScroller = !mobileUi && element.closest("#detail-scroller");
       if (detailScroller && !seasonStrip) {
         revealInScroller(element, detailScroller, false, 48);
       }
-      else if (homeScroll && !homeScroll.classList.contains("is-virtualized")) {
+      else if (!mobileUi && homeScroll && !homeScroll.classList.contains("is-virtualized")) {
         var railEdge = get("watch-toggle").getBoundingClientRect().right;
         revealInScroller(element, homeScroll, true, 18,
           Math.max(18, railEdge - homeScroll.getBoundingClientRect().left + 22));
       }
-      else if (resultScroll) revealInScroller(element, resultScroll, false, 18);
-      if (!skipHomeVertical && element.closest("#watch-rows-scroll")
+      else if (!mobileUi && resultScroll) revealInScroller(element, resultScroll, false, 18);
+      if (!skipHomeVertical && element.closest("#watch-rows-scroll") && !mobileUi
           && previousHomeGroup !== element.dataset.homeGroup)
         revealHomeSection(element);
       syncActiveHomeHeading(element);
@@ -814,7 +818,7 @@
     }
     function isRowShort(group, cards) {
       var count = cards ? cards.length : 0;
-      return group === "continue" || count < 8;
+      return mobileUi || group === "continue" || count < 8;
     }
     function doesRowFit(controller) {
       if (!controller || !controller.row) return false;
@@ -1238,7 +1242,7 @@
             track.appendChild(s);
           }
           var totalW = cards.length * step - gap;
-          controller.fits = (totalW <= available);
+          controller.fits = mobileUi || (totalW <= available); // mobile rows swipe natively
         } else {
           controller = homeCarousels[group] = { isShort: false, cards: cards, row: row, track: track,
             start: 0, end: 0, selected: 0, step: step, width: firstRect.width,
@@ -3770,6 +3774,10 @@
       var subtitle = doc.createElement("small");
       subtitle.textContent = ep.date || "Air date unknown";
       card.appendChild(artwork); card.appendChild(heading); card.appendChild(subtitle);
+      if (mobileUi && ep.overview) { // TV shows the synopsis in the focus panel; touch lists show it inline
+        var synopsis = doc.createElement("span"); synopsis.className = "episode-synopsis";
+        synopsis.textContent = ep.overview; card.appendChild(synopsis);
+      }
       card.setAttribute("aria-label", (contentLibrary === "arabic" ? localize("Season " + seasonNumber + " · Episode " + ep.number)
         : "Season " + seasonNumber + ", episode " + ep.number) + ": " + ep.title);
       updateEpisodeProgress(card, core.readHistory(local));
@@ -4965,6 +4973,19 @@
     });
     if (finePointer && root.history && root.history.replaceState && clock.addEventListener) {
       clock.addEventListener("popstate", restoreBrowserView);
+    }
+    if (mobileUi) {
+      // The mobile hero scrolls away: only play its trailer while it is on screen.
+      var heroVisible = true;
+      if (trailer && root.IntersectionObserver) new root.IntersectionObserver(function (entries) {
+        heroVisible = entries[entries.length - 1].intersectionRatio > .35;
+        if (!heroVisible) trailer.stop();
+        else if (state.view === "watch" && homeHeroEntry) syncHomeHeroTrailer(homeHeroEntry);
+      }, { threshold: [0, .35, 1] }).observe(get("watch-hero"));
+      var baseSync = syncHomeHeroTrailer;
+      syncHomeHeroTrailer = function (entry) { if (heroVisible) baseSync(entry); else if (trailer) trailer.stop(); };
+      // Tapping the featured title opens it, as OK does for the focused title on TV.
+      get("watch-hero-copy").addEventListener("click", function () { if (homeHeroEntry) openHomeEntry(homeHeroEntry); });
     }
     if (trailer) {
       ["pointerdown", "keydown"].forEach(function (eventName) {

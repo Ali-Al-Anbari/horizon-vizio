@@ -101,13 +101,19 @@
     var diagnostics = root.HorizonPlayerDiagnostics.create(root, doc, frame, clock);
     var route = catalog.parse(nav.search);
     if (route.fromSearch) get("player-shell").classList.add("watch-player");
-    var desktopWatch = route.fromSearch && !!(clock.matchMedia
+    var playerUa = root.navigator && root.navigator.userAgent || "";
+    // Horizon Watch on phones/tablets: tap controls instead of remote capture. TVs keep their path.
+    var touchWatch = route.fromSearch && !/Vizio|SmartCast|Web0S|webOS|SmartTV|NetCast|Tizen/i.test(playerUa)
+      && (/iPhone|iPad|iPod|Android/i.test(playerUa) || !!(clock.matchMedia && clock.matchMedia("(pointer: coarse)").matches
+        && !clock.matchMedia("(pointer: fine)").matches));
+    var desktopWatch = touchWatch || route.fromSearch && !!(clock.matchMedia
       && (clock.matchMedia("(pointer: fine)").matches || clock.matchMedia("(any-pointer: fine)").matches))
-      && !/Vizio|SmartCast/i.test(root.navigator && root.navigator.userAgent || "");
+      && !/Vizio|SmartCast/i.test(playerUa);
     var playerShell = get("player-shell");
     var desktopFullscreenButton = get("watch-fullscreen");
     var fullscreenWasActive = false;
     var fullscreenExitAt = -Infinity;
+    if (touchWatch) playerShell.classList.add("watch-touch");
     if (desktopWatch) {
       playerShell.classList.add("watch-desktop");
       capture.tabIndex = -1;
@@ -383,8 +389,10 @@
         get("independent-subtitle-setup").tabIndex = value.error === "not_authorized" ? 0 : -1;
         get("independent-subtitle-english").setAttribute("aria-pressed", value.enabled ? "true" : "false");
         get("independent-subtitle-off").setAttribute("aria-pressed", value.enabled ? "false" : "true");
-        get("independent-subtitle-offset").textContent = "Timing: "
-          + (value.offset > 0 ? "+" : "") + value.offset.toFixed(1) + "s · Left earlier / Right later · OK resets";
+        var offsetText = (value.offset > 0 ? "+" : "") + value.offset.toFixed(1) + "s";
+        get("independent-subtitle-offset").textContent = touchWatch
+          ? "‹ Earlier · Timing " + offsetText + " · Later ›"
+          : "Timing: " + offsetText + " · Left earlier / Right later · OK resets";
         get("subtitle-mode").textContent = usesHorizonSubtitles()
           ? value.enabled ? "EN" : "OFF" : subtitleMode.toUpperCase();
       },
@@ -3533,9 +3541,14 @@
       button.addEventListener("focus", function () {
         if (state === STATES.SUBMENU_OPEN && !get("independent-subtitle-menu").hidden) independentMenuIndex = index;
       });
-      button.addEventListener("click", function () {
+      button.addEventListener("click", function (event) {
         if (state !== STATES.SUBMENU_OPEN || !usesHorizonSubtitles()) return;
         independentMenuIndex = index;
+        if (touchWatch && index === 2 && event && event.clientX) {
+          // Touch has no arrow keys: the outer thirds nudge timing like Left/Right; the center resets like OK.
+          var box = button.getBoundingClientRect(), at = (event.clientX - box.left) / (box.width || 1);
+          if (at < 1 / 3 || at > 2 / 3) { saveSubtitleOffset(independentSubtitles.adjust(at > .5 ? 1 : -1)); return; }
+        }
         independentMenuKey("OK");
       });
     });
@@ -3581,6 +3594,13 @@
         else if (id === "subtitles" && !get("subtitles").disabled) openMenu();
         return;
       }
+      if (touchWatch && (event.target === playerShell || event.target === overlay
+          || event.target && event.target.classList && event.target.classList.contains("overlay-content"))) {
+        // Touch: tapping the picture shows or hides controls; play/pause stays on its button.
+        if (state === STATES.PLAYBACK_HIDDEN) showControls();
+        else if (state === STATES.CONTROLS_VISIBLE) hideControls();
+        return;
+      }
       if (desktopWatch && provider === providers.VIDBOLT && boltSession
           && typeof boltSession.paused === "boolean" && frameLoaded
           && (event.target === playerShell || event.target === overlay
@@ -3593,12 +3613,16 @@
       if (route.fromSearch && state === STATES.PLAYBACK_HIDDEN
           && event.target === playerShell) showControls();
     });
-    playerShell.addEventListener("pointermove", function () {
+    playerShell.addEventListener("pointermove", function (event) {
+      if (event.pointerType === "touch") return; // touch uses taps, not hover
       if (route.fromSearch && state === STATES.PLAYBACK_HIDDEN) showControls();
     });
     overlay.addEventListener("pointermove", function () {
       if (route.fromSearch && state === STATES.CONTROLS_VISIBLE) resetIdle();
     });
+    if (touchWatch) overlay.addEventListener("pointerdown", function () {
+      if (state === STATES.CONTROLS_VISIBLE) resetIdle();
+    }, { passive: true });
     clock.addEventListener("resize", renderUpNextTitleOverflow);
     clock.addEventListener("pagehide", dispose);
     doc.addEventListener("visibilitychange", function () {

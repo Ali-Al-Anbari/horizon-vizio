@@ -1,0 +1,305 @@
+/* Horizon Watch mobile presentation. Every rule is scoped to html.hz-mobile (set by mobile.js on touch
+   phones/tablets, never on TVs), so the TV and desktop interfaces are untouched. */
+html.hz-mobile {
+  --m-nav: 58px;
+  --m-safe-top: env(safe-area-inset-top, 0px);
+  --m-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --m-safe-left: env(safe-area-inset-left, 0px);
+  --m-safe-right: env(safe-area-inset-right, 0px);
+  --m-gutter: calc(18px + var(--m-safe-left));
+  --m-bg: #090b12;
+  --m-accent: #8abaff;
+  font-size: 16px;
+  background: var(--m-bg);
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+html.hz-mobile body { min-width: 0; background: var(--m-bg); overscroll-behavior: none; }
+html.hz-mobile body, html.hz-mobile body.watch-active, html.hz-mobile body.settings-active,
+html.hz-mobile body.details-active { height: 100dvh; overflow: hidden; }
+html.hz-mobile .shell, html.hz-mobile body.watch-active .shell { display: block; min-height: 0; height: 100dvh; background: var(--m-bg); }
+html.hz-mobile .watch-content, html.hz-mobile body.watch-active .watch-content,
+html.hz-mobile body.details-active .watch-content, html.hz-mobile body.episodes-active .watch-content,
+html.hz-mobile body.watch-desktop-pointer.settings-active .watch-content {
+  position: relative; height: 100dvh; min-height: 0; padding: 0; margin: 0; overflow: hidden; width: 100%;
+}
+html.hz-mobile .topbar { display: none; }
+html.hz-mobile .view:not(.watch-home):not(.detail-view) {
+  height: 100dvh; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  padding: calc(var(--m-safe-top) + 14px) calc(var(--m-gutter) - 2px) calc(var(--m-nav) + var(--m-safe-bottom) + 24px) var(--m-gutter);
+}
+/* Touch: no TV focus rings after taps; keep them for hardware keyboards. */
+html.hz-mobile [data-focus]:not(:focus-visible), html.hz-mobile [data-focus].is-focused:not(:focus-visible),
+html.hz-mobile [data-focus]:not(:focus-visible) .poster-art { outline: none !important; box-shadow: none; transform: none; }
+html.hz-mobile button { touch-action: manipulation; }
+
+/* ---------- Bottom navigation (the existing rail) ---------- */
+html.hz-mobile .watch-rail, html.hz-mobile body.watch-active .watch-rail {
+  position: fixed; z-index: 40; left: 0; right: 0; bottom: 0; top: auto; transform: none;
+  width: auto; height: calc(var(--m-nav) + var(--m-safe-bottom)); min-height: 0; margin: 0;
+  display: flex; flex-direction: row; align-items: flex-start; justify-content: space-around; gap: 0;
+  padding: 6px calc(8px + var(--m-safe-right)) var(--m-safe-bottom) calc(8px + var(--m-safe-left));
+  background: rgba(9, 11, 18, .94); border: 0; border-top: 1px solid rgba(255,255,255,.08); border-radius: 0;
+  -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); box-shadow: none;
+}
+html.hz-mobile .watch-rail::before { content: none; }
+html.hz-mobile .watch-rail .rail-action, html.hz-mobile body.watch-active .watch-rail .rail-action {
+  flex: 1 1 0; max-width: 110px; width: auto; height: 46px; min-height: 46px; margin: 0; padding: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  border: 0; border-radius: 10px; background: transparent; box-shadow: none; transform: none; outline: none;
+  color: rgba(255,255,255,.55);
+}
+html.hz-mobile .watch-rail #watch-toggle { order: 1; }
+html.hz-mobile .watch-rail #search-toggle { order: 2; }
+html.hz-mobile .watch-rail #history-toggle { order: 3; }
+html.hz-mobile .watch-rail #settings-toggle { order: 4; }
+html.hz-mobile .watch-rail .rail-action img, html.hz-mobile body.watch-active .watch-rail .rail-action img {
+  width: 23px; height: 23px; opacity: .55; }
+html.hz-mobile .watch-rail .rail-action .rail-label, html.hz-mobile body.watch-active .watch-rail .rail-action .rail-label {
+  display: block; position: static; width: auto; height: auto; clip: auto; margin: 0; padding: 0;
+  font-size: 10px; line-height: 1; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  white-space: nowrap; opacity: 1; transform: none; background: none; border: 0; color: inherit; box-shadow: none; }
+html.hz-mobile .watch-rail .rail-action.is-current, html.hz-mobile body.watch-active #watch-toggle {
+  color: #fff; background: transparent; border: 0; box-shadow: none; }
+html.hz-mobile .watch-rail .rail-action.is-current img, html.hz-mobile body.watch-active #watch-toggle img { opacity: 1; }
+html.hz-mobile body:not(.watch-active) #watch-toggle:not(.is-current) { color: rgba(255,255,255,.55); }
+html.hz-mobile .watch-rail .rail-action:active { background: rgba(255,255,255,.06); }
+
+/* ---------- Top bar: brand + content tabs ---------- */
+html.hz-mobile .m-topbar {
+  position: absolute; z-index: 30; top: 0; left: 0; right: 0;
+  padding: calc(var(--m-safe-top) + 10px) var(--m-safe-right) 10px var(--m-safe-left);
+  background: linear-gradient(180deg, rgba(9,11,18,.82) 0%, rgba(9,11,18,.5) 60%, transparent 100%);
+  transition: background-color 200ms ease;
+}
+html.hz-mobile .m-topbar.is-solid { background: rgba(9,11,18,.94);
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+html.hz-mobile .m-brand { display: flex; align-items: center; gap: 9px; margin: 0 0 10px var(--m-gutter); color: #fff; }
+html.hz-mobile .m-brand img { width: 26px; height: 26px; }
+html.hz-mobile .m-brand span { font-size: 15px; font-weight: 500; letter-spacing: .3em; line-height: 1; }
+html.hz-mobile .m-brand small { margin-left: .55em; color: #b8d9eb; font-size: 11px; font-weight: 600; letter-spacing: .34em; }
+html.hz-mobile .m-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+  padding: 0 var(--m-gutter); scroll-padding: 0 var(--m-gutter); }
+html.hz-mobile .m-tabs::-webkit-scrollbar { display: none; }
+html.hz-mobile .m-tabs .m-tab, html.hz-mobile body.watch-active .m-tabs .rail-action.m-tab {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: auto; height: 34px; min-height: 34px; padding: 0 16px; margin: 0;
+  border: 0; border-radius: 17px; background: transparent; box-shadow: none; transform: none; outline: none;
+  color: rgba(255,255,255,.86); font-size: 13px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; white-space: nowrap;
+}
+html.hz-mobile .m-tabs .m-tab img { display: none; }
+html.hz-mobile .m-tabs .m-tab .rail-label, html.hz-mobile body.watch-active .m-tabs .m-tab .rail-label {
+  display: inline; position: static; font: inherit; letter-spacing: inherit; color: inherit; background: none;
+  opacity: 1; transform: none; padding: 0; margin: 0; border: 0; box-shadow: none; width: auto; height: auto; }
+html.hz-mobile .m-tabs .m-tab.is-current, html.hz-mobile body.watch-active .m-tabs .rail-action.m-tab.is-current {
+  background: #fff; color: #090b12; border: 0; box-shadow: none; }
+
+/* ---------- Home ---------- */
+html.hz-mobile body.watch-active .watch-home {
+  --watch-hero-height: min(74vh, 640px); --watch-gutter: var(--m-gutter);
+  height: 100dvh; padding: 0; overflow: hidden; display: block; }
+html.hz-mobile body.watch-active .watch-home::after,
+html.hz-mobile body.watch-active .watch-active-heading { display: none; }
+html.hz-mobile body.watch-active .watch-home-section.is-active-home-section > h2 { opacity: 1; }
+html.hz-mobile body.watch-active .watch-rows-scroll {
+  height: 100dvh; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain; padding-bottom: calc(var(--m-nav) + var(--m-safe-bottom) + 28px); }
+html.hz-mobile body.watch-active .watch-hero { position: relative; height: var(--watch-hero-height);
+  min-height: 0; max-height: none; display: flex; align-items: flex-end; overflow: hidden; background: var(--m-bg); }
+html.hz-mobile body.watch-active .watch-hero-art img,
+html.hz-mobile body.watch-active .watch-hero-art .home-art-layer { object-position: center 30%; }
+html.hz-mobile body.watch-active .watch-hero-art.is-poster img,
+html.hz-mobile body.watch-active .watch-hero-art.is-poster .home-art-layer { object-fit: cover; object-position: center 20%; }
+html.hz-mobile body.watch-active .watch-hero-shade { inset: 0 0 -2px; background:
+  linear-gradient(180deg, rgba(9,11,18,.55) 0%, transparent 24%),
+  linear-gradient(0deg, var(--m-bg) 0%, rgba(9,11,18,.94) 14%, rgba(9,11,18,.55) 36%, transparent 62%); }
+html.hz-mobile body.watch-active .watch-hero-copy {
+  position: relative; z-index: 2; width: 100%; padding: 0 var(--m-gutter) 18px; cursor: pointer; }
+html.hz-mobile body.watch-active .watch-hero h1 {
+  font-size: clamp(30px, 9vw, 44px); font-weight: 600; line-height: 1.04; letter-spacing: .1em; }
+html.hz-mobile body.watch-active .watch-hero-context { margin-top: 10px; font-size: 13.5px; color: rgba(255,255,255,.82);
+  white-space: normal; max-height: none; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
+html.hz-mobile body.watch-active .watch-hero-description { margin-top: 8px; max-width: 560px; font-size: 14px; line-height: 1.42;
+  color: rgba(255,255,255,.74); -webkit-line-clamp: 3; }
+html.hz-mobile .watch-hero-trailer-credit { font-size: 10px; }
+html.hz-mobile body.watch-active .watch-home-section { margin-top: 26px; }
+html.hz-mobile body.watch-active .watch-home-section.is-first-visible { margin-top: 6px; }
+html.hz-mobile body.watch-active .watch-home-section h2 {
+  margin: 0 0 2px var(--m-gutter); font-size: 19px; font-weight: 600; letter-spacing: 0; text-shadow: none; }
+html.hz-mobile body.watch-active .watch-home-row, html.hz-mobile body.watch-active .watch-home-row.is-virtualized {
+  overflow-x: auto; overflow-y: hidden; gap: 0; padding: 10px var(--m-gutter) 6px;
+  scroll-snap-type: x mandatory; scroll-padding: 0 var(--m-gutter); overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch; }
+html.hz-mobile body.watch-active .watch-home-track.is-virtualized {
+  display: flex; gap: 12px; width: auto; flex: none; height: auto !important; transform: none !important; transition: none; }
+html.hz-mobile body.watch-active .watch-home-track.is-virtualized::after { content: ""; flex: 0 0 calc(var(--m-gutter) - 12px); }
+html.hz-mobile body.watch-active .watch-home-row.is-virtualized .home-card,
+html.hz-mobile body.watch-active .home-card {
+  position: relative; left: auto !important; top: auto; flex: 0 0 auto; width: min(72vw, 300px); scroll-snap-align: start; }
+html.hz-mobile body.watch-active .watch-home-row.is-virtualized .home-card-poster,
+html.hz-mobile body.watch-active .home-card-poster { width: min(34vw, 150px); }
+html.hz-mobile body.watch-active .home-card .poster-art { border-radius: 8px; box-shadow: 0 6px 16px rgba(0,0,0,.4); }
+html.hz-mobile body.watch-active .home-card-caption { left: 12px; right: 10px; bottom: 12px; }
+html.hz-mobile body.watch-active .home-card-caption strong { font-size: 15px; }
+html.hz-mobile body.watch-active .home-card-caption small { font-size: 12px; }
+html.hz-mobile body.watch-active .home-card:active .poster-art { transform: scale(.97); transition: transform 90ms ease; }
+
+/* Filters (TV / Movies / Discover): a swipeable chip strip under the hero copy, options as a bottom sheet. */
+html.hz-mobile body.watch-active .watch-filter-strip {
+  position: absolute; z-index: 5; top: calc(var(--m-safe-top) + 102px); left: 0; right: 0;
+  display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 0 var(--m-gutter);
+  border: 0; border-radius: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+html.hz-mobile body.watch-active .watch-filter-strip::-webkit-scrollbar { display: none; }
+html.hz-mobile body.watch-active .filter-chip { flex: none; height: 34px; padding: 0 14px; font-size: 13px; font-weight: 600;
+  letter-spacing: .04em; border-radius: 6px; color: #fff; background: rgba(40,46,58,.72); border: 1px solid rgba(255,255,255,.08);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+html.hz-mobile body.watch-active .filter-chip.is-active, html.hz-mobile body.watch-active .filter-seed-chip {
+  background: rgba(138,186,255,.24); border-color: rgba(138,186,255,.6); }
+html.hz-mobile body.watch-active .watch-filter-menu {
+  position: fixed; z-index: 60; top: auto; left: 0; right: 0; bottom: 0; min-width: 0; max-width: none;
+  max-height: min(70dvh, 520px); padding: 10px 14px calc(var(--m-safe-bottom) + 16px);
+  border: 0; border-top: 1px solid rgba(255,255,255,.1); border-radius: 18px 18px 0 0;
+  background: rgba(16,20,30,.98); box-shadow: 0 -18px 50px rgba(0,0,0,.7); overscroll-behavior: contain; }
+html.hz-mobile body.watch-active .watch-filter-menu::before { content: ""; display: block; width: 38px; height: 4px;
+  margin: 0 auto 10px; border-radius: 2px; background: rgba(255,255,255,.25); }
+html.hz-mobile body.watch-active .filter-menu-option { min-height: 50px; font-size: 16px; }
+html.hz-mobile body.watch-active .watch-filter-empty { padding: 32px var(--m-gutter); }
+
+/* ---------- Details (static artwork; content scrolls over it) ---------- */
+html.hz-mobile .detail-view { height: 100dvh; background: var(--m-bg); }
+html.hz-mobile .detail-art, html.hz-mobile .detail-shade { position: fixed; inset: 0 0 auto 0; height: min(64vh, 560px); }
+html.hz-mobile .detail-art img, html.hz-mobile .detail-art.is-poster img,
+html.hz-mobile .detail-view.is-poster .detail-art img {
+  width: 100%; max-width: none; height: 100%; object-fit: cover; object-position: center 22%; opacity: 1; }
+html.hz-mobile .detail-shade, html.hz-mobile .detail-view:not(.has-art) .detail-shade { height: calc(min(64vh, 560px) + 2px); background:
+  linear-gradient(180deg, rgba(9,11,18,.6) 0%, transparent 22%),
+  linear-gradient(0deg, var(--m-bg) 0%, rgba(9,11,18,.9) 16%, rgba(9,11,18,.35) 48%, transparent 72%); }
+html.hz-mobile .details-back {
+  position: fixed; z-index: 20; top: calc(var(--m-safe-top) + 10px); left: calc(12px + var(--m-safe-left));
+  min-height: 38px; padding: 0 14px; font-size: 14px; font-weight: 600; color: #fff;
+  border: 1px solid rgba(255,255,255,.14); background: rgba(9,11,18,.55);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+html.hz-mobile .detail-scroller { position: absolute; inset: 0; scroll-behavior: auto; overscroll-behavior: contain;
+  padding-bottom: calc(var(--m-nav) + var(--m-safe-bottom) + 24px); }
+html.hz-mobile .detail-hero-section { min-height: 0; padding: max(calc(min(64vh, 560px) - 150px), 200px) var(--m-gutter) 4px; }
+html.hz-mobile .detail-copy { top: auto; left: auto; width: 100%; max-height: none; }
+/* Scrolling content carries its own background so it slides over the fixed artwork, Hulu-style. */
+html.hz-mobile .detail-hero-section { background: linear-gradient(180deg, transparent 0, transparent calc(min(64vh, 560px) - 120px),
+  var(--m-bg) calc(min(64vh, 560px) + 40px)); }
+html.hz-mobile .episodes-view { background: var(--m-bg); }
+html.hz-mobile .detail-copy h1 { font-size: clamp(28px, 8.4vw, 40px); line-height: 1.06; margin-bottom: 8px; white-space: normal;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+html.hz-mobile .detail-meta { font-size: 13.5px; white-space: normal; }
+html.hz-mobile .detail-summary { font-size: 14.5px; line-height: 1.45; max-width: none; -webkit-line-clamp: 4; }
+html.hz-mobile .detail-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; min-height: 0; }
+html.hz-mobile .detail-actions button { min-height: 44px; font-size: 13px; }
+html.hz-mobile .detail-actions .detail-primary {
+  flex: 1 0 100%; min-width: 0; min-height: 50px; border-radius: 6px; font-size: 14px; font-weight: 800;
+  letter-spacing: .1em; text-transform: uppercase; }
+html.hz-mobile .detail-actions .detail-secondary { flex: 1 1 auto; border-radius: 6px; }
+html.hz-mobile .detail-actions .detail-feedback { flex: 0 1 auto; }
+html.hz-mobile .detail-status { font-size: 13px; }
+html.hz-mobile .detail-information { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin-top: 22px;
+  max-width: none; left: auto; right: auto; bottom: auto; }
+html.hz-mobile .detail-information .detail-fact:nth-child(n+7) { display: block; }
+html.hz-mobile .detail-fact-label { font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; }
+html.hz-mobile .detail-fact-value { font-size: 14px; white-space: normal; }
+html.hz-mobile .detail-credits { display: none; }
+
+/* Episodes: Hulu-style vertical list under the details */
+html.hz-mobile .episodes-view { min-height: 0; margin: 0; padding: 26px var(--m-gutter) 0; }
+html.hz-mobile .episodes-header { margin: 0 0 14px; padding: 12px 0 0; border-top: 1px solid rgba(255,255,255,.1); }
+html.hz-mobile .season-selector-btn { min-height: 44px; padding: 0 16px; font-size: 16px; font-weight: 600; }
+html.hz-mobile .seasons-dropdown { max-width: min(80vw, 300px); max-height: 50vh; z-index: 30; }
+html.hz-mobile .episodes-view .seasons button { min-height: 46px; font-size: 15px; }
+html.hz-mobile .focused-episode-panel { display: none; }
+html.hz-mobile .episode-list { flex-direction: column; overflow: visible; gap: 22px; margin: 6px 0 28px; padding: 0; }
+html.hz-mobile .episode-list .episode-play {
+  width: 100%; display: grid; grid-template-columns: minmax(0, 44%) minmax(0, 1fr); grid-template-rows: auto auto 1fr;
+  column-gap: 14px; align-items: start; text-align: left; padding: 0; }
+html.hz-mobile .episode-list .episode-play .episode-art { grid-row: 1 / 4; border-radius: 6px; aspect-ratio: 16 / 9; }
+html.hz-mobile .episode-list .episode-play strong { margin: 2px 0 4px; font-size: 15px; line-height: 1.3; white-space: normal;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+html.hz-mobile .episode-list .episode-play small { margin: 0; font-size: 12.5px; }
+html.hz-mobile .episode-list .episode-synopsis { grid-column: 1 / 3; margin-top: 10px; color: rgba(255,255,255,.66);
+  font-size: 13.5px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+html.hz-mobile .episode-list .episode-play:active .episode-art { opacity: .8; }
+html.hz-mobile .detail-recommendations { margin: 8px 0 0; padding: 0; }
+html.hz-mobile .detail-rec-list { overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 calc(-1 * var(--m-gutter));
+  padding: 8px var(--m-gutter) 12px; scroll-padding: 0 var(--m-gutter); }
+html.hz-mobile .detail-rec-card { scroll-snap-align: start; }
+
+/* ---------- Search: native keyboard, sticky field, poster grid ---------- */
+html.hz-mobile #keyboard, html.hz-mobile #keyboard-toggle, html.hz-mobile .keyboard-hint { display: none !important; }
+html.hz-mobile .search-layout { display: block; }
+html.hz-mobile .search-panel { position: sticky; z-index: 5; top: calc(-1 * (var(--m-safe-top) + 14px));
+  margin: calc(-1 * (var(--m-safe-top) + 14px)) calc(-1 * var(--m-gutter)) 0; padding: calc(var(--m-safe-top) + 12px) var(--m-gutter) 10px;
+  background: rgba(9,11,18,.94); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+html.hz-mobile .search-field { min-height: 46px; padding: 0 14px; gap: 10px; border: 0; border-radius: 10px; background: rgba(255,255,255,.1); }
+html.hz-mobile .search-field:focus-within { box-shadow: 0 0 0 1px rgba(138,186,255,.6); }
+html.hz-mobile .search-field img { width: 19px; height: 19px; }
+html.hz-mobile .search-field input { font-size: 17px; height: 44px; } /* 16px+ prevents iOS zoom */
+html.hz-mobile .results-heading { display: block; margin: 12px 0 4px; }
+html.hz-mobile .results-heading .filters { justify-content: flex-start; gap: 8px; overflow-x: auto; flex-wrap: nowrap; }
+html.hz-mobile .results-heading .filters button { min-height: 36px; padding: 0 16px; font-size: 13px; }
+html.hz-mobile .status { font-size: 14px; }
+html.hz-mobile .results, html.hz-mobile .history-view .results {
+  max-height: none; overflow: visible; padding: 10px 0 0; gap: 18px 10px;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+html.hz-mobile .poster-card .poster-art { border-radius: 6px; }
+html.hz-mobile .poster-card strong { font-size: 13px; }
+html.hz-mobile .poster-card small { font-size: 11.5px; }
+
+/* ---------- History & Settings ---------- */
+html.hz-mobile .history-view { max-width: none; }
+html.hz-mobile .history-header, html.hz-mobile .history-all-header { flex-wrap: wrap; gap: 10px; }
+html.hz-mobile .history-header h1, html.hz-mobile .history-all-header h1, html.hz-mobile .settings-landing-header h1 { font-size: 28px; }
+html.hz-mobile .history-all-toolbar { flex-wrap: wrap; gap: 10px; }
+html.hz-mobile .history-search-field input { font-size: 16px; }
+html.hz-mobile .back-button, html.hz-mobile .history-action-btn { min-height: 40px; font-size: 14px; }
+html.hz-mobile .settings-subpage-back { padding: 0 14px; min-height: 40px; white-space: nowrap; }
+html.hz-mobile .settings-option-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+html.hz-mobile .back-button, html.hz-mobile .history-action-btn, html.hz-mobile .settings-subpage-back {
+  display: inline-flex; align-items: center; padding: 0 16px; border-radius: 20px; border: 1px solid rgba(255,255,255,.16);
+  background: rgba(255,255,255,.08); color: #fff; font-weight: 600; }
+html.hz-mobile .settings-subpage-header { gap: 12px; align-items: flex-start; }
+
+/* Arabic: letter-spacing and uppercase break Arabic letter joining. */
+html.hz-mobile body.watch-arabic .m-tab, html.hz-mobile body.watch-arabic .rail-label,
+html.hz-mobile body.watch-arabic .detail-actions button, html.hz-mobile body.watch-arabic .filter-chip {
+  letter-spacing: 0 !important; text-transform: none; }
+html.hz-mobile body.watch-arabic .m-tabs .m-tab { font-size: 14px; }
+html.hz-mobile body.watch-arabic .watch-rail .rail-action .rail-label { font-size: 11px; }
+
+/* Details and episodes share one scroll on mobile; the TV-only "← Details" step is redundant. */
+html.hz-mobile #episodes-back { display: none !important; }
+
+/* Tablets */
+@media (min-width: 700px) {
+  html.hz-mobile .episode-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 22px; }
+  html.hz-mobile body.watch-active .watch-home-row.is-virtualized .home-card { width: min(40vw, 340px); }
+  html.hz-mobile body.watch-active .watch-home-row.is-virtualized .home-card-poster { width: min(20vw, 170px); }
+  html.hz-mobile .detail-copy { max-width: 640px; }
+}
+
+/* Phones in landscape: one-row top bar, slimmer navigation, near full-screen artwork. */
+@media (orientation: landscape) and (max-height: 520px) {
+  html.hz-mobile { --m-nav: 48px; --m-gutter: calc(22px + var(--m-safe-left)); }
+  html.hz-mobile .m-topbar { display: flex; align-items: center; gap: 18px; padding-top: calc(var(--m-safe-top) + 8px); }
+  html.hz-mobile .m-brand { margin: 0 0 0 var(--m-gutter); flex: none; }
+  html.hz-mobile .m-tabs { padding-left: 0; }
+  html.hz-mobile body.watch-active .watch-home { --watch-hero-height: 92vh; }
+  html.hz-mobile body.watch-active .watch-filter-strip { top: calc(var(--m-safe-top) + 56px); }
+  html.hz-mobile body.watch-active .watch-hero-copy { width: min(62%, 560px); }
+  html.hz-mobile body.watch-active .watch-hero-description { -webkit-line-clamp: 2; }
+  html.hz-mobile .watch-rail .rail-action, html.hz-mobile body.watch-active .watch-rail .rail-action {
+    flex-direction: row; gap: 8px; height: 40px; min-height: 40px; max-width: 160px; }
+  html.hz-mobile .watch-rail, html.hz-mobile body.watch-active .watch-rail { padding-top: 4px; }
+  html.hz-mobile .detail-art, html.hz-mobile .detail-shade, html.hz-mobile .detail-view:not(.has-art) .detail-shade { height: 100vh; }
+  html.hz-mobile .detail-shade, html.hz-mobile .detail-view:not(.has-art) .detail-shade { background:
+    linear-gradient(90deg, rgba(9,11,18,.92) 0%, rgba(9,11,18,.6) 45%, transparent 75%),
+    linear-gradient(0deg, var(--m-bg) 0%, transparent 40%); }
+  html.hz-mobile .detail-hero-section { padding-top: 38vh; background: linear-gradient(180deg, transparent 0, transparent 70vh, var(--m-bg) 100vh); }
+  html.hz-mobile .detail-copy { max-width: 60%; }
+  html.hz-mobile .detail-actions .detail-primary { flex-basis: auto; flex-grow: 0; min-width: 240px; }
+}

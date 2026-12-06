@@ -114,6 +114,13 @@
     var fullscreenWasActive = false;
     var fullscreenExitAt = -Infinity;
     if (touchWatch) playerShell.classList.add("watch-touch");
+    // iOS: "ambient" keeps playback out of Now Playing (Dynamic Island); the accepted cost is that silent mode mutes it.
+    var audioSession = touchWatch && /iPhone|iPad|iPod|Macintosh/.test(playerUa) && clock.navigator.audioSession || null;
+    function setAudioType(type) {
+      if (!audioSession) return;
+      try { audioSession.type = type; } catch (_error) {}
+    }
+    setAudioType("ambient"); // before any provider frame exists
     if (desktopWatch) {
       playerShell.classList.add("watch-desktop");
       capture.tabIndex = -1;
@@ -172,7 +179,7 @@
     var playerProgressStorage = options && options.progressStorage;
     try { if (!playerProgressStorage) playerProgressStorage = root.localStorage; } catch (_error) { playerProgressStorage = null; }
     // Retire the temporary Video Lab mask-size key so Watch Settings stays authoritative.
-    try { if (playerProgressStorage && typeof playerProgressStorage.removeItem === "function") playerProgressStorage.removeItem(LEGACY_MASK_SIZE_KEY); } catch (_error) {}
+    try { if (playerProgressStorage && typeof playerProgressStorage.removeItem === "function") playerProgressStorage.removeItem(LEGACY_MASK_SIZE_KEY); playerProgressStorage && playerProgressStorage.removeItem && playerProgressStorage.removeItem("horizon-audio-experiment"); } catch (_error) {}
     var activeControlShading = route.shading && CONTROL_SHADING_PRESETS[route.shading] ? route.shading : "standard";
     var shadingHeights = CONTROL_SHADING_PRESETS[activeControlShading];
     if (playerShell && playerShell.style && typeof playerShell.style.setProperty === "function") {
@@ -2633,6 +2640,7 @@
       checkpointCurrent();
       if (checkpointSync) checkpointSync.stop();
       disposed = true;
+      setAudioType("auto");
       clearLabPending(); clearVidzenPending();
       playerShell.classList.remove("subtitle-settings-open");
       if (nativeFocusTimer !== null) { clock.clearTimeout(nativeFocusTimer); nativeFocusTimer = null; }
@@ -3718,8 +3726,15 @@
     }
     clock.addEventListener("resize", renderUpNextTitleOverflow);
     clock.addEventListener("pagehide", dispose);
+    // iOS can bring back a page that pagehide already disposed: no frame, no controls, no way out. Start it again.
+    clock.addEventListener("pageshow", function (event) {
+      if (event.persisted && disposed) nav.reload();
+    });
     doc.addEventListener("visibilitychange", function () {
-      if (doc.hidden && !disposed) checkpointCurrent();
+      if (disposed) return;
+      if (doc.hidden) checkpointCurrent();
+      // Returning on a phone (e.g. from the Dynamic Island): put Exit on screen even if the provider is stuck.
+      else if (touchWatch) showControls();
     });
     setOverlayVisible(false);
     renderSeekLabels();

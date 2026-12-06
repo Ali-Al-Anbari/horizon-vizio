@@ -110,7 +110,7 @@ function fixtureResolver() {
 
 function setup({ search = "?sub=on", adapter = null, animationFrame = true, episodeResolver = fixtureResolver(),
   desktop = false, fullscreenOutcome = "allow", progressStorage = null, subtitleFetch = null, sessionFetch = null,
-  subtitleSessionStorage = null, referrer = "" } = {}) {
+  subtitleSessionStorage = null, referrer = "", audioSession = null, userAgent = "iPhone", coarse = false } = {}) {
   const nodes = new Map();
   const documentEvents = {};
   const windowEvents = {};
@@ -192,11 +192,15 @@ function setup({ search = "?sub=on", adapter = null, animationFrame = true, epis
     clearTimeout(id) { timers.delete(id); },
   };
   if (sessionFetch) window.fetch = sessionFetch;
+  if (audioSession) {
+    window.navigator = { userAgent, audioSession };
+    window.matchMedia = query => ({ matches: coarse && query === "(pointer: coarse)" });
+  }
   if (animationFrame) {
     window.requestAnimationFrame = handler => window.setTimeout(handler, 16);
     window.cancelAnimationFrame = id => window.clearTimeout(id);
   }
-  const location = { search, origin: previewOrigin, replace(path) { navigation.push(path); } };
+  const location = { search, origin: previewOrigin, replace(path) { navigation.push(path); }, reload() { navigation.push("reload"); } };
   runInNewContext(leaseScript, { window });
   runInNewContext(catalogScript, { window });
   runInNewContext(providerScript, { window });
@@ -242,6 +246,7 @@ function setup({ search = "?sub=on", adapter = null, animationFrame = true, epis
       time = end;
     },
     pagehide() { emit(windowEvents, "pagehide"); },
+    pageshow(persisted) { emit(windowEvents, "pageshow", { persisted }); },
     blur() { emit(windowEvents, "blur"); },
     message(data, origin = "https://yapgrid.com", source = nodes.get("player-frame").contentWindow) {
       emit(windowEvents, "message", { data, origin, source });
@@ -3939,4 +3944,27 @@ test("timeline drag previews without seeking, ignores playback reports, and seek
   app.document.fire("pointerup", { pointerId: 2, clientX: 900 });
   assert.equal(seeks().length, 1);
   assert.match(JSON.stringify(seeks()[0].data), /2000/);
+});
+
+test("a player restored after pagehide reloads instead of staying dead", () => {
+  const app = setup({ search: "?type=movie&id=550&provider=vidbolt&from=search", desktop: true });
+  app.pageshow(true);
+  app.pagehide();
+  app.pageshow(false);
+  assert.deepEqual(app.navigation, []);
+  app.pageshow(true);
+  assert.deepEqual(app.navigation, ["reload"]);
+});
+
+test("iOS playback uses the ambient audio session and restores auto on exit; others are untouched", () => {
+  for (const [userAgent, during, end] of [["iPhone", "ambient", "auto"], ["Android", undefined, undefined]]) {
+    const audioSession = {};
+    const app = setup({ search: "?type=movie&id=550&provider=vidbolt&from=search", audioSession, userAgent });
+    assert.equal(audioSession.type, during, userAgent);
+    app.pagehide();
+    assert.equal(audioSession.type, end, userAgent);
+  }
+  const desktop = {};
+  setup({ search: "?type=movie&id=550&provider=vidbolt&from=search", audioSession: desktop, userAgent: "Macintosh", desktop: true, coarse: false });
+  assert.equal(desktop.type, undefined);
 });

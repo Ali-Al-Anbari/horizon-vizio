@@ -35,6 +35,7 @@
   var BOLT_STALL_GRACE_MS = 45000;
   var BOLT_SEEK_GRACE_MS = 20000;
   var BOLT_WATCHDOG_TICK_MS = 5000;
+  var RETURN_STALL_MS = 8000;
   var BOLT_CONTROL_PENDING_MS = 3000;
   var LAB_POSITION_FRESH_MS = 15000;
   var LAB_RELOAD_TIMEOUT_MS = 25000;
@@ -121,6 +122,14 @@
       try { audioSession.type = type; } catch (_error) {}
     }
     setAudioType("ambient"); // before any provider frame exists
+    var phoneEvents = [];
+    function phoneEvent(name) {
+      if (!touchWatch) return;
+      phoneEvents.push(Math.round(now() / 1000) + "s " + name);
+      if (phoneEvents.length > 14) phoneEvents.shift();
+    }
+    if (audioSession && typeof audioSession.addEventListener === "function")
+      audioSession.addEventListener("statechange", function () { phoneEvent("audio " + audioSession.state); });
     if (desktopWatch) {
       playerShell.classList.add("watch-desktop");
       capture.tabIndex = -1;
@@ -876,6 +885,7 @@
       } else if (message.type === "vidbolt:play") {
         if (s.playAt === null) s.playAt = time;
         setTapToStart(false);
+        phoneEvent("VidBolt play");
         if (s.controlPending && s.controlPending.type === "pause"
             && time - s.controlPending.at < BOLT_CONTROL_PENDING_MS) return;
         s.controlPending = null;
@@ -2640,6 +2650,7 @@
       checkpointCurrent();
       if (checkpointSync) checkpointSync.stop();
       disposed = true;
+      phoneEvent("pagehide");
       setAudioType("auto");
       clearLabPending(); clearVidzenPending();
       playerShell.classList.remove("subtitle-settings-open");
@@ -2695,7 +2706,9 @@
           + " · time updates: " + age(s.firstTimeupdateAt)
           + " · position: " + (typeof s.position === "number" ? Math.round(s.position) + "s" : "none")
           + " · last advance: " + age(s.advancedAt) + " · paused: " + s.paused : " · no VidBolt session")
-        + " · page visible: " + (doc.visibilityState || "unknown");
+        + " · page visible: " + (doc.visibilityState || "unknown")
+        + " · audio session: " + (audioSession ? audioSession.type + (audioSession.state ? "/" + audioSession.state : "") : "n/a")
+        + " · events: " + (phoneEvents.join(", ") || "none");
     }
     function renderDiagnostics() {
       renderPhoneDiagnostics();
@@ -2989,7 +3002,8 @@
         get("player-loading").hidden = true;
       }
       frame.src = url;
-      setTapToStart(touchWatch && provider === providers.VIDBOLT);
+      setTapToStart(touchWatch && (provider === providers.VIDBOLT || playbackOnly()));
+      phoneEvent(providerLabel() + " frame requested");
       if (provider === providers.VIDBOLT) {
         var restoreForSession = null;
         if (boltRestoreRequest && boltRestoreRequest.identity === boltIdentity()) {
@@ -3119,6 +3133,7 @@
         var prevLabPlaying = providerPlaying;
         if (message.type === "lab:play") { providerPlaying = true; labPaused = false; }
         if (message.type === "lab:timeupdate" && credible) { providerPlaying = true; labPaused = false; }
+        if (providerPlaying && playerShell.classList.contains("tap-to-start")) { setTapToStart(false); phoneEvent(providerLabel() + " playing"); }
         if (message.type === "lab:pause") { providerPlaying = false; labPaused = true; }
         if (message.type === "lab:ended") { providerPlaying = false; labPaused = true; }
         if (message.type === "lab:status") { providerPlaying = !message.paused; labPaused = message.paused; vidzenStatusAt = now(); }
@@ -3728,13 +3743,30 @@
     clock.addEventListener("pagehide", dispose);
     // iOS can bring back a page that pagehide already disposed: no frame, no controls, no way out. Start it again.
     clock.addEventListener("pageshow", function (event) {
+      phoneEvent("pageshow" + (event.persisted ? " restored" : ""));
       if (event.persisted && disposed) nav.reload();
     });
+    clock.addEventListener("blur", function () { phoneEvent("blur (tap into provider, popup or app switch)"); });
+    var returnCheck = null;
     doc.addEventListener("visibilitychange", function () {
+      phoneEvent(doc.hidden ? "hidden" : "visible");
       if (disposed) return;
-      if (doc.hidden) checkpointCurrent();
-      // Returning on a phone (e.g. from the Dynamic Island): put Exit on screen even if the provider is stuck.
-      else if (touchWatch) showControls();
+      if (doc.hidden) { checkpointCurrent(); return; }
+      if (!touchWatch) return;
+      // Returning on a phone (Dynamic Island, a provider's ad popup): put Exit on screen even if the provider is stuck.
+      showControls();
+      if (returnCheck !== null) clock.clearTimeout(returnCheck);
+      var s = boltSession, since = now();
+      returnCheck = clock.setTimeout(function () {
+        returnCheck = null;
+        if (disposed || doc.hidden || provider !== providers.VIDBOLT || boltSession !== s || !s
+            || s.paused !== false || s.advancedAt !== null && s.advancedAt >= since) return;
+        phoneEvent("stalled after return");
+        get("player-loading").classList.add("is-warning");
+        loading("Playback stopped after leaving the app. Tap Reload, then tap Play.");
+        if (state === STATES.PLAYBACK_HIDDEN) showControls();
+        if (state === STATES.CONTROLS_VISIBLE) focusControl(11);
+      }, RETURN_STALL_MS);
     });
     setOverlayVisible(false);
     renderSeekLabels();

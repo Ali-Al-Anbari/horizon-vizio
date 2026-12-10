@@ -3968,3 +3968,28 @@ test("iOS playback uses the ambient audio session and restores auto on exit; oth
   setup({ search: "?type=movie&id=550&provider=vidbolt&from=search", audioSession: desktop, userAgent: "Macintosh", desktop: true, coarse: false });
   assert.equal(desktop.type, undefined);
 });
+
+test("touch Vidy waits for a tap inside its frame and hands control back once it plays", () => {
+  const app = setup({ search: "?type=movie&id=550&provider=vidy&from=search", audioSession: {} });
+  const shell = app.get("player-shell");
+  assert.equal(shell.classList.contains("tap-to-start"), true);
+  app.get("player-frame").fire("load");
+  app.message({ type: "PLAYER_EVENT", data: { event: "play", currentTime: 1, duration: 7200,
+    id: 550, mediaType: "movie" } }, "https://www.vidy.st");
+  assert.equal(shell.classList.contains("tap-to-start"), false);
+});
+
+test("touch VidBolt that stops advancing after the app returns shows a Reload prompt", () => {
+  const app = setup({ search: "?type=movie&id=550&provider=vidbolt&from=search", audioSession: {} });
+  app.get("player-frame").fire("load");
+  app.message({ type: "play" }, "https://vidbolt.xyz");
+  app.message({ type: "timeupdate", time: 100, duration: 2000 }, "https://vidbolt.xyz");
+  app.advance(1000);
+  app.message({ type: "timeupdate", time: 101, duration: 2000 }, "https://vidbolt.xyz");
+  app.advance(500);
+  app.document.hidden = true; app.document.fire("visibilitychange");
+  app.document.hidden = false; app.document.fire("visibilitychange");
+  app.advance(9000);
+  assert.match(app.get("player-loading").textContent, /Tap Reload/);
+  assert.equal(app.document.activeElement.id, "recover-provider");
+});

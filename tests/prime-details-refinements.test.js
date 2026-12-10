@@ -32,7 +32,7 @@ test("Requirement 2 & 3: Up from episode rail focuses season selector without re
 
 test("Requirement 4 & 5: Season dropdown scrolls internally without moving main details scroller, absorbs Left/Right", () => {
   assert.match(source, /var dropdown = element\.closest\("#seasons-dropdown"\);[\s\S]*?if \(dropdown\) revealInScroller\(element, dropdown, false, 8\);/, "Dropdown scrolls internally on focus");
-  assert.match(source, /if \(detailScroller && !seasonStrip\)\s*\{\s*revealInScroller\(element, detailScroller, false, 48\);/, "Main details scroller is skipped when navigating season dropdown");
+  assert.match(source, /if \(detailScroller && !seasonStrip\)\s*\{[\s\S]{0,300}?else revealInScroller\(element, detailScroller, false, 48\);/, "Main details scroller is skipped when navigating season dropdown");
   
   const dropdownMoveBlock = source.match(/if \(seasonDropdown && !seasonDropdown\.hidden && seasonIndex >= 0\) \{[\s\S]*?return;\s*\}/)?.[0];
   assert.ok(dropdownMoveBlock, "dropdownMoveBlock exists");

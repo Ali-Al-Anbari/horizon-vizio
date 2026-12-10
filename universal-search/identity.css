@@ -1,0 +1,269 @@
+/* Horizon identity: colors, type, focus, selection and loading. Loaded before mobile.css so phone layout wins.
+   Rules of the system: white = remote focus. Amber = where you are, what is chosen, how far you watched.
+   shortcut: layered over search.css instead of rewriting it; fold in when search.css is next reorganised. */
+@font-face { font-family: "Horizon"; font-weight: 400; font-display: swap; src: url("fonts/archivo-400.woff2") format("woff2"); }
+@font-face { font-family: "Horizon"; font-weight: 600; font-display: swap; src: url("fonts/archivo-600.woff2") format("woff2"); }
+@font-face { font-family: "Horizon Wide"; font-weight: 700; font-display: swap; src: url("fonts/archivo-wide-700.woff2") format("woff2"); }
+
+:root {
+  --hz-night: #0a1020;
+  --hz-shelf: #141d33;
+  --hz-snow: #f4f6fa;
+  --hz-mist: #aeb8cc;
+  --hz-dusk: #ffb36b;
+  --hz-line: linear-gradient(90deg, #ffb36b, rgba(255,179,107,.35) 55%, rgba(255,179,107,0));
+  --hz-text: "Horizon", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --hz-wide: "Horizon Wide", "Horizon", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  /* TV type scale: 22 / 24 / 26 px at 1920 wide, never tiny on a narrower window. */
+  --hz-small: clamp(15px, 1.15vw, 22px);
+  --hz-body: clamp(16px, 1.25vw, 24px);
+  --hz-large: clamp(17px, 1.36vw, 26px);
+  --surface: #141d33;
+  --muted: #aeb8cc;
+  font-family: var(--hz-text);
+  color: #f4f6fa;
+  background: #0a1020;
+}
+body, .shell, body.watch-active .shell, body.watch-active .watch-home, body.watch-active .watch-hero { background: var(--hz-night); }
+/* The video player keeps its own look. */
+#lg-player-overlay { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+
+/* ---------- Titles ---------- */
+.wordmark, .watch-hero h1, .watch-home-section h2, body.watch-active .watch-active-heading, #detail-title,
+.history-view h1, .settings-view h1, .history-section-title { font-family: var(--hz-wide); font-weight: 700; letter-spacing: 0; }
+.wordmark { letter-spacing: .08em; }
+/* Letter spacing and forced capitals pull Arabic letters apart. */
+body.watch-arabic .wordmark, body.watch-arabic .rail-label, body.watch-arabic .detail-fact-label { letter-spacing: 0; text-transform: none; }
+/* Each Arabic-mode title or summary takes its direction from its own first letter, so English stays readable. */
+.watch-arabic #detail-title, .watch-arabic #detail-summary { direction: ltr; unicode-bidi: plaintext; text-align: start; }
+/* Bilingual titles stay on the same left edge as the rest of the column. */
+.watch-arabic #detail-title { text-align: left; }
+
+/* ---------- Home: artwork above the horizon line, shelves below ---------- */
+body.watch-active .watch-home::before { content: ""; position: absolute; z-index: 3; pointer-events: none; height: 3px;
+  top: calc(var(--watch-hero-height) - 3px); left: var(--watch-gutter); right: 0; background: var(--hz-line); }
+body.watch-active .watch-home::after { background: var(--hz-night); }
+body.watch-active .watch-home.has-row-scroll::after { background:
+  linear-gradient(180deg, #0a1020 0%, rgba(10,16,32,.9) 15%, rgba(10,16,32,.58) 48%, rgba(10,16,32,.2) 78%, rgba(10,16,32,0) 100%); }
+body.watch-active .watch-hero-shade { background:
+  linear-gradient(90deg, rgba(10,16,32,.97) 0%, rgba(10,16,32,.86) 28%, rgba(10,16,32,.36) 52%, rgba(10,16,32,0) 76%),
+  linear-gradient(0deg, #0a1020 0%, rgba(10,16,32,.88) 6%, rgba(10,16,32,.4) 20%, rgba(10,16,32,0) 46%); }
+body.watch-active .watch-hero h1 { text-transform: none; letter-spacing: 0; line-height: 1.08; text-shadow: none; }
+.home-progress-fill, .episode-progress-fill, .detail-primary-progress-fill { background: var(--hz-dusk); }
+
+/* ---------- Loading ---------- */
+/* While the hero title is still empty, hold its shape. */
+#watch-hero-title:empty { width: 30vw; height: .8em; border-radius: 10px; background: var(--hz-shelf); }
+#watch-hero-title:empty ~ p { width: 22vw; height: 20px; margin-top: 22px; border-radius: 6px; background: var(--hz-shelf); }
+#watch-hero-title:empty ~ p.watch-hero-description { width: 36vw; }
+/* A row-shaped placeholder while recommendations are on their way. */
+.watch-rows-scroll.is-loading-rows::after { content: ""; display: block; height: clamp(231px, 17.25vw, 315px);
+  margin: 40px 0 24px var(--watch-gutter, 24px);
+  background: repeating-linear-gradient(90deg, #141d33 0, #141d33 clamp(154px, 11.5vw, 210px),
+    rgba(20,29,51,0) clamp(154px, 11.5vw, 210px), rgba(20,29,51,0) calc(clamp(154px, 11.5vw, 210px) + 20px)); }
+/* The horizon line sweeps under any "Loading…" or "Searching…" message. */
+[id$="-status"].is-loading::after { content: ""; display: block; width: 260px; max-width: 60%; height: 3px; margin: 14px 0 0;
+  border-radius: 2px; background: var(--hz-dusk); transform-origin: 0 50%; animation: hz-sweep 1.1s ease-in-out infinite alternate; }
+@keyframes hz-sweep { from { transform: scaleX(.12); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { [id$="-status"].is-loading::after { animation: none; } }
+
+/* =================================== TV and desktop only =================================== */
+/* ---------- Readable type ---------- */
+html:not(.hz-mobile) body.watch-active .watch-hero-copy { width: min(52vw, 1000px); }
+html:not(.hz-mobile) body.watch-active .watch-hero h1 { font-size: clamp(36px, 3.9vw, 76px); }
+html:not(.hz-mobile) body.watch-active .watch-hero-context { margin-top: 16px; font-size: var(--hz-large); color: var(--hz-mist); }
+html:not(.hz-mobile) body.watch-active .watch-hero-description { max-width: 42vw; margin-top: 14px; font-size: var(--hz-large); line-height: 1.42; color: var(--hz-snow); }
+html:not(.hz-mobile) body.watch-active .watch-home-section h2,
+html:not(.hz-mobile) body.watch-active .watch-active-heading { font-size: clamp(22px, 1.7vw, 32px); text-shadow: none; }
+html:not(.hz-mobile) body.watch-active .watch-active-heading { top: calc(var(--watch-hero-height) + 16px); }
+html:not(.hz-mobile) body.watch-active .home-card-poster strong, html:not(.hz-mobile) .poster-card .poster-meta { margin-top: 14px; }
+html:not(.hz-mobile) body.watch-active .home-card-caption { bottom: 26px; }
+html:not(.hz-mobile) body.watch-active .home-card-caption strong { font-size: var(--hz-body); }
+html:not(.hz-mobile) body.watch-active .home-card-caption small,
+html:not(.hz-mobile) body.watch-active .home-card-poster strong,
+html:not(.hz-mobile) body.watch-active .home-card .card-match-reason { font-size: var(--hz-small); }
+html:not(.hz-mobile) body.watch-active .home-card .card-match-reason { color: var(--hz-mist); }
+html:not(.hz-mobile) body.watch-active .filter-chip { padding: 8px 18px; font-size: var(--hz-small); }
+html:not(.hz-mobile) body.watch-active .watch-filter-strip { border-radius: 40px; background: rgba(20,29,51,.94);
+  -webkit-backdrop-filter: none; backdrop-filter: none; }
+html:not(.hz-mobile) body.watch-active .watch-filter-menu { top: clamp(100px, 12vh, 130px); min-width: 320px; background: var(--hz-shelf); border-color: rgba(244,246,250,.16); }
+html:not(.hz-mobile) body.watch-active .filter-menu-option { font-size: var(--hz-body); }
+
+html:not(.hz-mobile) .filters button, html:not(.hz-mobile) #keyboard-toggle, html:not(.hz-mobile) #search-status,
+html:not(.hz-mobile) .back-button, html:not(.hz-mobile) .history-action-btn, html:not(.hz-mobile) #history-all-count,
+html:not(.hz-mobile) #history-status, html:not(.hz-mobile) #season-selector-label { font-size: var(--hz-small); }
+html:not(.hz-mobile) .poster-meta strong { font-size: var(--hz-small); line-height: 1.25; }
+html:not(.hz-mobile) .poster-meta small, html:not(.hz-mobile) .search-badge { font-size: clamp(13px, .95vw, 18px); color: var(--hz-mist); }
+html:not(.hz-mobile) .search-badge { color: var(--hz-snow); }
+/* search.css sizes this grid by id, so these must too. */
+html:not(.hz-mobile) #results { grid-template-columns: repeat(auto-fill, minmax(clamp(150px, 11vw, 210px), 1fr)); }
+html:not(.hz-mobile) .history-section-title { font-size: clamp(20px, 1.5vw, 28px); }
+
+html:not(.hz-mobile) #detail-title { font-size: clamp(40px, 3.9vw, 76px); }
+html:not(.hz-mobile) #detail-year { font-size: var(--hz-body); color: var(--hz-mist); }
+html:not(.hz-mobile) #detail-summary { font-size: var(--hz-large); line-height: 1.45; }
+html:not(.hz-mobile) #details-back, html:not(.hz-mobile) .detail-actions button { font-size: var(--hz-small); }
+html:not(.hz-mobile) .detail-fact-label { font-size: clamp(13px, .95vw, 18px); letter-spacing: 0; text-transform: none; color: var(--hz-mist); }
+html:not(.hz-mobile) .detail-fact-value { font-size: var(--hz-small); }
+html:not(.hz-mobile) .detail-credits, html:not(.hz-mobile) .detail-credits a { font-size: clamp(13px, .95vw, 18px); }
+
+html:not(.hz-mobile) #focused-episode-summary { font-size: var(--hz-body); }
+html:not(.hz-mobile) .episode-meta-pill, html:not(.hz-mobile) .episode-badge-overlay { font-size: clamp(13px, .95vw, 18px); }
+html:not(.hz-mobile) .episode-list .episode-play strong { font-size: var(--hz-small); }
+html:not(.hz-mobile) .episode-list .episode-play small { font-size: clamp(13px, .95vw, 18px); }
+html:not(.hz-mobile) #seasons button { font-size: var(--hz-small); }
+
+html:not(.hz-mobile) .settings-view h1 { font-size: clamp(32px, 3.1vw, 60px); }
+html:not(.hz-mobile) .settings-landing, html:not(.hz-mobile) .settings-subpage, html:not(.hz-mobile) .settings-subpage-body { max-width: min(1180px, 100%); }
+html:not(.hz-mobile) .settings-cat-info strong { font-size: var(--hz-large); }
+html:not(.hz-mobile) .settings-cat-info p, html:not(.hz-mobile) .settings-cat-info .settings-cat-summary,
+html:not(.hz-mobile) .settings-subtitle, html:not(.hz-mobile) .settings-subpage-desc { font-size: var(--hz-small); }
+html:not(.hz-mobile) .settings-cat-summary { color: var(--hz-dusk); }
+html:not(.hz-mobile) .settings-view h3 { font-size: var(--hz-large); }
+html:not(.hz-mobile) .settings-entry span, html:not(.hz-mobile) .settings-entry small,
+html:not(.hz-mobile) .settings-entry-value { font-size: var(--hz-small); }
+html:not(.hz-mobile) .settings-entry-head span:first-child, html:not(.hz-mobile) .settings-entry strong,
+html:not(.hz-mobile) .settings-entry button { font-size: var(--hz-body); }
+
+/* ---------- One button shape ---------- */
+html:not(.hz-mobile) .back-button, html:not(.hz-mobile) #details-back, html:not(.hz-mobile) .history-action-btn,
+html:not(.hz-mobile) .history-all-filters button, html:not(.hz-mobile) #keyboard-toggle {
+  padding: 8px 20px; border: 1px solid rgba(244,246,250,.18); border-radius: 100px; background: var(--hz-shelf); color: var(--hz-snow); }
+html:not(.hz-mobile) .history-all-filters button { font-size: var(--hz-small); }
+
+/* ---------- Where you are (amber) ---------- */
+html:not(.hz-mobile) .watch-rail .rail-action { position: relative; border-color: rgba(244,246,250,0); background: rgba(10,16,32,.55); box-shadow: none; }
+html:not(.hz-mobile) body .watch-rail .rail-action.is-current { border-color: rgba(244,246,250,0); background: var(--hz-shelf); box-shadow: none; }
+html:not(.hz-mobile) .watch-rail .rail-action.is-current::before { content: ""; position: absolute; left: -12px; top: 12px; bottom: 12px;
+  width: 5px; border-radius: 3px; background: var(--hz-dusk); }
+
+/* ---------- What is chosen (amber underline) ---------- */
+html:not(.hz-mobile) body.watch-active .filter-chip.is-active, html:not(.hz-mobile) body.watch-active .filter-seed-chip,
+html:not(.hz-mobile) .filters button.is-current, html:not(.hz-mobile) .history-all-filters button.is-current,
+html:not(.hz-mobile) .detail-actions .detail-feedback.is-selected,
+html:not(.hz-mobile) .episodes-view .seasons button.is-current, html:not(.hz-mobile) .settings-entry button.settings-option-btn.is-selected {
+  color: var(--hz-snow); border-color: rgba(255,179,107,.5); background-color: var(--hz-shelf);
+  background-image: linear-gradient(#ffb36b, #ffb36b); background-repeat: no-repeat; background-size: 60% 4px; background-position: 50% calc(100% - 3px); }
+html:not(.hz-mobile) body.watch-active .filter-menu-option.is-selected { color: var(--hz-dusk); border-color: rgba(255,179,107,.5); background: var(--hz-shelf); }
+html:not(.hz-mobile) body.watch-active .filter-menu-option.is-selected::after { color: var(--hz-dusk); }
+
+/* ---------- Remote focus (white) ---------- */
+/* Controls turn solid white. Chosen items keep their amber underline while focused. */
+html:not(.hz-mobile) .watch-rail .rail-action.is-focused, html:not(.hz-mobile) .watch-rail .rail-action:focus,
+html:not(.hz-mobile) body .watch-rail .rail-action.is-current.is-focused,
+html:not(.hz-mobile) body.watch-active .filter-chip.is-focused, html:not(.hz-mobile) body.watch-active .filter-chip:focus,
+html:not(.hz-mobile) body.watch-active .filter-menu-option.is-focused, html:not(.hz-mobile) body.watch-active .filter-menu-option:focus,
+html:not(.hz-mobile) body.watch-active .filter-empty-btn.is-focused,
+html:not(.hz-mobile) .filters button.is-focused, html:not(.hz-mobile) .filters button:focus,
+html:not(.hz-mobile) .keyboard-keys button.is-focused, html:not(.hz-mobile) .keyboard-keys button:focus,
+html:not(.hz-mobile) #keyboard-toggle.is-focused, html:not(.hz-mobile) .back-button.is-focused, html:not(.hz-mobile) .back-button:focus,
+html:not(.hz-mobile) #details-back.is-focused, html:not(.hz-mobile) #details-back:focus,
+html:not(.hz-mobile) .history-action-btn.is-focused, html:not(.hz-mobile) .history-action-btn:focus,
+html:not(.hz-mobile) .history-empty-btn.is-focused,
+html:not(.hz-mobile) .history-all-filters button.is-focused, html:not(.hz-mobile) .history-all-filters button:focus,
+html:not(.hz-mobile) .detail-actions button.is-focused, html:not(.hz-mobile) .detail-actions button:focus,
+html:not(.hz-mobile) .season-selector-btn.is-focused, html:not(.hz-mobile) .season-selector-btn:focus,
+html:not(.hz-mobile) .episodes-view .seasons button.is-focused,
+html:not(.hz-mobile) .settings-category-card.is-focused, html:not(.hz-mobile) .settings-category-card:focus,
+html:not(.hz-mobile) .settings-entry button.is-focused, html:not(.hz-mobile) .settings-entry button:focus,
+html:not(.hz-mobile) .settings-entry button.settings-option-btn.is-selected.is-focused,
+html:not(.hz-mobile) .settings-history-item.is-focused, html:not(.hz-mobile) .settings-history-actions-buttons button.is-focused {
+  color: var(--hz-night); background-color: var(--hz-snow); border-color: var(--hz-snow);
+  outline: 3px solid var(--hz-snow); outline-offset: 2px; box-shadow: none; }
+html:not(.hz-mobile) .watch-rail .rail-action.is-focused img, html:not(.hz-mobile) .watch-rail .rail-action:focus img { filter: none; opacity: 1; }
+html:not(.hz-mobile) .settings-category-card.is-focused *, html:not(.hz-mobile) .settings-category-card:focus *,
+html:not(.hz-mobile) .settings-entry button.is-focused *, html:not(.hz-mobile) .settings-entry button:focus *,
+html:not(.hz-mobile) .detail-actions button.is-focused *, html:not(.hz-mobile) .settings-history-item.is-focused * { color: var(--hz-night); }
+/* A primary action is only solid white while it holds focus. */
+html:not(.hz-mobile) .detail-actions .detail-primary:not(.is-focused):not(:focus) {
+  color: var(--hz-snow); background: var(--hz-shelf); border-color: rgba(244,246,250,.7); box-shadow: none; transform: none; outline: none; }
+/* Artwork grows a little inside a white ring. */
+html:not(.hz-mobile) body.watch-active .home-card.is-focused .poster-art, html:not(.hz-mobile) body.watch-active .home-card:focus .poster-art,
+html:not(.hz-mobile) .poster-card.is-focused .poster-art, html:not(.hz-mobile) .poster-card:focus .poster-art {
+  outline: 4px solid var(--hz-snow); outline-offset: 2px; box-shadow: 0 8px 22px rgba(0,0,0,.6); transform: scale(1.035); }
+html:not(.hz-mobile) .poster-card.is-focused, html:not(.hz-mobile) .poster-card:focus { outline: none; background: none; box-shadow: none; }
+html:not(.hz-mobile) body.watch-active .home-card .poster-art, html:not(.hz-mobile) .poster-card .poster-art { transition: transform 130ms ease-out; }
+html:not(.hz-mobile) body.watch-active .watch-home-row.is-hold-scrolling .home-card .poster-art { outline: none; box-shadow: none; transform: none; }
+html:not(.hz-mobile) body.watch-active .watch-home-row.is-hold-scrolling::after { outline: 4px solid var(--hz-snow); outline-offset: 2px; box-shadow: none; }
+html:not(.hz-mobile) .episode-list .episode-play.is-focused, html:not(.hz-mobile) .episode-list .episode-play:focus,
+html:not(.hz-mobile) .detail-rec-card.is-focused, html:not(.hz-mobile) .detail-rec-card:focus {
+  background: var(--hz-shelf); border-color: var(--hz-snow); outline: 4px solid var(--hz-snow); outline-offset: 0; box-shadow: none; }
+
+/* =================================== TV layouts: Details, Search, Settings =================================== */
+@media (min-width: 901px) {
+
+/* ---------- Details: the title rests over the artwork, facts sit on the shelf under the line ---------- */
+html:not(.hz-mobile) .detail-view, html:not(.hz-mobile) .detail-art { background: var(--hz-night); }
+html:not(.hz-mobile) .detail-view.has-art .detail-shade { background:
+  linear-gradient(90deg, rgba(10,16,32,.95) 0%, rgba(10,16,32,.82) 32%, rgba(10,16,32,.34) 60%, rgba(10,16,32,0) 84%),
+  linear-gradient(0deg, #0a1020 0%, rgba(10,16,32,.94) 22%, rgba(10,16,32,.5) 46%, rgba(10,16,32,0) 74%); }
+html:not(.hz-mobile) .detail-hero-section { justify-content: flex-end; min-height: 80vh; padding-bottom: 2vh; }
+/* search.css nudges these down and up on short screens, which collides with the bottom-anchored layout. */
+html:not(.hz-mobile) .detail-copy { top: 0; width: auto; }
+html:not(.hz-mobile) #detail-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal;
+  max-width: 70vw; margin-bottom: 1.4vh; font-size: clamp(38px, 4.5vw, 88px); line-height: 1.1; }
+html:not(.hz-mobile) #detail-summary { max-width: 48vw; }
+html:not(.hz-mobile) .detail-actions { padding: 6px 0 4px; }
+html:not(.hz-mobile) .detail-actions button { min-height: clamp(44px, 6vh, 66px); padding: 0 1.35vw; }
+html:not(.hz-mobile) .detail-actions .detail-primary { min-width: 15vw; font-size: var(--hz-large); }
+html:not(.hz-mobile) .detail-actions button:not(.detail-feedback) + .detail-feedback { margin-left: 1.6vw; }
+html:not(.hz-mobile) .detail-information { box-sizing: border-box; min-height: 11.5vh; align-content: start; bottom: auto; transform: none; max-width: none; margin-top: 2.8vh; padding-top: 2.4vh;
+  grid-template-columns: 1.8fr 1.3fr 1fr 1fr 1fr 1fr; grid-column-gap: 2vw; grid-row-gap: 1.6vh; }
+html:not(.hz-mobile) .detail-information::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--hz-line); }
+html:not(.hz-mobile) .detail-fact-value { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.35; }
+
+/* Episodes start low enough to peek into the first screen. */
+/* "Loading details…" floats, and facts arrive after the title, so nothing above them moves. */
+html:not(.hz-mobile) #detail-status { position: absolute; margin: 4px 0 0; }
+/* Facts arrive after the title. Holding their space keeps the title from jumping. */
+html:not(.hz-mobile) .detail-information[hidden] { display: block !important; visibility: hidden; }
+/* The hero stops at 80vh so the season picker peeks in; episodes are tall enough to scroll it fully away. */
+html:not(.hz-mobile) .episodes-view { min-height: 102vh; padding-top: 9vh; }
+html:not(.hz-mobile) .season-selector-btn { padding: 10px 24px; background: var(--hz-shelf); }
+html:not(.hz-mobile) .focused-episode-panel { max-width: 56vw; padding-left: 20px; }
+html:not(.hz-mobile) .focused-episode-title { font-family: var(--hz-wide); font-size: clamp(22px, 2vw, 38px); }
+html:not(.hz-mobile) .episode-list .episode-play { width: 20.5vw; }
+html:not(.hz-mobile) .detail-rec-heading { font-family: var(--hz-wide); }
+
+/* ---------- Search: what you typed is the headline ---------- */
+html:not(.hz-mobile) .search-field { min-height: clamp(56px, 8.5vh, 96px); border-bottom: 3px solid var(--hz-dusk); }
+html:not(.hz-mobile) .search-field:focus-within { border-bottom: 5px solid var(--hz-snow); box-shadow: none; }
+html:not(.hz-mobile) .search-field input { font-family: var(--hz-wide); font-size: clamp(24px, 2.5vw, 48px); }
+html:not(.hz-mobile) .results-heading { justify-content: flex-start; }
+html:not(.hz-mobile) body.keyboard-open .search-layout { grid-template-columns: 30vw minmax(0, 1fr); }
+html:not(.hz-mobile) body.keyboard-open #results { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+html:not(.hz-mobile) .keyboard-keys button { min-height: clamp(40px, 6.2vh, 68px); background: var(--hz-shelf); font-size: var(--hz-large); }
+html:not(.hz-mobile) .keyboard-keys .wide { border-radius: 100px; font-size: var(--hz-small); }
+html:not(.hz-mobile) #keyboard-toggle { font-size: var(--hz-small); }
+html:not(.hz-mobile) body:not(.keyboard-open) .search-layout { grid-template-columns: minmax(0, 1fr); grid-row-gap: 3vh; }
+html:not(.hz-mobile) body:not(.keyboard-open) .search-panel { flex-direction: row; align-items: center; }
+html:not(.hz-mobile) body:not(.keyboard-open) .search-field { width: 58%; }
+html:not(.hz-mobile) body:not(.keyboard-open) #keyboard-toggle { align-self: center; margin: 0 0 0 2vw; }
+html:not(.hz-mobile) body:not(.keyboard-open) #results { grid-template-columns: repeat(7, minmax(0, 1fr)); max-height: calc(100vh - 330px); }
+
+/* ---------- Settings: where you are on the left, what you can change on the right ---------- */
+html:not(.hz-mobile) .settings-landing, html:not(.hz-mobile) .settings-subpage {
+  display: grid; grid-template-columns: 28% minmax(0, 1fr); grid-column-gap: 4vw; align-items: start; max-width: min(1700px, 100%); padding-top: 3vh; }
+html:not(.hz-mobile) .settings-subpage-body { max-width: none; }
+html:not(.hz-mobile) .settings-view h1 { font-size: clamp(36px, 3.8vw, 72px); }
+html:not(.hz-mobile) .settings-landing-header::after, html:not(.hz-mobile) .settings-subpage-header::after {
+  content: ""; display: block; height: 3px; margin-top: 3vh; background: var(--hz-line); }
+html:not(.hz-mobile) .settings-categories { gap: 1.8vh; }
+html:not(.hz-mobile) .settings-category-card { padding: 2.6vh 2vw; border-color: rgba(244,246,250,0); background: var(--hz-shelf); }
+html:not(.hz-mobile) .settings-cat-info strong { font-family: var(--hz-wide); font-size: clamp(20px, 1.8vw, 34px); }
+html:not(.hz-mobile) .settings-cat-info p { color: var(--hz-mist); }
+html:not(.hz-mobile) .settings-subpage-header { display: block; position: -webkit-sticky; position: sticky; top: 0; margin: 0; padding: 0; border: 0; }
+html:not(.hz-mobile) .settings-subpage-back { margin-bottom: 3vh; }
+html:not(.hz-mobile) .settings-subpage-headings h2 { font-family: var(--hz-wide); font-size: clamp(28px, 2.6vw, 50px); line-height: 1.15; }
+html:not(.hz-mobile) .settings-panel { border-bottom: 0; }
+html:not(.hz-mobile) .settings-entry { padding: 1.9vh 1.5vw; border: 2px solid rgba(244,246,250,0); background: var(--hz-shelf); }
+html:not(.hz-mobile) .settings-entry button { min-width: 9vw; padding: 10px 20px; }
+html:not(.hz-mobile) .settings-entry button.settings-option-btn { min-width: 0; }
+html:not(.hz-mobile) .settings-history-item { padding-top: 1.2vh; padding-bottom: 1.2vh; background-color: var(--hz-shelf); }
+html:not(.hz-mobile) .settings-history-item.is-focused { background-color: var(--hz-snow); }
+html:not(.hz-mobile) .settings-history-meta strong { font-size: var(--hz-body); }
+html:not(.hz-mobile) .settings-history-meta small, html:not(.hz-mobile) .settings-about-card p, html:not(.hz-mobile) .settings-credits-card p,
+html:not(.hz-mobile) .settings-version-tag, html:not(.hz-mobile) .settings-history-actions-buttons button { font-size: var(--hz-small); }
+}
+/* Where supported, the whole row lights up around the focused control. Kept apart so older TVs only drop this line. */
+@media (min-width: 901px) { html:not(.hz-mobile) .settings-entry:focus-within { border-color: rgba(244,246,250,.6); } }

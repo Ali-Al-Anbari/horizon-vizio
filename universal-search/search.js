@@ -190,9 +190,15 @@
       }
       return ["continue", "top", "because", "trending", "gems", "explore"];
     }
+    function shortQueryHint() {
+      // Phones have no OK key.
+      return root.HorizonWatchMobile && root.HorizonWatchMobile.enabled ? "Enter at least two characters to search."
+        : "Enter at least two characters to search, or press OK to submit.";
+    }
     function text(id, value) {
       var node = get(id);
       node.textContent = /(?:-title|-summary|-cast)$/.test(id) ? value : localize(value);
+      if (/-status$/.test(id) && node.classList) node.classList.toggle("is-loading", /…$/.test(value || ""));
       if (id === "detail-title" || id === "detail-summary") node.dir = "auto";
     }
     function createPlaybackHandoff(type, id, season, episode) {
@@ -317,7 +323,7 @@
         get("episodes-view").hidden = !(state.title && state.title.type === "tv");
       }
       if (query) query.setAttribute("dir", contentLibrary === "arabic" ? "auto" : "ltr");
-      get("keyboard").hidden = name !== "search" || !keyboardOpen;
+      setKeyboardVisible(name === "search" && keyboardOpen);
       get("keyboard-toggle").textContent = keyboardOpen ? "Hide Keyboard" : "Show Keyboard";
       doc.body.classList.toggle("details-active", name === "details" || name === "episodes");
       doc.body.classList.toggle("episodes-active", name === "episodes");
@@ -482,7 +488,9 @@
       }
       var detailScroller = !mobileUi && element.closest("#detail-scroller");
       if (detailScroller && !seasonStrip) {
-        revealInScroller(element, detailScroller, false, 48);
+        // Browsing episodes brings the whole section up, so the title and actions leave the screen.
+        if (episodeScroll) detailScroller.scrollTop = get("episodes-view").offsetTop - 20;
+        else revealInScroller(element, detailScroller, false, 48);
       }
       else if (!mobileUi && homeScroll && !homeScroll.classList.contains("is-virtualized")) {
         var railEdge = get("watch-toggle").getBoundingClientRect().right;
@@ -2232,6 +2240,10 @@
         }
       });
     }
+    function setRowsLoading(loading) {
+      var host = get("watch-rows-scroll");
+      if (host && host.classList) host.classList.toggle("is-loading-rows", loading);
+    }
     function refreshRecommendations() {
       if (!recommendations || disposed) return;
       var rows = previewRows || core.readHistory(local), feedback = recommendations.readFeedback(local);
@@ -2274,6 +2286,7 @@
           .finally(function () { clock.clearTimeout(timer); });
       });
       recommendationPending = task;
+      setRowsLoading(!recommendationPayload);
       task.then(function (bundle) {
         if (disposed || recommendationPending !== task) return;
         recommendationPayload = bundle.payload;
@@ -2285,7 +2298,7 @@
         if (!disposed && recommendationWantedSignature === signature)
           paintRecommendationRows({ top: [], because: [], seed: null });
       }).finally(function () {
-        if (recommendationPending === task) recommendationPending = null;
+        if (recommendationPending === task) { recommendationPending = null; setRowsLoading(false); }
         if (!disposed && recommendationWantedSignature !== signature) refreshRecommendations();
       });
     }
@@ -2658,7 +2671,7 @@
       var q = state.query.trim(), token = ++searchToken;
       var page = Math.max(1, Number(pageArg) || 1);
       if (activeAbort) activeAbort.abort();
-      if (q.length < (explicit ? 1 : 2)) { renderResults([]); text("search-status", "Enter at least two characters to search, or press OK to submit."); return; }
+      if (q.length < (explicit ? 1 : 2)) { renderResults([]); text("search-status", shortQueryHint()); return; }
       text("search-status", contentLibrary === "arabic" ? "Searching Arabic catalog (TMDB · ArabCinemeta · Roya)…" : "Searching…");
       var key = contentLibrary + ":" + state.filter + ":" + q.toLowerCase();
       var cached = cache.get(key);
@@ -2714,7 +2727,7 @@
       syncRail();
       if (searchTimer !== null) clock.clearTimeout(searchTimer);
       searchToken += 1; if (activeAbort) activeAbort.abort();
-      text("search-status", state.query.trim().length < 2 ? "Enter at least two characters to search, or press OK to submit." : "Waiting to search…");
+      text("search-status", state.query.trim().length < 2 ? shortQueryHint() : "Waiting to search…");
       if (state.query.trim().length >= 2) searchTimer = clock.setTimeout(function () { searchTimer = null; searchNow(false); }, delay);
       else renderResults([]);
     }
@@ -3826,14 +3839,19 @@
     }
     function openKeyboard() {
       keyboardOpen = true;
-      get("keyboard").hidden = false;
+      setKeyboardVisible(true);
       get("keyboard-toggle").textContent = "Hide Keyboard";
       focus(get("keyboard-keys").querySelector("button"));
+    }
+    // The class lets the stylesheet give results the full width when the keyboard is away.
+    function setKeyboardVisible(visible) {
+      get("keyboard").hidden = !visible;
+      doc.body.classList.toggle("keyboard-open", visible);
     }
     function toggleKeyboard() {
       if (!keyboardOpen) { openKeyboard(); return; }
       keyboardOpen = false;
-      get("keyboard").hidden = true;
+      setKeyboardVisible(false);
       get("keyboard-toggle").textContent = "Show Keyboard";
       focus(query);
     }
@@ -4390,6 +4408,11 @@
           focus(get("search-toggle")); return;
         }
         var keys = get("keyboard-keys"), firstResult = results.querySelector("button");
+        // The filters sit above the results; geometry alone can miss them or jump to the rail.
+        if (key === "ArrowDown" && current === query && get("keyboard").hidden) {
+          focus(doc.querySelector(".filters .is-current")); return;
+        }
+        if (key === "ArrowDown" && current.closest(".filters") && firstResult) { focus(firstResult); return; }
         var nearest = function (items) { return items.sort(function (a, b) {
           var ay = a.getBoundingClientRect(), by = b.getBoundingClientRect();
           return Math.abs(ay.top + ay.height / 2 - (rect.top + rect.height / 2))
@@ -4401,7 +4424,7 @@
             return item.getBoundingClientRect().left <= firstResult.getBoundingClientRect().left + 4;
           }))); return;
         }
-        if (key === "ArrowLeft" && current.closest("#results") && firstResult
+        if (key === "ArrowLeft" && current.closest("#results") && firstResult && !get("keyboard").hidden
             && rect.left <= firstResult.getBoundingClientRect().left + 4) {
           focus(nearest(Array.from(keys.querySelectorAll("button")).filter(function (item) {
             return item.getBoundingClientRect().right >= keys.getBoundingClientRect().right - 24;

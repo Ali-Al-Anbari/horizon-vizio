@@ -1791,6 +1791,7 @@
     root.addEventListener("keydown", function (event) {
       var key = normalizeLGKey(event);
       var active = doc.activeElement;
+      var rawCode = event.keyCode || event.which;
 
       if (state.playerOpen) {
         event.preventDefault();

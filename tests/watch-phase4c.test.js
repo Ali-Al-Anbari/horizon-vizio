@@ -119,9 +119,9 @@ test("Phase 4C: JavaScript Implementation & Logic", () => {
 });
 
 test("Phase 4C: CSS Visual Polish & Aura Alignment", () => {
-  assert.match(css, /\.poster-card:focus \.poster-art[^}]*box-shadow: 0 0 14px rgba\(138, 186, 255, 0\.45\)/, "Restrained white-blue focus aura is applied");
-  assert.match(css, /\.settings-category-card:focus[^}]*box-shadow: 0 0 16px rgba\(138, 186, 255, 0\.45\)/, "Category card has focus aura");
-  assert.match(css, /\.history-action-btn:focus[^}]*box-shadow: 0 0 14px rgba\(138, 186, 255, 0\.5\)/, "View All Media button has focus aura");
+  assert.match(css, /\.poster-card:focus \.poster-art[^}]*box-shadow: 0 0 14px rgba\(255,255,255,0\.45\)/, "Restrained white focus aura is applied");
+  assert.match(css, /\.settings-category-card:focus[^}]*box-shadow: 0 0 16px rgba\(255,255,255,0\.45\)/, "Category card has focus aura");
+  assert.match(css, /\.history-action-btn:focus[^}]*box-shadow: 0 0 14px rgba\(255,255,255,0\.5\)/, "View All Media button has focus aura");
   assert.match(css, /\.history-empty-state \{/, "History empty state is styled");
   assert.match(css, /\.history-all-container \{/, "History All Media container is styled");
 });

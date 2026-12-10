@@ -42,7 +42,7 @@ test("Phase 1A: Left rail exposes all discovery destinations in exact order", ()
   assert.match(html, /id="history-toggle"[^>]*aria-label="Watch History"/);
   assert.match(html, /id="settings-toggle"[^>]*aria-label="Watch Settings"/);
 
-  assert.match(css, /body\.watch-active \.rail-action\.is-current\s*\{[^}]*border-color:\s*rgba\(138,\s*186,\s*255/);
+  assert.match(css, /body\.watch-active \.rail-action\.is-current\s*\{[^}]*border-color:\s*rgba\(var\(--hz-accent-rgb\)/);
   assert.match(css, /body\.watch-active \.rail-action:focus,\s*body\.watch-active \.rail-action\.is-focused\s*\{[^}]*outline:\s*1px solid/);
 });
 

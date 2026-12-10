@@ -380,7 +380,9 @@
       var heading = section.querySelector("h2"), bounds = scroller.getBoundingClientRect();
       var top = heading ? heading.getBoundingClientRect().top : element.getBoundingClientRect().top;
       var bottom = element.getBoundingClientRect().bottom;
-      var topInset = Math.min(30, Math.max(28, Math.round(scroller.clientHeight * .065)));
+      // The rows area reaches above the shelf so the browsing fade can sit higher; rows rest where they did.
+      var lift = clock.getComputedStyle ? parseFloat(clock.getComputedStyle(scroller).paddingTop) || 0 : 0;
+      var topInset = lift + Math.min(30, Math.max(28, Math.round((scroller.clientHeight - lift) * .065)));
       var bottomInset = 8, available = bounds.height - topInset - bottomInset;
       if (bottom - top > available) {
         // Keep the complete card visible if a TV reports a larger text scale.

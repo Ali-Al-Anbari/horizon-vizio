@@ -454,3 +454,50 @@ body[data-accent="ice"] { --accent:#a8d8ff; --accent-rgb:168,216,255; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* ---------- Horizon identity (same tokens as universal-search/identity.css) ---------- */
+@font-face { font-family: "Horizon"; font-weight: 400; font-display: swap; src: url("fonts/archivo-400.woff2") format("woff2"); }
+@font-face { font-family: "Horizon"; font-weight: 600; font-display: swap; src: url("fonts/archivo-600.woff2") format("woff2"); }
+@font-face { font-family: "Horizon Wide"; font-weight: 700; font-display: swap; src: url("fonts/archivo-wide-700.woff2") format("woff2"); }
+:root {
+  --hz-night: #0a1020;
+  --hz-shelf: #141d33;
+  --hz-snow: #f4f6fa;
+  --hz-mist: #aeb8cc;
+  --hz-dusk: #ffb36b;
+  --hz-line: linear-gradient(90deg, #ffb36b, rgba(255,179,107,.35) 55%, rgba(255,179,107,0));
+  --ring: #f4f6fa;
+  font-family: "Horizon", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color: var(--hz-snow);
+  background: var(--hz-night);
+}
+/* The Focus color setting: Pearl is the system white, the other two tint the ring. */
+body[data-accent="violet"] { --ring: #d2afff; }
+body[data-accent="ice"] { --ring: #a8d8ff; }
+body, .home-shell { background: var(--hz-night); }
+.hero-art::after { background: linear-gradient(to bottom, rgba(10,16,32,.45) 0%, rgba(10,16,32,.02) 25%, rgba(10,16,32,.1) 55%,
+  rgba(10,16,32,.8) 84%, #0a1020 100%); }
+.brand, .selection-info strong, .watch-section h2, .settings-header h1, .browser-panel h1, .pairing-panel h1 {
+  font-family: "Horizon Wide", "Horizon", sans-serif; font-weight: 700; letter-spacing: 0; }
+.brand { letter-spacing: .1em; }
+.apps-section::before { content: ""; position: absolute; top: 0; left: 20px; right: 0; height: 3px; background: var(--hz-line); }
+@media (min-width: 701px) {
+  .selection-info { font-size: clamp(16px, 1.36vw, 28px); }
+  .clock { font-family: "Horizon Wide", sans-serif; font-size: clamp(16px, 1.36vw, 28px); }
+}
+.selection-info span::before { content: none; }
+.selection-info span { color: var(--hz-mist); }
+/* Calm tiles: the logos carry the color. */
+.tile-icon { background: var(--hz-shelf); transition: transform 130ms ease-out, border-color 90ms ease-out; }
+.app-tile.is-focused .tile-icon, .watch-card.is-focused .watch-card-art {
+  border-color: var(--ring); outline: 4px solid var(--ring); outline-offset: 3px; box-shadow: 0 10px 24px rgba(0,0,0,.6); }
+body[data-perf-profile="baseline"] .app-tile.is-focused .tile-icon { transform: scale(1.06); }
+.search-open.is-focused, .settings-open.is-focused, .settings-close.is-focused, .browser-close.is-focused, .pairing-actions button.is-focused {
+  color: var(--hz-night); background: var(--ring); border-color: var(--ring); outline: 3px solid var(--ring); outline-offset: 2px; box-shadow: none; }
+.settings-open.is-focused img { filter: none; }
+.settings-panel, .browser-panel, .pairing-panel { background: var(--hz-shelf); }
+.settings-eyebrow { display: none; }
+.setting-row.is-focused { color: var(--hz-night); background: var(--ring); border-color: var(--ring); }
+.setting-row.is-focused small, .setting-row.is-focused .setting-value, .setting-row.is-focused > span:last-child { color: var(--hz-night); }
+.setting-row.is-focused .setting-icon-slideshow { color: var(--hz-snow); }
+.setting-icon-accent::before { background: var(--ring); }

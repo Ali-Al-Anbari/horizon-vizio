@@ -209,8 +209,8 @@ html.lg-no-flex-gap .settings-category-card > * + * {
 }
 
 .lg-provider-option.is-selected {
-  border-color: rgba(138, 186, 255, 0.72);
-  background: rgba(28, 48, 76, 0.56);
+  border-color: var(--hz-accent);
+  background: rgba(var(--hz-accent-rgb), 0.14);
 }
 
 .lg-provider-option:focus,

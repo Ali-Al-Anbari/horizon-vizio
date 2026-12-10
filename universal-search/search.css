@@ -1,14 +1,14 @@
 :root {
   color-scheme: dark;
   font: 18px/1.42 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  color: #edf4ff;
+  color: #f1f1ee;
   background: #000000;
-  --surface: #0a111a;
-  --surface-raised: #121c2a;
+  --surface: #0f1012;
+  --surface-raised: #1a1b1d;
   --edge: rgba(255, 255, 255, 0.08);
-  --muted: #8fa0b5;
+  --muted: var(--hz-mist);
   --focus: #ffffff;
-  --aura-glow: 0 0 20px 3px rgba(56, 189, 248, 0.7), 0 12px 28px rgba(0, 0, 0, 0.85);
+  --aura-glow: 0 0 20px 3px rgba(255,255,255,0.45), 0 12px 28px rgba(0, 0, 0, 0.85);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-width: 320px; min-height: 100%; }
@@ -88,8 +88,8 @@ button:disabled { opacity: .45; cursor: default; }
   outline: 2px solid #ffffff;
   outline-offset: 1px;
   border-color: #ffffff;
-  background: rgba(56, 189, 248, 0.16);
-  box-shadow: 0 0 16px 2px rgba(56, 189, 248, 0.72);
+  background: rgba(255,255,255,0.16);
+  box-shadow: 0 0 16px 2px rgba(255,255,255,0.72);
 }
 .rail-action:focus img, .rail-action.is-focused img { opacity: 1; }
 
@@ -118,14 +118,14 @@ body.watch-active { overflow: hidden; --watch-gutter: clamp(145px, 9.5vw, 185px)
 body.watch-active .shell, body.watch-active .watch-content { height: 100vh; min-height: 0; }
 .watch-home { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 4px 12px 24px; scrollbar-width: thin; }
 .watch-hero { position: relative; min-height: clamp(270px, 36vh, 410px); display: flex; align-items: flex-end;
-  isolation: isolate; background: #111b27; border-radius: 8px; overflow: hidden; }
+  isolation: isolate; background: #191a1c; border-radius: 8px; overflow: hidden; }
 .watch-hero-art, .watch-hero-shade { position: absolute; inset: 0; pointer-events: none; }
 .watch-hero-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .watch-hero-art.is-poster img { object-fit: contain; object-position: right center; }
 .watch-hero-shade { background: linear-gradient(90deg, rgba(0,0,0,.96) 0%, rgba(0,0,0,.68) 38%, rgba(0,0,0,.1) 82%),
   linear-gradient(0deg, rgba(0,0,0,.7), transparent 60%); }
 .watch-hero-copy { position: relative; z-index: 1; width: min(690px, 70%); padding: clamp(24px, 3vw, 52px); }
-.watch-hero-eyebrow { margin: 0 0 6px; color: #cbd4dc; font-size: .75rem; letter-spacing: .22em; font-weight: 700; }
+.watch-hero-eyebrow { margin: 0 0 6px; color: #d2d3d5; font-size: .75rem; letter-spacing: .22em; font-weight: 700; }
 .watch-hero h1 { margin: 0; font-size: clamp(2rem, 3.3vw, 3.7rem); line-height: 1.06; letter-spacing: -.04em; }
 .watch-hero-context { min-height: 1.3em; margin: 12px 0 22px; color: #e0e4e8; font-size: .92rem; }
 .watch-hero-actions { display: flex; flex-wrap: wrap; gap: 14px; padding: 4px; }
@@ -139,11 +139,11 @@ body.watch-active .shell, body.watch-active .watch-content { height: 100vh; min-
   padding: 13px 9px 18px; scroll-behavior: smooth; scrollbar-width: thin; }
 .home-card { position: relative; display: block; flex: 0 0 clamp(190px, 16vw, 280px); min-width: 0; padding: 0;
   border: 0; background: transparent; color: #fff; text-align: left; }
-.home-card .poster-art { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 5px; background: #18222d; }
+.home-card .poster-art { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 5px; background: #202123; }
 .home-card .poster-art img { width: 100%; height: 100%; object-fit: cover; }
 .home-card strong, .home-card small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .home-card strong { margin-top: 8px; font-size: .94rem; }
-.home-card small { color: #aeb9c5; font-size: .76rem; }
+.home-card small { color: #b7b8ba; font-size: .76rem; }
 .home-card:focus .poster-art, .home-card.is-focused .poster-art { outline: 2px solid #fff; outline-offset: 3px; box-shadow: 0 0 14px rgba(255,255,255,.3); }
 .home-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,.3); }
 .home-progress-fill { display: block; height: 100%; background: #fff; }
@@ -165,7 +165,7 @@ body.watch-active .shell, body.watch-active .watch-content { height: 100vh; min-
   min-height: 3.2rem;
   padding: .2rem 0 .55rem 0;
   border: none;
-  border-bottom: 2px solid rgba(205, 231, 247, .72);
+  border-bottom: 2px solid rgba(255,255,255,.72);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
@@ -173,7 +173,7 @@ body.watch-active .shell, body.watch-active .watch-content { height: 100vh; min-
 }
 .search-field:focus-within {
   border-bottom-color: #fff;
-  box-shadow: 0 6px 9px -7px rgba(126, 204, 245, .68);
+  box-shadow: 0 6px 9px -7px rgba(255,255,255,.68);
 }
 .search-field img {
   width: 1.4rem;
@@ -228,7 +228,7 @@ body.watch-active .shell, body.watch-active .watch-content { height: 100vh; min-
 .filters button:focus, .filters button.is-focused {
   outline: 2px solid #ffffff;
   outline-offset: 1px;
-  box-shadow: 0 0 16px 2px rgba(56, 189, 248, 0.7);
+  box-shadow: 0 0 16px 2px rgba(255,255,255,0.7);
 }
 
 .status {
@@ -261,10 +261,10 @@ body.watch-active .shell, body.watch-active .watch-content { height: 100vh; min-
 }
 .keyboard-keys button:focus, .keyboard-keys button.is-focused {
   color: #ffffff;
-  background: rgba(56, 189, 248, 0.18);
+  background: rgba(255,255,255,0.18);
   border: 2px solid #ffffff;
   outline: none;
-  box-shadow: 0 0 16px 2px rgba(56, 189, 248, 0.8), 0 0 0 1px #38bdf8;
+  box-shadow: 0 0 16px 2px rgba(255,255,255,0.8), 0 0 0 1px #ffffff;
   font-weight: 700;
 }
 .keyboard-keys .wide {
@@ -327,8 +327,8 @@ body.watch-active .shell, body.watch-active .watch-content { height: 100vh; min-
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: .6rem;
-  background: #0d1520;
-  color: #dce9f5;
+  background: #131416;
+  color: #e6e7e9;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
   transition: box-shadow 90ms ease-out, border-color 90ms ease-out;
 }
@@ -359,7 +359,7 @@ body.watch-active .shell, body.watch-active .watch-content { height: 100vh; min-
   outline: 2px solid #ffffff;
   outline-offset: 3px;
   border-color: #ffffff;
-  box-shadow: 0 0 14px rgba(138, 186, 255, 0.45), 0 12px 26px rgba(0, 0, 0, .75);
+  box-shadow: 0 0 14px rgba(255,255,255,0.45), 0 12px 26px rgba(0, 0, 0, .75);
 }
 .poster-art img {
   width: 100%;
@@ -442,7 +442,7 @@ body.watch-active .shell, body.watch-active .watch-content { height: 100vh; min-
 .history-action-btn:focus, .history-action-btn.is-focused {
   outline: 2px solid #ffffff;
   outline-offset: 2px;
-  box-shadow: 0 0 14px rgba(138, 186, 255, 0.5);
+  box-shadow: 0 0 14px rgba(255,255,255,0.5);
   background: rgba(255, 255, 255, 0.22);
 }
 .history-section {
@@ -522,7 +522,7 @@ body.watch-active .shell, body.watch-active .watch-content { height: 100vh; min-
 .history-empty-btn:focus, .history-empty-btn.is-focused {
   outline: 2px solid #ffffff;
   outline-offset: 3px;
-  box-shadow: 0 0 16px rgba(138, 186, 255, 0.6);
+  box-shadow: 0 0 16px rgba(255,255,255,0.6);
   background: #ffffff;
 }
 
@@ -576,7 +576,7 @@ body.watch-active .shell, body.watch-active .watch-content { height: 100vh; min-
 .history-search-field:focus-within {
   border-color: #ffffff;
   background: rgba(255, 255, 255, 0.12);
-  box-shadow: 0 0 14px rgba(138, 186, 255, 0.45);
+  box-shadow: 0 0 14px rgba(255,255,255,0.45);
 }
 .history-search-field img {
   width: 16px;
@@ -695,7 +695,7 @@ body.episodes-active .topbar, body.episodes-active footer { display: none; }
 .detail-rec-card:focus, .detail-rec-card.is-focused {
   outline: 2px solid #fff;
   outline-offset: 2px;
-  box-shadow: 0 0 0 1px rgba(129, 211, 255, .92), 0 0 16px rgba(73, 174, 232, .58);
+  box-shadow: 0 0 0 1px rgba(255,255,255,.92), 0 0 16px rgba(255,255,255,.58);
 }
 
 /* Unified scrolling container across details & episodes */
@@ -814,7 +814,7 @@ body.episodes-active .topbar, body.episodes-active footer { display: none; }
 .detail-primary-progress-fill {
   display: block;
   height: 100%;
-  background: #0073e6;
+  background: var(--hz-accent);
 }
 
 .detail-actions .detail-secondary {
@@ -843,7 +843,7 @@ body.episodes-active .topbar, body.episodes-active footer { display: none; }
 .detail-actions .detail-feedback.is-focused {
   outline: 2px solid #fff;
   outline-offset: 2px;
-  box-shadow: 0 0 16px rgba(73, 174, 232, .58);
+  box-shadow: 0 0 16px rgba(255,255,255,.58);
 }
 .detail-feedback-icon,
 .detail-feedback-icon svg {
@@ -939,12 +939,12 @@ body.episodes-active .topbar, body.episodes-active footer { display: none; }
   transition: all 120ms ease-out;
 }
 .season-selector-btn:hover {
-  background: rgba(36, 42, 54, .85);
+  background: rgba(41, 42, 44, .85);
   border-color: rgba(255,255,255,.35);
 }
 .season-selector-btn:focus,
 .season-selector-btn.is-focused {
-  background: rgba(36, 42, 54, .95);
+  background: rgba(41, 42, 44, .95);
   border-color: #ffffff;
   outline: 2px solid #fff;
   outline-offset: 2px;
@@ -1109,7 +1109,7 @@ body.episodes-active .topbar, body.episodes-active footer { display: none; }
   overflow: hidden;
   border-radius: 6px;
   background: linear-gradient(135deg, #1b2027, #0e1217);
-  color: #bed5e4;
+  color: var(--hz-mist);
   font-size: 1.15rem;
 }
 .episode-art img {
@@ -1146,7 +1146,7 @@ body.episodes-active .topbar, body.episodes-active footer { display: none; }
 .episode-progress-fill {
   display: block;
   height: 100%;
-  background: #3a83f7;
+  background: var(--hz-accent);
 }
 .episode-list .episode-play strong {
   display: none;
@@ -1159,7 +1159,7 @@ body.episodes-active .topbar, body.episodes-active footer { display: none; }
   outline: 2px solid #ffffff;
   outline-offset: 2px;
   border-color: #ffffff;
-  box-shadow: 0 0 16px rgba(138, 186, 255, .55);
+  box-shadow: 0 0 16px rgba(255,255,255,.55);
   transform: scale(1.03) translateZ(0);
   z-index: 10;
 }
@@ -1210,7 +1210,7 @@ body.episodes-active .topbar, body.episodes-active footer { display: none; }
   background: transparent;
   transition: outline-color 90ms ease-out;
 }
-.episode-art { position: relative; display: grid; place-items: center; width: 100%; min-height: 130px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: .38rem; background: linear-gradient(135deg, #272b30, #13171c); color: #bed5e4; font-size: 1.45rem; }
+.episode-art { position: relative; display: grid; place-items: center; width: 100%; min-height: 130px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: .38rem; background: linear-gradient(135deg, #272b30, #13171c); color: var(--hz-mist); font-size: 1.45rem; }
 .episode-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.35); pointer-events: none; }
 .episode-progress-fill { display: block; height: 100%; background: #fff; }
 .episode-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -1283,7 +1283,7 @@ footer a { color: rgba(255, 255, 255, 0.85); }
 
 /* Watch home: the hero stays in place while the poster rows scroll below it. */
 .watch-wordmark { display: none; }
-body.watch-active .shell { display: block; position: relative; background: #090b12; }
+body.watch-active .shell { display: block; position: relative; background: var(--hz-night); }
 body.watch-active .watch-rail {
   position: fixed; left: clamp(14px, 1.5vw, 28px); top: 50%; transform: translateY(-50%);
   width: 54px; height: auto; min-height: 0; z-index: 5;
@@ -1297,13 +1297,13 @@ body.watch-active .rail-action { width: 52px; height: 52px; min-height: 52px; co
 body.watch-active .rail-action img { width: 25px; height: 25px; opacity: .94; }
 body.watch-active .rail-action .rail-label, body.watch-active .rail-action span { display: none; }
 body.watch-active .rail-action.is-current {
-  border-color: rgba(138, 186, 255, 0.7);
-  background: rgba(18, 30, 48, 0.58);
-  box-shadow: 0 0 12px rgba(138, 186, 255, 0.35);
+  border-color: rgba(var(--hz-accent-rgb),0.7);
+  background: rgba(28, 29, 31, 0.58);
+  box-shadow: 0 0 12px rgba(var(--hz-accent-rgb),0.35);
 }
 body.watch-active .rail-action:focus, body.watch-active .rail-action.is-focused {
   border-color: rgba(255,255,255,.9); outline: 1px solid rgba(255,255,255,.9); outline-offset: 2px;
-  background: rgba(24,38,60,.82); box-shadow: 0 0 12px rgba(138, 186, 255, .45);
+  background: rgba(36, 37, 39,.82); box-shadow: 0 0 12px rgba(255,255,255,.45);
   transform: scale(1.07);
 }
 body.watch-active .watch-content { position: relative; padding: 0; overflow: hidden; width: 100%; }
@@ -1329,13 +1329,13 @@ body.watch-active .filter-chip:hover {
   background: rgba(255,255,255,.1); color: #fff;
 }
 body.watch-active .filter-chip.is-active {
-  background: rgba(138,186,255,.18); border-color: rgba(138,186,255,.55); color: #fff;
+  background: rgba(var(--hz-accent-rgb),.18); border-color: rgba(var(--hz-accent-rgb),.55); color: #fff;
 }
 body.watch-active .filter-seed-chip {
-  font-weight: 600; border-color: rgba(138,186,255,.45); background: rgba(138,186,255,.18); color: #fff;
+  font-weight: 600; border-color: rgba(var(--hz-accent-rgb),.45); background: rgba(var(--hz-accent-rgb),.18); color: #fff;
 }
 body.watch-active .home-card .card-match-reason {
-  display: block; font-size: .74rem; color: #8abaff; margin-top: 2px;
+  display: block; font-size: .74rem; color: var(--hz-accent); margin-top: 2px;
   line-height: 1.25; height: 1.25em; overflow: hidden; white-space: nowrap;
   text-overflow: ellipsis; font-weight: 500;
 }
@@ -1344,8 +1344,8 @@ body.watch-active .detail-more-like-this svg {
 }
 body.watch-active .filter-chip:focus, body.watch-active .filter-chip.is-focused {
   outline: 2px solid rgba(255,255,255,.95); outline-offset: 2px;
-  border-color: rgba(138,186,255,.7); background: rgba(255,255,255,.2);
-  color: #fff; box-shadow: 0 0 12px rgba(138,186,255,.45);
+  border-color: rgba(255,255,255,.7); background: rgba(255,255,255,.2);
+  color: #fff; box-shadow: 0 0 12px rgba(255,255,255,.45);
 }
 body.watch-active .filter-clear-chip {
   color: #fca5a5; border-color: rgba(248,113,113,.35);
@@ -1356,33 +1356,33 @@ body.watch-active .filter-clear-chip:hover, body.watch-active .filter-clear-chip
 body.watch-active .watch-filter-menu {
   position: absolute; z-index: 100; top: clamp(82px, 10.5vh, 110px);
   left: var(--watch-gutter); min-width: 250px; max-width: 380px; max-height: 340px;
-  overflow-y: auto; overflow-x: hidden; background: rgba(11, 25, 42, .96); border: 1px solid rgba(138, 186, 255, .35);
+  overflow-y: auto; overflow-x: hidden; background: rgba(22, 23, 25, .96); border: 1px solid rgba(var(--hz-accent-rgb),.35);
   border-radius: 12px; padding: 8px; box-shadow: 0 16px 48px rgba(0,0,0,.85);
-  scrollbar-width: thin; scrollbar-color: rgba(138, 186, 255, .3) transparent;
+  scrollbar-width: thin; scrollbar-color: rgba(var(--hz-accent-rgb),.3) transparent;
 }
 body.watch-active .watch-filter-menu::-webkit-scrollbar { width: 5px; }
-body.watch-active .watch-filter-menu::-webkit-scrollbar-thumb { background: rgba(138, 186, 255, .3); border-radius: 4px; }
+body.watch-active .watch-filter-menu::-webkit-scrollbar-thumb { background: rgba(var(--hz-accent-rgb),.3); border-radius: 4px; }
 body.watch-active .watch-filter-menu[hidden] { display: none; }
 body.watch-active .filter-menu-option {
   display: flex; align-items: center; justify-content: space-between; width: 100%;
   margin: 3px 0; min-height: 44px; padding: 9px 14px; border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, .08); background: rgba(25, 28, 31, .6);
-  color: rgba(240, 244, 255, .88); font-size: clamp(15px, .95vw, 17px); font-weight: 500;
+  color: rgba(241, 241, 238, .88); font-size: clamp(15px, .95vw, 17px); font-weight: 500;
   cursor: pointer; text-align: left; box-sizing: border-box;
   transition: background 100ms ease, border-color 100ms ease, color 100ms ease, box-shadow 100ms ease;
 }
 body.watch-active .filter-menu-option:hover {
-  background: rgba(45, 55, 72, .75); border-color: rgba(255, 255, 255, .2); color: #fff;
+  background: rgba(53, 54, 56, .75); border-color: rgba(255, 255, 255, .2); color: #fff;
 }
 body.watch-active .filter-menu-option.is-selected {
-  border-color: rgba(138, 186, 255, .55); background: rgba(20, 42, 70, .7); color: #8abaff; font-weight: 600;
+  border-color: rgba(var(--hz-accent-rgb),.55); background: rgba(38, 39, 41, .7); color: var(--hz-accent); font-weight: 600;
 }
 body.watch-active .filter-menu-option.is-selected::after {
-  content: "✓"; font-size: 13px; color: #8abaff; font-weight: bold; margin-left: 8px;
+  content: "✓"; font-size: 13px; color: var(--hz-accent); font-weight: bold; margin-left: 8px;
 }
 body.watch-active .filter-menu-option:focus, body.watch-active .filter-menu-option.is-focused {
-  outline: 2px solid #fff; outline-offset: 1px; border-color: #8abaff; background: #1c3558;
-  color: #fff; box-shadow: 0 0 10px rgba(138, 186, 255, .5);
+  outline: 2px solid #fff; outline-offset: 1px; border-color: var(--hz-accent); background: #313234;
+  color: #fff; box-shadow: 0 0 10px rgba(255,255,255,.5);
 }
 body.watch-active .watch-filter-empty {
   padding: 40px var(--watch-gutter); color: rgba(255,255,255,.7); font-size: 1.05rem;
@@ -1394,7 +1394,7 @@ body.watch-active .filter-empty-btn {
   font-size: 0.92rem; cursor: pointer;
 }
 body.watch-active .filter-empty-btn:focus, body.watch-active .filter-empty-btn.is-focused {
-  outline: 2px solid #8abaff; outline-offset: 3px; background: rgba(255,255,255,.2);
+  outline: 2px solid var(--hz-accent); outline-offset: 3px; background: rgba(255,255,255,.2);
 }
 body.watch-active .watch-home-wordmark { position: absolute; z-index: 2; top: clamp(30px, 4.5vh, 54px);
   left: var(--watch-gutter); display: none; color: #fff; font-size: clamp(23px, 2vw, 32px);
@@ -1403,16 +1403,16 @@ body.watch-active .watch-home-wordmark small { display: block; text-align: cente
 body.watch-active .watch-home { --watch-hero-height: 59vh; --watch-row-fade: 64px;
   position: relative; padding: 0;
   height: 100vh; overflow: hidden; display: flex; flex-direction: column;
-  background: #090b12; }
+  background: var(--hz-night); }
 .watch-performance-panel { position: absolute; z-index: 20; top: 14px; right: 18px;
   max-width: min(44vw, 620px); margin: 0; padding: 14px 18px; white-space: pre-wrap;
   color: #fff; background: rgba(5, 9, 17, .88); border: 1px solid rgba(255,255,255,.25);
   border-radius: 8px; font: 15px/1.4 monospace; pointer-events: none; }
 body.watch-active .watch-home::after { content: ""; position: absolute; z-index: 2;
   top: calc(var(--watch-hero-height) - 1px); left: 0; right: 0; height: 2px;
-  background: #090b12; pointer-events: none; }
+  background: var(--hz-night); pointer-events: none; }
 body.watch-active .watch-home.has-row-scroll::after { height: calc(var(--watch-row-fade) + 1px);
-  background: linear-gradient(180deg, #090b12 0%, rgba(9,11,18,.9) 15%, rgba(9,11,18,.58) 48%, rgba(9,11,18,.2) 78%, transparent 100%); }
+  background: linear-gradient(180deg, var(--hz-night) 0%, rgba(var(--hz-night-rgb),.9) 15%, rgba(var(--hz-night-rgb),.58) 48%, rgba(var(--hz-night-rgb),.2) 78%, transparent 100%); }
 body.watch-active .watch-active-heading { position: absolute; z-index: 4; top: calc(var(--watch-hero-height) + 7px);
   left: var(--watch-gutter); right: var(--watch-gutter); margin: 0; color: #fff;
   font-size: clamp(24px, 1.9vw, 32px); line-height: 1.1; font-weight: 650;
@@ -1425,7 +1425,7 @@ body.watch-active .watch-rows-scroll { flex: 1; min-height: 0; width: 100%; over
   scroll-behavior: auto; scrollbar-width: none; overscroll-behavior: contain; }
 body.watch-active .watch-rows-scroll::-webkit-scrollbar { display: none; }
 body.watch-active .watch-hero { height: var(--watch-hero-height); min-height: var(--watch-hero-height); flex: none; display: block;
-  border-radius: 0; background: #090b12; overflow: hidden; }
+  border-radius: 0; background: var(--hz-night); overflow: hidden; }
 body.watch-active .watch-hero-art .home-art-layer { position: absolute; inset: 0; width: 100%; height: 100%;
   object-fit: cover; object-position: center 56%; opacity: 0; transition: opacity 420ms ease; }
 body.watch-active .watch-hero-art .home-art-layer.is-visible { opacity: 1; }
@@ -1438,7 +1438,7 @@ body.watch-active .watch-hero-art img { width: 100%; height: 100%; object-fit: c
 body.watch-active .watch-hero-art.is-poster img { object-fit: contain; object-position: 72% center; }
 body.watch-active .watch-hero-shade { inset: 0 0 -2px; background:
   linear-gradient(90deg, rgba(7,9,17,.8), rgba(7,9,17,.27) 38%, transparent 75%),
-  linear-gradient(0deg, #090b12 0%, rgba(9,11,18,.92) 5%, rgba(9,11,18,.57) 17%, transparent 47%); }
+  linear-gradient(0deg, var(--hz-night) 0%, rgba(var(--hz-night-rgb),.92) 5%, rgba(var(--hz-night-rgb),.57) 17%, transparent 47%); }
 body.watch-active .watch-hero-copy { width: min(860px, 75%); padding: clamp(122px, 14vh, 175px) 0 0 clamp(145px, 9.5vw, 185px); }
 body.watch-active .watch-hero h1 { font-size: clamp(34px, 2.6vw, 50px); font-weight: 500; line-height: 1.13;
   letter-spacing: .16em; text-transform: uppercase; text-shadow: 0 2px 18px rgba(0,0,0,.7);
@@ -1495,7 +1495,7 @@ body.watch-active .watch-home-row.is-virtualized .home-card-poster { width: clam
 body.watch-active .watch-home-row::-webkit-scrollbar { display: none; }
 body.watch-active .home-card { flex-basis: clamp(270px, 22vw, 430px); }
 body.watch-active .home-card .poster-art { display: block; aspect-ratio: 16 / 9; border: 0; border-radius: 10px;
-  background: #1c222c; box-shadow: 0 7px 18px rgba(0,0,0,.35); }
+  background: #202123; box-shadow: 0 7px 18px rgba(0,0,0,.35); }
 body.watch-active .home-card .poster-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
 body.watch-active .home-card:not(.home-card-poster) .poster-art::after { content: ""; position: absolute; inset: 30% 0 0;
   background: linear-gradient(0deg, rgba(0,0,0,.83), transparent); pointer-events: none; }
@@ -1506,9 +1506,9 @@ body.watch-active .home-progress { z-index: 2; left: 18px; right: 18px; bottom: 
   border-radius: 3px; background: rgba(255,255,255,.29); overflow: hidden; }
 body.watch-active .home-progress-fill { border-radius: 3px; }
 body.watch-active .home-card .art-fallback { position: absolute; inset: 0; display: grid; place-items: center;
-  margin: 0; padding: 15px; font-size: 1.1rem; background: #19232c; }
+  margin: 0; padding: 15px; font-size: 1.1rem; background: #212224; }
 body.watch-active .home-card:focus .poster-art, body.watch-active .home-card.is-focused .poster-art {
-  outline: 2px solid #fff; outline-offset: 3px; box-shadow: 0 0 13px rgba(255,255,255,.25), 0 0 10px rgba(146,197,255,.16), 0 8px 22px rgba(0,0,0,.7); }
+  outline: 2px solid #fff; outline-offset: 3px; box-shadow: 0 0 13px rgba(255,255,255,.25), 0 0 10px rgba(255,255,255,.16), 0 8px 22px rgba(0,0,0,.7); }
 body.watch-active .home-card-poster { flex-basis: clamp(154px, 11.5vw, 210px); }
 body.watch-active .home-card-poster .poster-art { aspect-ratio: 2 / 3; border-radius: 8px; }
 body.watch-active .home-card-poster .poster-art img { position: absolute; inset: 0; object-fit: cover; }
@@ -1552,7 +1552,7 @@ body.watch-desktop-pointer.settings-active .watch-content { height: 100vh; min-h
 .settings-category-card:focus, .settings-category-card.is-focused {
   outline: 2px solid #ffffff;
   outline-offset: 3px;
-  box-shadow: 0 0 16px rgba(138, 186, 255, 0.45);
+  box-shadow: 0 0 16px rgba(255,255,255,0.45);
   background: rgba(255, 255, 255, 0.11);
   border-color: rgba(255, 255, 255, 0.3);
 }
@@ -1562,8 +1562,8 @@ body.watch-desktop-pointer.settings-active .watch-content { height: 100vh; min-h
   width: 46px;
   height: 46px;
   border-radius: 11px;
-  background: rgba(138, 186, 255, 0.1);
-  color: #8abcff;
+  background: rgba(var(--hz-accent-rgb),0.1);
+  color: var(--hz-accent);
   flex-shrink: 0;
 }
 .settings-cat-info {
@@ -1585,7 +1585,7 @@ body.watch-desktop-pointer.settings-active .watch-content { height: 100vh; min-h
 .settings-cat-summary {
   display: inline-block;
   font-size: 12.5px;
-  color: #8abcff;
+  color: var(--hz-accent);
   font-weight: 500;
 }
 .settings-cat-arrow {
@@ -1648,7 +1648,7 @@ body.watch-desktop-pointer.settings-active .watch-content { height: 100vh; min-h
 .settings-entry button:focus, .settings-entry button.is-focused, .settings-credits a:focus {
   outline: 2px solid #fff;
   outline-offset: 2px;
-  box-shadow: 0 0 14px rgba(138, 186, 255, 0.45);
+  box-shadow: 0 0 14px rgba(255,255,255,0.45);
   background: rgba(255, 255, 255, 0.2);
   border-color: #fff;
 }
@@ -1681,8 +1681,8 @@ body.watch-desktop-pointer.settings-active .watch-content { height: 100vh; min-h
   display: inline-block;
   padding: 4px 12px;
   border-radius: 100px;
-  background: rgba(138, 186, 255, 0.14);
-  color: #8abcff;
+  background: rgba(var(--hz-accent-rgb),0.14);
+  color: var(--hz-accent);
   font-size: 0.82rem;
   font-weight: 600;
   white-space: nowrap;
@@ -1720,8 +1720,8 @@ body.watch-desktop-pointer.settings-active .watch-content { height: 100vh; min-h
   line-height: 1.2;
 }
 .settings-entry button.settings-option-btn.is-selected {
-  background: rgba(138, 186, 255, 0.18);
-  border-color: #8abcff;
+  background: rgba(var(--hz-accent-rgb),0.18);
+  border-color: var(--hz-accent);
 }
 .settings-entry button.settings-option-btn.is-selected::after {
   content: "✓";
@@ -1730,10 +1730,10 @@ body.watch-desktop-pointer.settings-active .watch-content { height: 100vh; min-h
   right: 10px;
   font-size: 0.82rem;
   font-weight: 700;
-  color: #8abcff;
+  color: var(--hz-accent);
 }
 .settings-entry button.settings-option-btn.is-selected small {
-  color: rgba(216, 232, 255, 0.9);
+  color: rgba(var(--hz-snow-rgb),0.9);
 }
 .settings-entry button.settings-option-btn:focus,
 .settings-entry button.settings-option-btn.is-focused {
@@ -1742,7 +1742,7 @@ body.watch-desktop-pointer.settings-active .watch-content { height: 100vh; min-h
 }
 .settings-entry button.settings-option-btn.is-selected:focus,
 .settings-entry button.settings-option-btn.is-selected.is-focused {
-  background: rgba(138, 186, 255, 0.3);
+  background: rgba(255,255,255,0.3);
   border-color: #ffffff;
 }
 .settings-entry button.settings-option-btn.is-selected:focus::after,
@@ -1765,7 +1765,7 @@ body.watch-desktop-pointer.settings-active .watch-content { height: 100vh; min-h
 .settings-history-item:focus, .settings-history-item.is-focused {
   outline: 2px solid #fff;
   outline-offset: 2px;
-  box-shadow: 0 0 14px rgba(138, 186, 255, 0.45);
+  box-shadow: 0 0 14px rgba(255,255,255,0.45);
   background: rgba(255, 255, 255, 0.16);
   border-color: #fff;
 }
@@ -1808,7 +1808,7 @@ body.watch-desktop-pointer.settings-active .watch-content { height: 100vh; min-h
 .settings-history-actions-buttons button:focus, .settings-history-actions-buttons button.is-focused {
   outline: 2px solid #fff;
   outline-offset: 2px;
-  box-shadow: 0 0 14px rgba(138, 186, 255, 0.45);
+  box-shadow: 0 0 14px rgba(255,255,255,0.45);
   background: rgba(255, 255, 255, 0.2);
   border-color: #fff;
 }
@@ -1835,8 +1835,8 @@ body.watch-desktop-pointer.settings-active .watch-content { height: 100vh; min-h
   display: inline-block;
   padding: 3px 10px;
   border-radius: 100px;
-  background: rgba(138, 186, 255, 0.15);
-  color: #8abcff;
+  background: rgba(var(--hz-accent-rgb),0.15);
+  color: var(--hz-accent);
   font-size: 12px;
   font-weight: 600;
   margin: 8px 0 12px;
@@ -1869,12 +1869,12 @@ body.watch-active.watch-desktop-pointer .watch-home { --watch-hero-height: 52vh;
 @media (hover: hover) and (pointer: fine) {
   body.watch-desktop-pointer .home-card:hover .poster-art,
   body.watch-desktop-pointer .poster-card:hover .poster-art {
-    outline: 2px solid rgba(221,237,255,.88); outline-offset: 3px;
-    box-shadow: 0 0 9px rgba(146,197,255,.22);
+    outline: 2px solid rgba(241, 241, 238,.88); outline-offset: 3px;
+    box-shadow: 0 0 9px rgba(255,255,255,.22);
   }
   body.watch-desktop-pointer .home-card.is-focused:hover .poster-art,
   body.watch-desktop-pointer .poster-card.is-focused:hover .poster-art {
-    box-shadow: 0 0 13px rgba(255,255,255,.25), 0 0 10px rgba(146,197,255,.16), 0 8px 22px rgba(0,0,0,.7);
+    box-shadow: 0 0 13px rgba(255,255,255,.25), 0 0 10px rgba(255,255,255,.16), 0 8px 22px rgba(0,0,0,.7);
   }
 }
 

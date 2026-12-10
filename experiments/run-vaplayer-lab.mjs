@@ -55,7 +55,7 @@ export async function startVAplayerLab({ enabled = false, port = 8801, subtitleD
   });
   await new Promise((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", resolve); });
   origin = "http://" + hostname + ":" + server.address().port;
-  return { origin, close() { return new Promise(resolve => server.close(resolve)); } };
+  return { origin, close() { return new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }); } };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

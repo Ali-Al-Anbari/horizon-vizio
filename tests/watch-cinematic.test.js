@@ -7,22 +7,6 @@ const request = path => new Request("https://watch.example" + path, {
   headers: { "cf-connecting-ip": "cinematic-tests" },
 });
 
-test("trailer metadata accepts official trailers and prefers the requested language", async () => {
-  const official = { site: "YouTube", type: "Trailer", official: true };
-  const fetch = async url => {
-    assert.match(url, /\/tv\/2190\/videos\?language=ar/);
-    return Response.json({ results: [
-      { ...official, key: "abcdeABCDE_", iso_639_1: "en" },
-      { ...official, key: "abcdeABCDE-", iso_639_1: "ar", official: false },
-      { ...official, key: "abcdefghijk", iso_639_1: "ar", type: "Teaser" },
-      { ...official, key: "not/a/video", iso_639_1: "ar" },
-      { ...official, key: "ABCDE_12345", iso_639_1: "ar" },
-    ] });
-  };
-  const response = await api(request("/api/trailer/tv/2190?language=ar"), env, { fetch });
-  assert.deepEqual(await response.json(), { youtubeId: "ABCDE_12345" });
-});
-
 test("skip data checks title, episode and unshifted duration match with adequate confidence", async () => {
   const exact = { start_ms: 15000, end_ms: 40000, match: "exact", offset_ms: 0, adjusted: false, confidence: 0.9 };
   let reply = { imdb_id: "tt0121955", season: 13, episode: 2, segments: { intro: exact, recap: null } };

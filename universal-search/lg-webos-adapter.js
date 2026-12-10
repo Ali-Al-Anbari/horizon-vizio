@@ -79,37 +79,28 @@
     ytApiPromise = new Promise(function (resolve, reject) {
       var prev = root.onYouTubeIframeAPIReady;
       var settled = false;
-      var script = doc.createElement("script");
-      function finish(error) {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        if (root.onYouTubeIframeAPIReady === ready) root.onYouTubeIframeAPIReady = prev;
-        script.onerror = null;
-        if (error) { script.remove(); reject(new Error(error)); }
-        else resolve(root.YT);
-      }
       var timer = setTimeout(function () {
-        finish("YouTube IFrame API timed out");
+        if (!settled) { settled = true; reject(new Error("YouTube IFrame API timed out")); }
       }, 8000);
-      function ready() {
+      root.onYouTubeIframeAPIReady = function () {
         if (typeof prev === "function") { try { prev(); } catch (_e) {} }
-        finish(root.YT && root.YT.Player ? null : "YT.Player missing");
-      }
-      root.onYouTubeIframeAPIReady = ready;
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          if (root.YT && root.YT.Player) resolve(root.YT);
+          else reject(new Error("YT.Player missing"));
+        }
+      };
+      var script = doc.createElement("script");
       script.src = "https://www.youtube.com/iframe_api";
       script.async = true;
       script.onerror = function () {
-        finish("Failed to load YouTube IFrame API");
+        if (!settled) { settled = true; clearTimeout(timer); reject(new Error("Failed to load YouTube IFrame API")); }
       };
       (doc.head || doc.body || doc.documentElement).appendChild(script);
-    }).catch(function (error) {
-      ytApiPromise = null;
-      throw error;
     });
     return ytApiPromise;
   }
-  root.HorizonLoadYouTubeApi = loadYouTubeApi;
 
   var hlsLibPromise = null;
   function loadHlsLibrary(doc) {

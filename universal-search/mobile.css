@@ -124,7 +124,6 @@ html.hz-mobile body.watch-active .watch-hero-context { margin-top: 10px; font-si
   white-space: normal; max-height: none; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
 html.hz-mobile body.watch-active .watch-hero-description { margin-top: 8px; max-width: 560px; font-size: 14px; line-height: 1.42;
   color: rgba(255,255,255,.74); -webkit-line-clamp: 3; }
-html.hz-mobile .watch-hero-trailer-credit { font-size: 10px; }
 html.hz-mobile body.watch-active .watch-home-section { margin-top: 26px; }
 html.hz-mobile body.watch-active .watch-home-section.is-first-visible { margin-top: 6px; }
 html.hz-mobile body.watch-active .watch-home-section h2 {

@@ -14,10 +14,10 @@
   <meta name="apple-mobile-web-app-title" content="Horizon" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <script src="mobile.js?v=m3"></script>
-  <link rel="stylesheet" href="search.css?v=phase4a-9" />
+  <link rel="stylesheet" href="search.css?v=phase4a-10" />
   <link rel="stylesheet" href="lg-webos-compat.css?v=lg-2" />
   <link rel="stylesheet" href="horizon-video-lab-controls.css?v=vl-4" />
-  <link rel="stylesheet" href="mobile.css?v=m3" />
+  <link rel="stylesheet" href="mobile.css?v=m4" />
   <script src="lg-compat.js?v=lg-2" defer></script>
   <script src="history-sections.js?v=sec-4" defer></script>
   <script src="core.js?v=lg-relay-9" defer></script>
@@ -30,10 +30,9 @@
   <script src="arabic-search-engine.js?v=ar-3" defer></script>
   <script src="arabic-catalog.js?v=lg-4" defer></script>
   <script src="arabic-providers.js?v=lg-7" defer></script>
-  <script src="watch-i18n.js?v=4" defer></script>
-  <script src="lg-webos-adapter.js?v=lg-18" defer></script>
-  <script src="detail-trailer.js?v=3" defer></script>
-  <script src="search.js?v=phase4a-16" defer></script>
+  <script src="watch-i18n.js?v=5" defer></script>
+  <script src="lg-webos-adapter.js?v=lg-19" defer></script>
+  <script src="search.js?v=phase4a-18" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -70,13 +69,11 @@
         </div>
         <span class="watch-home-wordmark" aria-hidden="true" hidden>HORIZON<small>WATCH</small></span>
         <div id="watch-hero-art" class="watch-hero-art" aria-hidden="true"></div>
-        <div id="watch-hero-trailer" class="watch-hero-trailer" aria-hidden="true"></div>
         <div class="watch-hero-shade" aria-hidden="true"></div>
         <div id="watch-hero-copy" class="watch-hero-copy">
           <h1 id="watch-hero-title"></h1>
           <p id="watch-hero-context" class="watch-hero-context"></p>
           <p id="watch-hero-description" class="watch-hero-description"></p>
-          <span id="trailer-credit" class="watch-hero-trailer-credit" hidden>Trailer © Blender Foundation | durian.blender.org (CC BY 3.0)</span>
         </div>
       </div>
       <h2 id="watch-active-heading" class="watch-active-heading" aria-hidden="true" hidden></h2>
@@ -388,8 +385,6 @@
             <h3>Hero Preview</h3>
             <div class="settings-list">
               <div class="settings-entry"><span>Hero Update Delay<small>Delay before updating backdrop when moving across posters.</small></span><button id="settings-hero-delay" data-focus type="button"></button></div>
-              <div class="settings-entry"><span>Trailer Autoplay<small>Play available official trailers in the Watch hero after 2 seconds.</small></span><button id="settings-trailer-autoplay" aria-label="Trailer Autoplay" data-focus type="button"></button></div>
-              <div class="settings-entry" id="settings-trailer-audio-row"><span>Trailer Audio<small>Play trailer audio when allowed by the browser.</small></span><button id="settings-trailer-audio" aria-label="Trailer Audio" data-focus type="button"></button></div>
             </div>
             <h3 style="margin-top:20px;">Playback</h3>
             <div class="settings-list">

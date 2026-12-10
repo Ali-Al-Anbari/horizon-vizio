@@ -1122,21 +1122,9 @@ export async function api(request, env, options = {}) {
   } else {
     const parts = url.pathname.split("/");
     const kind = parts[2], type = parts[3], id = positive(parts[4]);
-    if ((kind !== "trailer" && url.search) || !id || !TYPES.has(type) || parts.length !== (kind === "season" ? 6 : 5))
+    if (url.search || !id || !TYPES.has(type) || parts.length !== (kind === "season" ? 6 : 5))
       return json(400, { error: "invalid_route" });
     if (kind === "title") { path = `/${type}/${id}?language=en-US&append_to_response=${type === "tv" ? "external_ids,credits,content_ratings" : "credits,release_dates"}`; shape = value => detail(value, type); ttl = 1800; }
-    else if (kind === "trailer") {
-      if (url.search && url.search !== "?language=ar") return json(400, { error: "invalid_query" });
-      const language = url.search ? "ar" : "en";
-      path = `/${type}/${id}/videos?language=${language}&include_video_language=${language},en`;
-      shape = value => {
-        const candidates = (Array.isArray(value.results) ? value.results : []).filter(video =>
-          video?.site === "YouTube" && video.type === "Trailer" && video.official === true
-          && /^[A-Za-z0-9_-]{11}$/.test(video.key));
-        return { youtubeId: (candidates.find(video => video.iso_639_1 === language) || candidates[0])?.key || null };
-      };
-      ttl = 1800;
-    }
     else if (kind === "providers") { path = `/${type}/${id}/watch/providers`; shape = value => providers(value, type, id); ttl = 900; }
     else if (kind === "season" && type === "tv") {
       const number = positive(parts[5], 100);

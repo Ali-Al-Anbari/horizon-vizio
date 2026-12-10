@@ -7,7 +7,7 @@ A mobile presentation of the existing Horizon Watch app. It adds no product feat
 - `universal-search/mobile.js` runs synchronously in `<head>`. It adds `html.hz-mobile` when the device is not a TV (`Vizio|SmartCast|webOS|NetCast|Tizen|…` UA, `?lg=1`) **and** either the primary pointer is coarse (and not fine) or the UA is iPhone/iPad/Android. Landscape phones stay on the mobile UI.
 - Before `search.js` binds anything, it moves existing nodes: the hero goes into the row scroller so it scrolls away, and TV Shows/Movies/Discover go into a top tab strip with a "For You" chip that clicks the existing Home button. Listeners move with the nodes.
 - `universal-search/mobile.css`: every rule is scoped to `html.hz-mobile`. The existing rail becomes the bottom tab bar (Home, Search, History, Settings).
-- `search.js`: a `mobileUi` flag (false on TV and desktop) turns on the existing pointer paths (native keyboard, browser History/Back), swipeable rows instead of the remote carousel, no programmatic scroll jumps on tap, trailers only while the hero is visible, a tappable hero, and the synopsis shown in each episode row.
+- `search.js`: a `mobileUi` flag (false on TV and desktop) turns on the existing pointer paths (native keyboard, browser History/Back), swipeable rows instead of the remote carousel, no programmatic scroll jumps on tap, a tappable hero, and the synopsis shown in each episode row.
 - Players: Video Lab overlay (`touchWatch`) and the in-page Arabic player. A tap shows or hides the controls, and the controls are laid out for touch.
 
 ## Existing feature inventory → mobile parity
@@ -22,9 +22,8 @@ A mobile presentation of the existing Horizon Watch app. It adds no product feat
 | Details (static artwork), actions (Play/Continue/Start Over/Episodes/More Like This/Love It/Not Interested), facts, providers | Artwork fixed at the top, content scrolls over it; full-width primary action |
 | Seasons and episodes, progress marks | Season menu plus a vertical episode list (thumbnail, title, date, synopsis); 2 columns on tablet |
 | Search (All/Movies/TV filters) | Sticky field with the native keyboard (TV on-screen keyboard hidden) |
-| Settings (Appearance, Browsing incl. trailer autoplay/audio, Library incl. English/Arabic switch, About) | Same panels, touch sizing |
+| Settings (Appearance, Browsing, Library incl. English/Arabic switch, About) | Same panels, touch sizing |
 | English/Arabic libraries | Localized tabs and nav; letter-spacing removed for Arabic joining |
-| Trailer previews (hero) | Play after 2s only while the hero is on screen; stop when it scrolls away or the view changes |
 | Playback (VidBolt overlay): seek, play/pause, prev/next, episode list, provider switch, recover, subtitles, audio language, fullscreen, exit | Tap toggles controls; touch-sized action row; Exit top-left; menus as bottom sheets |
 | Independent subtitles + timing offset | Arrow-key-only before. On touch, the outer thirds of the timing button nudge −/+0.5s and the center resets (same `adjust()` / `resetOffset()`) |
 | Arabic in-page player (HLS/MP4/YouTube), relay pairing card | Tap toggles controls (taps don't reliably emit `pointermove` on iOS) |
@@ -52,7 +51,6 @@ Modeled on Velune (manifest + precache + skip-waiting), hand-written because Hor
 - **Viewports** 375×667, 390×844, 430×932, 844×390 landscape and 768×1024 all get the mobile UI. At 1920×1080 with the Vizio UA and with a desktop UA: no `hz-mobile`, no tabs, no SW, and the rail and hero are unchanged.
 - **Functional checks:** hero tap → details; browser Back → home; native touch swipe on rows; tab chips including the mirrored For You; native-keyboard search → result → details → Back keeps the query; filter bottom sheet; season menu; Arabic home → details → in-page player.
 - **Players:** tap hide/show on both players. Subtitle timing: right +0.5 → +1.0, left → +0.5, center → 0.0.
-- **Trailer spy:** starts while the hero is visible, stops when it is scrolled away, restarts when it returns, stops on opening details. Details have no iframes.
 - **PWA:**
   - The manifest parses with no errors, and Chromium reports no installability errors except "in-incognito", which is the test context.
   - The SW controls the page, and the cache holds only same-origin static files.
@@ -68,7 +66,7 @@ Screenshots are in `artifacts/horizon-mobile/`.
 
 ## Needs physical devices
 
-- iPhone Safari and Add to Home Screen: standalone launch, status bar overlay, safe areas, `100dvh`, swipe-back, and muted trailer autoplay.
+- iPhone Safari and Add to Home Screen: standalone launch, status bar overlay, safe areas, `100dvh`, swipe-back.
 - Android Chrome: the install prompt, the maskable icon crop, and the back gesture.
 - WebKit was not run (no Playwright WebKit build installed).
 - Playback: see "Mobile playback" below for the short iPhone check.
@@ -163,4 +161,4 @@ npx wrangler deploy --config wrangler.universal-search-preview.jsonc   # Watch +
 - **Timeline:** desktop and touch can click, tap or drag it; one seek on release through the existing provider paths. TV D-pad is unchanged.
 - **Details overlap:** the TV rule `.detail-information { transform: translateY(120px) }` is reset on mobile.
 - **Bottom nav:** `mobile.js` returns a left-over document scroll offset to 0 once no field is focused. Not yet verified on an iPhone.
-- **Dynamic Island:** the media indicator is iOS's own activity for the playing video; left unchanged. Hero trailers are destroyed before launch.
+- **Dynamic Island:** the media indicator is iOS's own activity for the playing video; left unchanged.

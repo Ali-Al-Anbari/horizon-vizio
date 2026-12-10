@@ -1,5 +1,5 @@
 // Horizon Watch service worker. Registered only by mobile.js on phones and tablets, never on TVs.
-// Caches same-origin static app files only: never /api/*, cross-origin artwork, trailers, tickets or video.
+// Caches same-origin static app files only: never /api/*, cross-origin artwork, tickets or video.
 "use strict";
 var VERSION = "horizon-watch-m4";
 var SHELL = ["/offline.html", "/icons/horizon-mark.svg", "/icons/icon-192.png?v=2", "/manifest.webmanifest"];

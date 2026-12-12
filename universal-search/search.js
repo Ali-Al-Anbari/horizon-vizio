@@ -190,6 +190,10 @@
       }
       return ["continue", "top", "because", "trending", "gems", "explore"];
     }
+    function resultCount(count, total) {
+      if (total > count) return "Showing " + count + " of " + total + " results";
+      return count === 1 && contentLibrary === "standard" ? "1 result" : count + " results";
+    }
     function shortQueryHint() {
       // Phones have no OK key.
       return root.HorizonWatchMobile && root.HorizonWatchMobile.enabled ? "Enter at least two characters to search."
@@ -328,6 +332,7 @@
       doc.body.classList.toggle("details-active", name === "details" || name === "episodes");
       doc.body.classList.toggle("episodes-active", name === "episodes");
       doc.body.classList.toggle("settings-active", name === "settings");
+      doc.body.classList.toggle("history-active", name === "history" && contentLibrary === "standard" && !mobileUi);
       doc.body.classList.toggle("watch-active", name === "watch");
       if (name !== "watch") get("watch-active-heading").hidden = true;
       syncRail();
@@ -357,7 +362,7 @@
       restoringHistory = false;
       if (target === "watch") { renderHomepage(); focusHomeTarget(); }
       else if (target === "search") focusSelectedResult();
-      else if (target === "history") { renderHistory(); focus(get("history-back")); }
+      else if (target === "history") { renderHistory(); focusHistoryHeader(); }
       else if (target === "settings") { renderSettings(); focus(get("settings-toggle")); }
       else if (target === "episodes") focus(get("episodes-back"));
       else focus(get("details-back"));
@@ -475,7 +480,8 @@
       if (watchPerformance) watchPerformance.focusApplied();
       var seasonStrip = element.closest("#seasons");
       var episodeScroll = element.closest("#episode-list");
-      var resultScroll = element.closest("#results, #history-list, #settings-view");
+      var resultScroll = state.view === "history" && doc.body.classList.contains("history-active")
+        ? element.closest("#history-view") : element.closest("#results, #history-list, #settings-view");
       var homeScroll = element.closest(".watch-home-row");
       if (seasonStrip) {
         revealInScroller(element, seasonStrip, true, 14);
@@ -1339,9 +1345,13 @@
       }
     }
     function homeContext(row) {
-      return row.type === "tv" ? localize("S" + row.season + " E" + row.episode)
+      var identity = row.type === "tv" ? localize("S" + row.season + " E" + row.episode)
         + (row.episodeTitle ? " · " + row.episodeTitle : (row.isNextUnwatched ? " · " + localize("Ready to start") : ""))
         : localize("Movie");
+      var progress = row.progress;
+      if (contentLibrary !== "standard" || mobileUi || !progress || progress.completed
+          || progress.position <= 0 || progress.position >= progress.duration) return identity;
+      return identity + " · " + Math.ceil((progress.duration - progress.position) / 60) + " min left";
     }
     function homeDetail(row) {
       var key = row.type + ":" + row.id;
@@ -2120,6 +2130,15 @@
           return !section.hidden && activeOrder.indexOf(group) >= 0 && homeRowButtons(group).length;
         }).map(function (section) { return section.id.slice(6, -8); });
       get("watch-view").classList.toggle("is-empty", !first);
+      // A tab can change while focus stays on the rail, before its rows arrive.
+      if (contentLibrary === "standard" && !mobileUi && state.view === "watch"
+          && visibleRowGroups.indexOf("continue") < 0) {
+        var saved = tabLastContent[state.watchTab];
+        var target = saved && visibleRowGroups.indexOf(saved.group) >= 0 && resolveHomeSelection(saved);
+        var preview = target || firstHomeButton();
+        homeDefaultEntry = preview ? preview.homeEntry : null;
+        if (!doc.activeElement.homeEntry && homeDefaultEntry !== homeHeroRequestedEntry) showHomeHero(homeDefaultEntry);
+      }
       // Recommendation rows are often built while their destination is hidden.
       // Measure and attach the complete visible window only after revealing it,
       // before the browser paints or the first D-pad input can reach the row.
@@ -2653,7 +2672,7 @@
         return;
       }
       if (state.detailSource === "history") {
-        state.detailSource = "search"; setView("history"); renderHistory(); focus(get("history-back")); return;
+        state.detailSource = "search"; setView("history"); renderHistory(); focusHistoryHeader(); return;
       }
       setView("search"); focusSelectedResult(); saveView();
     }
@@ -2681,7 +2700,7 @@
         renderResults(cached.rows);
         if (cached.hasMore) appendLoadMoreButton(cached.totalResults, 2);
         text("search-status", cached.rows.length
-          ? (cached.totalResults > cached.rows.length ? ("Showing " + cached.rows.length + " of " + cached.totalResults + " results") : (cached.rows.length + " results"))
+          ? resultCount(cached.rows.length, cached.totalResults)
           : "No titles found.");
         return;
       }
@@ -2708,7 +2727,7 @@
           }
           if (hasMore) appendLoadMoreButton(totalResults, page + 1);
           text("search-status", rows.length
-            ? (totalResults > rows.length ? ("Showing " + rows.length + " of " + totalResults + " results") : (rows.length + " results"))
+            ? resultCount(rows.length, totalResults)
             : "No titles found.");
         }, function (error) {
           if (disposed || token !== searchToken || error.name === "AbortError") return;
@@ -3198,11 +3217,15 @@
       renderHistory();
       focus(get("history-view-all"));
     }
+    function focusHistoryHeader() {
+      focus(get(doc.body.classList.contains("history-active") && !get("history-empty").hidden
+        ? "history-empty-action" : "history-back"));
+    }
     function showHistory() {
       state.previousView = state.view === "history" ? state.previousView : state.view;
       state.historyMode = "overview";
       clearPending = false; get("history-clear").textContent = localize("Clear History");
-      setView("history"); renderHistory(); focus(get("history-back"));
+      setView("history"); renderHistory(); focusHistoryHeader();
     }
     function leaveHistory() {
       clearPending = false; get("history-clear").textContent = localize("Clear History");
@@ -3709,13 +3732,19 @@
       card.episodeData = ep;
       var artwork = doc.createElement("span");
       artwork.className = "episode-art";
-      artwork.textContent = "Episode " + ep.number;
-      if (ep.still) {
-        var still = poster(ep.still, "backdrop");
-        still.alt = "";
+      var numbered = contentLibrary === "standard" && !mobileUi;
+      var fallback = numbered ? (ep.number < 10 ? "0" : "") + ep.number : "Episode " + ep.number;
+      artwork.textContent = fallback;
+      var still = ep.still && poster(ep.still, "backdrop");
+      if (still) {
         still.addEventListener("error", function () {
-          still.remove(); artwork.textContent = "Episode " + ep.number;
-          syncStartedMarks();
+          if (numbered) {
+            // Keep the badge and progress bar attached when a thumbnail fails.
+            artwork.replaceChild(doc.createTextNode(fallback), still);
+          } else {
+            still.remove(); artwork.textContent = fallback;
+            syncStartedMarks();
+          }
         });
         artwork.replaceChildren(still);
       }
@@ -4004,6 +4033,7 @@
         }
       }
       if (state.view === "history") {
+        var cols = doc.body.classList.contains("history-active") ? 6 : 5;
         if (state.historyMode === "all") {
           var allToolbar = [
             get("history-all-back"),
@@ -4033,7 +4063,6 @@
             return;
           }
           if (cIdx >= 0) {
-            var cols = 5;
             if (key === "ArrowLeft") {
               if (cIdx % cols === 0) focus(get("history-toggle"));
               else focus(allCards[cIdx - 1]);
@@ -4080,7 +4109,6 @@
             return;
           }
           if (lIdx >= 0) {
-            var cols = 5;
             if (key === "ArrowLeft") {
               if (lIdx % cols === 0) focus(get("history-toggle"));
               else focus(listCards[lIdx - 1]);
@@ -4748,7 +4776,9 @@
     get("history-clear").addEventListener("click", function () {
       if (!clearPending) { clearPending = true; this.textContent = localize("Confirm clear history"); return; }
       core.clearHistory(local); clearPending = false; this.textContent = localize("Clear History");
-      renderHistory(); syncStartedMarks(); focus(this);
+      renderHistory(); syncStartedMarks();
+      if (doc.body.classList.contains("history-active")) focusHistoryHeader();
+      else focus(this);
     });
     get("details-back").addEventListener("click", function () { returnWithinWatch(backToResults); });
     get("episodes-back").addEventListener("click", function () { returnWithinWatch(backToDetails); });

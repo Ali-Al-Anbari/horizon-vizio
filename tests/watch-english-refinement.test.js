@@ -624,3 +624,12 @@ test("Cinematic control masking: player-shell.controls-open stays synchronized w
     assert.equal(shell.classList.contains("is-quick-pause"), false, `${spec.id}: dispose clears is-quick-pause`);
   }
 });
+
+test("Watch movie captions and hour-long timelines agree with confirmed playback", () => {
+  const app = createOverlayHarness({ search: "?type=movie&id=550&name=Fight+Club&from=search&provider=vidbolt" });
+  app.get("player-frame").fire("load");
+  app.message({ type: "timeupdate", time: 3607, duration: 10140 }, "https://vidbolt.xyz");
+  assert.equal(app.get("episode-caption").textContent, "Movie");
+  assert.equal(app.get("timeline-current").textContent, "1:00:07");
+  assert.equal(app.get("timeline-duration").textContent, "2:49:00");
+});

@@ -69,6 +69,7 @@ try {
   await navigate(base);
   await evaluate("localStorage.clear(); sessionStorage.clear()");
   const cleanUrl = new URL(base); cleanUrl.searchParams.set("run", String(Date.now()));
+  cleanUrl.searchParams.set("rec-fail", "1"); // Exercise the empty state even when the mock supplies trending titles.
   await navigate(cleanUrl.href, true);
   assert.equal(await evaluate("document.title"), "Horizon Watch");
   assert.equal(await evaluate("document.querySelector('#watch-hero-title').textContent"), "Find your next watch");
@@ -150,7 +151,7 @@ try {
   assert.equal(await evaluate("document.activeElement.id"),
     await evaluate("matchMedia('(pointer: fine)').matches") ? "" : "query");
   await evaluate("document.querySelector('#query').value='South'; document.querySelector('#query').dispatchEvent(new Event('input',{bubbles:true}));");
-  await until("document.querySelector('#search-status').textContent === '1 results' && document.querySelectorAll('#results button').length === 1", "TV search results");
+  await until("document.querySelector('#search-status').textContent === '1 result' && document.querySelectorAll('#results button').length === 1", "TV search results");
   await evaluate("document.querySelector('#keyboard-toggle').click()");
   assert.equal(await evaluate("document.querySelector('#keyboard').hidden"), true, "desktop can hide the TV keyboard");
   await evaluate("document.querySelector('#keyboard-toggle').click()");
@@ -262,7 +263,7 @@ try {
   await navigate(cleanUrl.href + '&movie=' + Date.now());
   await evaluate("document.querySelector('[data-filter=movie]').click()");
   await evaluate("document.querySelector('#query').value='Fight'; document.querySelector('#query').dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('#query').focus(); document.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));");
-  await until("document.querySelector('#search-status').textContent === '1 results' && document.querySelector('#results button')?.textContent.includes('Fight Club')", "movie search result");
+  await until("document.querySelector('#search-status').textContent === '1 result' && document.querySelector('#results button')?.textContent.includes('Fight Club')", "movie search result");
   await evaluate("document.querySelector('#results button').click()");
   await until("document.querySelector('#detail-title').textContent === 'Fight Club'", "movie details");
   assert.equal(await evaluate("document.querySelector('#detail-actions .detail-primary')?.textContent"), "Play movie");
@@ -368,16 +369,16 @@ try {
   await evaluate("window.__searchCalls=[]; const oldSearch=window.HorizonSearchMock.search; window.HorizonSearchMock.search=(q,t)=>{window.__searchCalls.push(q); return oldSearch(q,t)}; document.querySelector('#query').value='S'; document.querySelector('#query').dispatchEvent(new Event('input',{bubbles:true}))");
   assert.equal(await evaluate("window.__searchCalls.length"), 0);
   await evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
-  await until("document.querySelector('#search-status').textContent === '1 results'", "explicit one-character search");
+  await until("document.querySelector('#search-status').textContent === '1 result'", "explicit one-character search");
   assert.equal(await evaluate("window.__searchCalls.join(',')"), "S");
   await evaluate("document.querySelector('#query').value='So'; document.querySelector('#query').dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('#query').value='Sou'; document.querySelector('#query').dispatchEvent(new Event('input',{bubbles:true}))");
   assert.equal(await evaluate("window.__searchCalls.length"), 1);
-  await until("window.__searchCalls.length === 2 && document.querySelector('#search-status').textContent === '1 results'", "one debounced request");
+  await until("window.__searchCalls.length === 2 && document.querySelector('#search-status').textContent === '1 result'", "one debounced request");
   assert.equal(await evaluate("window.__searchCalls[1]"), "Sou");
   await evaluate("document.querySelector('#query').value='South'; document.querySelector('#query').dispatchEvent(new Event('input',{bubbles:true}))");
-  await until("window.__searchCalls.length === 3 && document.querySelector('#search-status').textContent === '1 results'", "new query request");
+  await until("window.__searchCalls.length === 3 && document.querySelector('#search-status').textContent === '1 result'", "new query request");
   await evaluate("document.querySelector('#query').value='Sou'; document.querySelector('#query').dispatchEvent(new Event('input',{bubbles:true}))");
-  await until("document.querySelector('#search-status').textContent === '1 results'", "cached query response");
+  await until("document.querySelector('#search-status').textContent === '1 result'", "cached query response");
   assert.equal(await evaluate("window.__searchCalls.length"), 3);
   const rateUrl = new URL(base); rateUrl.searchParams.set("mock", "0");
   await evaluate("sessionStorage.clear()");

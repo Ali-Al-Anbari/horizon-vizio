@@ -275,3 +275,146 @@ html:not(.hz-mobile) .settings-version-tag, html:not(.hz-mobile) .settings-histo
 }
 /* Where supported, the whole row lights up around the focused control. Kept apart so older TVs only drop this line. */
 @media (min-width: 901px) { html:not(.hz-mobile) .settings-entry:focus-within { border-color: rgba(var(--hz-snow-rgb),.6); } }
+
+/* English Watch. The document language follows library switches, including Back. */
+html[lang="en"]:not(.hz-mobile) {
+  --hz-night: #0c0c10; --hz-night-rgb: 12,12,16;
+  --hz-shelf: #212127; --hz-shelf-rgb: 33,33,39;
+  --hz-snow: #fff8eb; --hz-snow-rgb: 255,248,235;
+  --hz-mist: #c1bec3;
+  --hz-accent: #ffac68; --hz-accent-rgb: 255,172,104;
+  --hz-accent-deep: #a43d0a;
+}
+html[lang="en"]:not(.hz-mobile) input { caret-color: var(--hz-accent); }
+html[lang="en"]:not(.hz-mobile) ::selection { background: var(--hz-accent); color: var(--hz-night); }
+
+/* A rising sun with a break at the horizon. */
+html[lang="en"]:not(.hz-mobile) .wordmark,
+html[lang="en"]:not(.hz-mobile) .watch-home-wordmark {
+  align-items: center; font: 700 clamp(16px,1.26vw,24px)/1 var(--hz-wide); letter-spacing: .12em;
+}
+html[lang="en"]:not(.hz-mobile) .wordmark,
+html[lang="en"]:not(.hz-mobile) .watch-filter-strip[hidden] ~ .watch-home-wordmark { display: flex !important; }
+html[lang="en"]:not(.hz-mobile) .watch-home-wordmark small { display: none; }
+html[lang="en"]:not(.hz-mobile) .wordmark::before,
+html[lang="en"]:not(.hz-mobile) .watch-home-wordmark::before {
+  content: ""; width: 1.85em; height: 1.13em; margin-right: .65em; border-radius: 1em 1em 0 0;
+  background: linear-gradient(#ffbf75, #ff864f 69%, transparent 69%, transparent 81%, #ff864f 81%, #ff864f 91%, transparent 91%);
+}
+html[lang="en"]:not(.hz-mobile) body .watch-rail {
+  width: clamp(76px,6.5vw,120px); left: .65vw; gap: 0; z-index: 6;
+}
+html[lang="en"]:not(.hz-mobile) body .watch-rail .rail-action {
+  width: 100%; height: clamp(55px,9vh,92px); min-height: 0; flex-direction: column; border-radius: 10px;
+  transform: none; color: var(--hz-mist); background: transparent; outline: 0;
+}
+html[lang="en"]:not(.hz-mobile) body .watch-rail .rail-label {
+  display: block; position: static; width: auto; height: auto; clip: auto; margin: 6px 0 0;
+  font-size: clamp(13px,1vw,18px); line-height: 1.15; font-weight: 600;
+}
+html[lang="en"]:not(.hz-mobile) body .watch-rail .is-current { color: var(--hz-accent); }
+html[lang="en"]:not(.hz-mobile) body .watch-rail .is-current::before { left: 0; width: 3px; top: 24%; bottom: 24%; }
+html[lang="en"]:not(.hz-mobile) body .watch-rail .rail-action:focus {
+  color: var(--hz-night); background: var(--hz-snow); border-color: transparent;
+}
+html[lang="en"]:not(.hz-mobile) body .watch-rail .rail-action:focus::before { left: 4px; background: var(--hz-accent-deep); }
+html[lang="en"]:not(.hz-mobile) body:not(.watch-active) .shell { grid-template-columns: max(86px,7.8vw) minmax(0,1fr); }
+
+/* The film fills the right side. Keep text clear of bright artwork. */
+html[lang="en"]:not(.hz-mobile) body.watch-active .watch-hero-art { left: 19%; }
+html[lang="en"]:not(.hz-mobile) body.watch-active .watch-hero-shade {
+  background: linear-gradient(90deg,#0c0c10 19%,rgba(12,12,16,.88) 31%,rgba(12,12,16,.52) 49%,transparent 75%),
+    linear-gradient(0deg,#0c0c10,rgba(12,12,16,.6) 13%,transparent 44%);
+}
+html[lang="en"]:not(.hz-mobile) body.watch-active .watch-hero-copy {
+  position: absolute; left: var(--watch-gutter); top: 53%; transform: translateY(-50%);
+  width: 48vw; padding: 0; display: flex; flex-direction: column; cursor: pointer;
+}
+html[lang="en"]:not(.hz-mobile) body.watch-active .watch-hero-context {
+  order: -1; margin: 0 0 1.65vh; font-size: var(--hz-small); font-weight: 600; color: var(--hz-accent);
+}
+html[lang="en"]:not(.hz-mobile) body.watch-active .watch-hero h1 {
+  font: 700 clamp(36px,min(5.1vw,8vh),96px)/1.02 var(--hz-wide); letter-spacing: -.035em;
+}
+html[lang="en"]:not(.hz-mobile) body.watch-active .watch-hero-description {
+  max-width: 39vw; margin-top: 2vh; line-height: 1.4; text-shadow: 0 2px 5px #000;
+}
+html[lang="en"]:not(.hz-mobile) body.watch-active .watch-home-section h2,
+html[lang="en"]:not(.hz-mobile) body.watch-active .watch-active-heading {
+  letter-spacing: -.025em; font-size: clamp(21px,1.76vw,34px);
+}
+html[lang="en"]:not(.hz-mobile) body.watch-active .home-card .poster-art,
+html[lang="en"]:not(.hz-mobile) .poster-card .poster-art { border-radius: 6px; background: var(--hz-shelf); }
+html[lang="en"]:not(.hz-mobile) body.watch-active .home-card:not(.home-card-poster) .art-fallback {
+  font-size: 0; background: linear-gradient(140deg,#403432,#1e1d26);
+}
+html[lang="en"]:not(.hz-mobile) body.watch-active .home-progress { height: 4px; bottom: 14px; }
+html[lang="en"]:not(.hz-mobile) body.watch-active .home-card-caption strong { font-size: var(--hz-large); }
+html[lang="en"]:not(.hz-mobile) body.watch-active .watch-filter-strip {
+  max-width: calc(98vw - var(--watch-gutter)); overflow-x: auto; border: 0; box-shadow: none;
+  background: transparent; padding: 6px; margin-left: -6px; scrollbar-width: none;
+}
+html[lang="en"]:not(.hz-mobile) body.watch-active .filter-chip { flex: none; border-radius: 6px; }
+html[lang="en"]:not(.hz-mobile) body.watch-active .filter-chip:not(:focus):not(.is-active) { background: #242328; }
+html[lang="en"]:not(.hz-mobile) body.watch-active .watch-filter-menu { border-radius: 8px; max-height: 37vh; }
+html[lang="en"]:not(.hz-mobile) .search-field { padding: 0 1.25vw; border-radius: 8px 8px 0 0; background: var(--hz-shelf); }
+html[lang="en"]:not(.hz-mobile) .search-field:focus-within { border-bottom: 3px solid var(--hz-accent); }
+html[lang="en"]:not(.hz-mobile) .search-field input { font-family: var(--hz-text); font-weight: 600; }
+html[lang="en"]:not(.hz-mobile) .keyboard-keys button,
+html[lang="en"]:not(.hz-mobile) .filters button,
+html[lang="en"]:not(.hz-mobile) #keyboard-toggle,
+html[lang="en"]:not(.hz-mobile) .history-view button:not(.poster-card),
+html[lang="en"]:not(.hz-mobile) .back-button,
+html[lang="en"]:not(.hz-mobile) .season-selector-btn,
+html[lang="en"]:not(.hz-mobile) .detail-actions button,
+html[lang="en"]:not(.hz-mobile) .settings-view button { border-radius: 7px; }
+html[lang="en"]:not(.hz-mobile) #detail-title,
+html[lang="en"]:not(.hz-mobile) .history-view h1,
+html[lang="en"]:not(.hz-mobile) .settings-view h1 { letter-spacing: -.035em; }
+html[lang="en"]:not(.hz-mobile) #detail-year,
+html[lang="en"]:not(.hz-mobile) .detail-fact-label { color: var(--hz-accent); font-weight: 600; }
+html[lang="en"]:not(.hz-mobile) .detail-actions .detail-primary:not(.is-focused):not(:focus),
+html[lang="en"]:not(.hz-mobile) .history-empty-btn:not(:focus) {
+  background: var(--hz-accent); border-color: transparent; color: var(--hz-night);
+}
+html[lang="en"]:not(.hz-mobile) .episode-list .episode-play { border-radius: 8px; }
+html[lang="en"]:not(.hz-mobile) .focused-episode-panel { border-left: 4px solid var(--hz-accent); }
+html[lang="en"]:not(.hz-mobile) .history-empty-icon { display: none; }
+html[lang="en"]:not(.hz-mobile) .settings-categories { gap: 0; }
+html[lang="en"]:not(.hz-mobile) .settings-category-card:not(:focus),
+html[lang="en"]:not(.hz-mobile) .settings-entry:not(:focus-within) {
+  background: transparent; border-radius: 0; border-bottom: 1px solid #38373d;
+}
+html[lang="en"]:not(.hz-mobile) .settings-cat-info strong { font-family: var(--hz-text); font-weight: 600; }
+html[lang="en"]:not(.hz-mobile) .settings-cat-icon { background: none; }
+html[lang="en"]:not(.hz-mobile) .settings-entry:focus-within { border-color: var(--hz-accent); }
+@media (hover:hover) {
+  html[lang="en"]:not(.hz-mobile) .shell button:not(:disabled):not(:focus):hover {
+    outline: 2px solid var(--hz-accent); outline-offset: 2px;
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  html[lang="en"]:not(.hz-mobile) .shell * { transition: none !important; }
+}
+
+/* Keep the two six-item overview shelves in sync with the History D-pad stride. */
+body.history-active .watch-content { height: 100vh; min-height: 0; overflow: hidden; }
+body.history-active .history-view { padding: 12px 1vw 4vh; scrollbar-width: none; }
+body.history-active .history-view::-webkit-scrollbar { display: none; }
+body.history-active .history-view .history-grid { grid-template-columns: repeat(6,minmax(0,1fr)); padding: 12px; }
+body.history-active .history-view .history-section { margin-bottom: 4vh; }
+body.history-active .history-view .history-search-field { border-radius: 7px; background: var(--hz-shelf); }
+body.history-active .history-view .history-search-field:focus-within { border-color: var(--hz-accent); box-shadow: none; }
+body.history-active .history-view .history-section-title { margin-left: 12px; }
+@supports not (width: clamp(1px,2vw,3px)) {
+  html[lang="en"]:not(.hz-mobile) body.watch-active { --watch-gutter: 10vw; }
+  html[lang="en"]:not(.hz-mobile) body .watch-rail { width: 8vw; }
+  html[lang="en"]:not(.hz-mobile) body .watch-rail .rail-action { height: 10vh; }
+  html[lang="en"]:not(.hz-mobile) body .watch-rail .rail-label { font-size: 1.15vw; }
+  html[lang="en"]:not(.hz-mobile) body:not(.watch-active) .shell { grid-template-columns: 9vw minmax(0,1fr); }
+  html[lang="en"]:not(.hz-mobile) body.watch-active .watch-hero h1 { font-size: 4.5vw; }
+}
+html[lang="en"]:not(.hz-mobile) .episode-art {
+  color: #ffbf89; background: linear-gradient(155deg,#392b27,#1f1d23 70%);
+  font: 700 4vw/1 var(--hz-wide); font-variant-numeric: tabular-nums;
+}

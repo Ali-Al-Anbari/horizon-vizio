@@ -255,3 +255,116 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 .player-shell.watch-touch.tap-to-start .overlay * { visibility: hidden; }
 .player-shell.watch-touch.tap-to-start #watch-exit { visibility: visible; pointer-events: auto; }
 .player-shell.watch-touch.tap-to-start #watch-exit * { visibility: visible; }
+
+/* Watch on TV and desktop. Transport stays above the timeline and the action row,
+   in the same order as the remote's vertical navigation. */
+.watch-player:not(.watch-touch) {
+  --paper: #fff8eb; --sun: #ffac68; --ink: #0c0c10;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  color: var(--paper);
+}
+/* A dark parent otherwise gives an unstyled cross-origin document an opaque white canvas. */
+.watch-player:not(.watch-touch) #player-frame { color-scheme: light; background: #000; }
+.watch-player:not(.watch-touch) .player-heading {
+  top: 4.5vh; left: 5vw; right: 5vw; pointer-events: none; text-shadow: 0 2px 6px #000;
+}
+.watch-player:not(.watch-touch) .player-heading .brand {
+  display: flex; align-items: center; margin: 0 0 1.3vh; font-size: clamp(13px,1vw,20px); letter-spacing: .16em;
+}
+.watch-player:not(.watch-touch) .player-heading .brand::before {
+  content: ""; width: 2em; height: 1.4em; background: url(sunrise.svg) center/cover; margin-right: .55em;
+}
+.watch-player:not(.watch-touch) .player-heading h1 {
+  font-size: clamp(32px,3.3vw,64px); line-height: 1.08; letter-spacing: -.035em;
+  max-width: 76vw; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.watch-player:not(.watch-touch) .episode { margin-top: .5vh; font-weight: 500; color: var(--paper); max-width: 72vw; }
+.watch-player:not(.watch-touch) .provider-indicator { color: var(--sun); font-weight: 600; }
+.watch-player:not(.watch-touch) .provider-indicator::after { content: none; }
+.watch-player:not(.watch-touch) .player-dock { left: 5vw; right: 5vw; bottom: 4vh; }
+.watch-player:not(.watch-touch) .primary {
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%); gap: 2vw;
+}
+.watch-player:not(.watch-touch) .primary button {
+  margin: 0 .55vw; border: 1px solid rgba(255,255,255,.38); background: rgba(12,12,16,.78);
+  color: var(--paper); box-shadow: 0 4px 16px rgba(0,0,0,.24);
+}
+.watch-player:not(.watch-touch) .primary #play-pause {
+  width: clamp(78px,7.2vw,130px); height: clamp(78px,7.2vw,130px); border: 2px solid var(--paper);
+}
+.watch-player:not(.watch-touch) .primary button:focus,
+.watch-player:not(.watch-touch) .primary #play-pause:focus,
+.watch-player:not(.watch-touch) .action-row button:focus {
+  background: var(--paper); color: var(--ink); outline: 3px solid var(--paper); outline-offset: 3px;
+}
+.watch-player:not(.watch-touch) .segment-action { top: 32%; }
+.watch-player:not(.watch-touch) #skip-segment { border-radius: 7px; font-weight: 600; padding: .65em 1.25em; }
+.watch-player:not(.watch-touch) .playback-timeline {
+  font-size: clamp(16px,1.3vw,25px); font-weight: 600; margin: 0 0 2.2vh; text-shadow: 0 2px 4px #000;
+}
+.watch-player:not(.watch-touch) .timeline-track { margin: 0 1vw; height: 6px; background: rgba(255,255,255,.48); box-shadow: 0 1px 4px #000; }
+.watch-player:not(.watch-touch) #timeline-fill { background: var(--sun); }
+.watch-player:not(.watch-touch) #timeline-playhead { background: var(--paper); box-shadow: 0 1px 5px #17100a; }
+.watch-player:not(.watch-touch) .action-row,
+.watch-player:not(.watch-touch) .action-row .control-row { gap: 0; flex-wrap: nowrap; }
+.watch-player:not(.watch-touch) .action-row { justify-content: space-between; }
+.watch-player:not(.watch-touch) .action-row button {
+  flex-direction: column; justify-content: center; width: 6.7vw; min-width: 0; height: clamp(56px,7.6vh,88px);
+  color: var(--paper); background: transparent; border: 0; border-radius: 7px; transition: none;
+}
+.watch-player:not(.watch-touch) .action-row button::after {
+  content: attr(data-caption); margin-top: .6em;
+  font-size: clamp(12px,1vw,20px); line-height: 1.1; font-weight: 600;
+}
+.watch-player:not(.watch-touch) .action-row button:not(:focus) { text-shadow: 0 2px 4px #000; }
+.watch-player:not(.watch-touch) .action-row button:not(:focus) svg { filter: drop-shadow(0 1px 2px #000); }
+.watch-player:not(.watch-touch) .action-row button:hover:not(:focus),
+.watch-player:not(.watch-touch) .primary button:hover:not(:focus) { background: #343238; }
+.watch-player:not(.watch-touch) .command-status { color: var(--paper); font-size: clamp(14px,1vw,20px); }
+.watch-player:not(.watch-touch) .independent-subtitle-menu,
+.watch-player:not(.watch-touch) .subtitle-menu {
+  position: fixed; right: 5vw; bottom: 20vh; z-index: 6; max-height: 74vh; overflow-y: auto;
+  background: #16161b; color: var(--paper); border: 1px solid #49474d; border-radius: 12px;
+  padding: clamp(20px,2vw,40px); font-size: clamp(16px,1.25vw,24px);
+}
+.watch-player:not(.watch-touch) .independent-subtitle-menu p { color: #d0cdd0; line-height: 1.45; }
+.watch-player:not(.watch-touch) .independent-subtitle-menu button,
+.watch-player:not(.watch-touch) .menu-actions button {
+  padding: .65em .9em; background: #27272e; border: 2px solid transparent; color: var(--paper); cursor: pointer;
+}
+.watch-player:not(.watch-touch) .independent-subtitle-menu button[aria-pressed=true] { border-left: 6px solid var(--sun); }
+.watch-player:not(.watch-touch) .independent-subtitle-menu button:focus,
+.watch-player:not(.watch-touch) .menu-actions button:focus {
+  outline: 2px solid var(--paper); background: var(--paper); color: var(--ink);
+}
+.watch-player:not(.watch-touch) .diagnostics-panel,
+.watch-player:not(.watch-touch) .up-next,
+.watch-player:not(.watch-touch) .player-loading { background: #16161b; border-color: #58555c; color: var(--paper); }
+.watch-player:not(.watch-touch) .diagnostics-panel button,
+.watch-player:not(.watch-touch) .diagnostics-grid p { background: #27272e; border-color: #58555c; color: var(--paper); }
+.watch-player:not(.watch-touch) .diagnostics-panel button:focus,
+.watch-player:not(.watch-touch) #up-next-play { background: var(--paper); color: var(--ink); }
+@media (max-width: 1100px) {
+  .watch-player:not(.watch-touch) .action-row button { width: 7.3vw; }
+  .watch-player:not(.watch-touch) .action-row button::after { font-size: 11px; }
+}
+.watch-player:not(.watch-touch) .up-next { right: 5vw; bottom: 5vh; max-width: 36vw; padding: .9em 1.1em; }
+.watch-player:not(.watch-touch).controls-open .up-next { bottom: 24vh; }
+.watch-player:not(.watch-touch) .up-next .brand { font-size: clamp(13px,.95vw,18px); color: var(--sun); }
+.watch-player:not(.watch-touch) .up-next-title { font-size: clamp(16px,1.2vw,24px); }
+.watch-player:not(.watch-touch) #up-next-play { width: 46px; height: 46px; }
+.watch-player.menu-open .primary, .watch-player.menu-open .up-next { visibility: hidden; }
+.watch-player:not(.watch-touch) .primary #play-pause:not(:focus) { background: rgba(12,12,16,.78); }
+.watch-player:not(.watch-touch) #watch-fullscreen[aria-pressed="true"]::after { content: "Window"; }
+.watch-desktop #timeline-playhead[data-scrub]:not([data-scrub=""])::before {
+  content: attr(data-scrub); position: absolute; left: 50%; bottom: 160%; transform: translateX(-50%);
+  background: var(--paper); color: var(--ink); padding: .4em .65em; border-radius: 6px; text-shadow: none;
+}
+@supports not (inset: 0) {
+  .watch-player:not(.watch-touch) #player-frame,
+  .watch-player:not(.watch-touch) .overlay { top: 0; left: 0; bottom: 0; right: 0; }
+  .watch-player:not(.watch-touch) .primary button { width: 5vw; height: 5vw; }
+  .watch-player:not(.watch-touch) .primary #play-pause { width: 7vw; height: 7vw; }
+  .watch-player:not(.watch-touch) .action-row button { height: 8vh; }
+  .watch-player:not(.watch-touch) .action-row button::after { font-size: 1vw; }
+}

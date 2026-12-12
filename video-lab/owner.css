@@ -1,11 +1,16 @@
-:root { color-scheme: dark; font-family: system-ui, sans-serif; }
-body { margin: 0; background: #101622; color: #f4f7fb; }
-main { max-width: 680px; margin: 6vh auto; padding: 24px; }
-h1 { font-size: clamp(30px, 5vw, 44px); }
-p { color: #bec8d8; line-height: 1.5; }
-label { display: block; margin: 24px 0 8px; }
-input { display: block; width: min(100%, 340px); box-sizing: border-box; font: 26px ui-monospace, monospace; letter-spacing: .15em; padding: 12px; background: #202c40; color: white; border: 1px solid #7387a2; border-radius: 8px; }
-button { padding: 11px 16px; margin: 12px 8px 12px 0; border: 1px solid #8799b0; border-radius: 8px; background: #284c73; color: white; font: inherit; cursor: pointer; }
-button:focus-visible { outline: 3px solid #8de3ff; }
-section { border: 1px solid #687a91; border-radius: 12px; padding: 20px; margin: 24px 0; }
+:root { color-scheme: dark; font-family: system-ui, sans-serif; background: #0c0c10; color: #fff8eb; }
+body { margin: 0; }
+main { max-width: 720px; margin: 6vh auto; padding: 24px 5vw; font-size: clamp(17px,1.25vw,24px); }
+main::before { content: "HORIZON VIDEO"; display: block; padding-left: 2.5em; background: url(sunrise.svg) left center/2em no-repeat; color: #fff8eb; font-size: .83em; font-weight: 700; letter-spacing: .15em; }
+h1 { margin: 5vh 0 .3em; font-size: clamp(34px,3.5vw,64px); line-height: 1.08; letter-spacing: -.035em; }
+h2 { margin: 1.4em 0 .3em; font-size: 1.35em; }
+p { color: #c9c5ca; line-height: 1.5; }
+label { display: block; margin: 2em 0 .5em; }
+input { display: block; width: min(100%, 360px); box-sizing: border-box; font: 28px ui-monospace, monospace; letter-spacing: .15em; padding: 14px; background: #212127; color: white; border: 1px solid #77757b; border-radius: 7px; }
+button, a { display: inline-block; padding: .75em 1.25em; margin: .7em .7em .7em 0; border: none; border-radius: 7px; background: #28282e; color: inherit; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; }
+[hidden] { display: none; }
+#lookup, #approve, #start, #continue { background: #ffac68; color: #0c0c10; }
+:focus { outline: 3px solid #fff8eb; outline-offset: 4px; }
+button:hover, a:hover { outline: 2px solid #fff8eb; }
+section { border-top: 1px solid #49474d; margin: 24px 0; }
 li { margin: 12px 0; }

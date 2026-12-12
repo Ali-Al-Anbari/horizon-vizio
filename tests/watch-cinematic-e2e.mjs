@@ -94,3 +94,29 @@ test("confirmed provider time drives contextual skips and Enter sends the verifi
     assert.equal(await button.isVisible(), false);
   } finally { await browser.close(); }
 });
+
+test("an empty cross-origin provider frame leaves the Watch canvas black", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await page.route("**/*", route => {
+      const url = new URL(route.request().url());
+      if (url.origin === bolt) return route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" });
+      if (url.origin !== lab || url.pathname.startsWith("/api/")) return route.abort();
+      return route.fulfill({ path: fileURLToPath(new URL("video-lab" + url.pathname, assets)) });
+    });
+    await page.goto(lab + "/player-overlay.html?type=movie&id=550&provider=vidbolt&from=search");
+    assert.ok(page.frames().some(frame => frame.url().startsWith(bolt + "/")));
+    const pixel = await page.screenshot({ clip: { x: 200, y: 350, width: 1, height: 1 } });
+    await page.goto("about:blank");
+    const rgb = await page.evaluate(async png => {
+      const image = new Image();
+      image.src = "data:image/png;base64," + png;
+      await image.decode();
+      const ctx = document.createElement("canvas").getContext("2d");
+      ctx.drawImage(image, 0, 0);
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3));
+    }, pixel.toString("base64"));
+    assert.deepEqual(rgb, [0, 0, 0]);
+  } finally { await browser.close(); }
+});

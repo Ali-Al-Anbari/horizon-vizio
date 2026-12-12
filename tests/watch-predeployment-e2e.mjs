@@ -612,3 +612,35 @@ test("Roya launched from English saves 42s progress to English only (immutable a
     assert.equal(afterReload.arActive.episode, 1);
   });
 });
+
+test("English tab previews follow the visible shelf and History arrows follow the rendered grid", async () => {
+  await withWatch(async page => {
+    const previewMatchesShelf = () => page.waitForFunction(() => {
+      const first = document.querySelector(".watch-home-section:not([hidden]) button strong");
+      return first && first.textContent === document.querySelector("#watch-hero-title").textContent;
+    });
+    await previewMatchesShelf();
+    await page.goto(origin + "/?mock=1&preview-history=1");
+    const firstCard = page.locator("#watch-continue-row button").first();
+    await firstCard.waitFor();
+    assert.match(await firstCard.getAttribute("aria-label"), /17 min left/);
+    await page.click("#movies-toggle");
+    await previewMatchesShelf();
+    await page.goto(origin + "/?mock=1");
+    await page.evaluate(() => {
+      const core = window.HorizonSearchCore;
+      for (let i = 1; i <= 30; i++)
+        core.writeHistory(localStorage, core.item("movie", i, "Movie " + i, null, null, "off", Date.now() + i));
+    });
+    await page.click("#history-toggle");
+    await page.click("#history-view-all");
+    await page.locator("#history-all-list button").first().focus();
+    for (let i = 0; i < 4; i++) {
+      const before = await page.evaluate(() => document.activeElement.getBoundingClientRect().left);
+      await page.keyboard.press("ArrowDown");
+      const box = await page.evaluate(() => document.activeElement.getBoundingClientRect().toJSON());
+      assert.ok(Math.abs(box.left - before) < 2, "Down stays in the same column");
+      assert.ok(box.bottom <= page.viewportSize().height, "History reveals the focused poster");
+    }
+  }, false, null, { userAgent: smartCastUA });
+});

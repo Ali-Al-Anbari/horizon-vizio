@@ -57,7 +57,7 @@ try {
   await until(async () => await evaluate("location.pathname === '/universal-search/index.html' && !!window.HorizonUniversalSearch && document.activeElement.id === 'query'"), "Search ready");
   assert.equal(await evaluate("document.title"), "Horizon Watch");
   await evaluate("document.querySelector('#query').value='South'; document.querySelector('#query').dispatchEvent(new Event('input',{bubbles:true}))");
-  await until(async () => await evaluate("document.querySelector('#search-status')?.textContent === '1 results'"), "search results");
+  await until(async () => await evaluate("document.querySelector('#search-status')?.textContent === '1 result'"), "search results");
   await evaluate("document.querySelector('#results button').click()");
   await until(async () => await evaluate("document.querySelector('#detail-title')?.textContent === 'South Park' && !!document.querySelector('#detail-actions button')"), "show details");
   await evaluate("document.querySelector('#detail-actions .detail-secondary').click()");

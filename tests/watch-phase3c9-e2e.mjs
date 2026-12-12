@@ -156,7 +156,7 @@ try {
   delayedUrl.searchParams.set("rec-delay", "1");
   delayedUrl.searchParams.set("run", `hidden-${Date.now()}`);
   await send("Page.navigate", { url: delayedUrl.href });
-  await until("document.activeElement.id === 'watch-toggle' && !!document.querySelector('#watch-continue-row .home-card')");
+  await until("document.activeElement?.id === 'watch-toggle' && !!document.querySelector('#watch-continue-row .home-card')");
   await key("ArrowRight"); await key("Enter");
   await until("document.querySelector('#watch-view').hidden === true");
   await new Promise(resolve => setTimeout(resolve, 1050));
@@ -170,7 +170,7 @@ try {
   await navigate({ width: 1920, height: 1080 }, false);
   await evaluate("localStorage.setItem('horizon-watch-hero-preferences', JSON.stringify({version:1,delay:300,fade:true}))");
   await send("Page.reload");
-  await until("document.activeElement.id === 'watch-toggle'");
+  await until("document.activeElement?.id === 'watch-toggle'");
   await evaluate("document.querySelector('#settings-toggle').click()");
   assert.equal(await evaluate("document.querySelector('#settings-hero-delay').textContent"), "300ms");
   assert.equal(await evaluate("document.querySelector('#settings-hero-fade').textContent"), "Fade On");
@@ -182,7 +182,7 @@ try {
   assert.equal(saved.version, 2);
   assert.deepEqual([saved.glide, saved.hold, saved.scrollAnimations, saved.artworkFade], [false, false, false, true]);
   await send("Page.reload");
-  await until("document.activeElement.id === 'watch-toggle'");
+  await until("document.activeElement?.id === 'watch-toggle'");
   await evaluate("document.querySelector('#settings-toggle').click()");
   assert.equal(await evaluate("document.querySelector('#settings-poster-glide').textContent"), "Off");
   assert.equal(await evaluate("document.querySelector('#settings-artwork-fade').textContent"), "On");
@@ -197,7 +197,7 @@ try {
     "appearance reset does not touch playback history");
   await evaluate("localStorage.setItem('horizon-watch-hero-preferences', JSON.stringify({version:99,delay:500,fade:true}))");
   await send("Page.reload");
-  await until("document.activeElement.id === 'watch-toggle'");
+  await until("document.activeElement?.id === 'watch-toggle'");
   await evaluate("document.querySelector('#settings-toggle').click()");
   assert.equal(await evaluate("document.querySelector('#settings-hero-delay').textContent"), "Immediate",
     "unknown future preferences use safe defaults");

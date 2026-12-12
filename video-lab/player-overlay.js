@@ -1058,14 +1058,14 @@
       var label = id === "forward" ? "Forward " + get("forward-label").textContent
         : "Rewind " + get("rewind-label").textContent;
       var arrows = id === "forward" ? "Right more · Left less" : "Left more · Right less";
+      var instructions = " · " + arrows + " · OK seeks";
       if (provider === providers.VIDBOLT) {
         var delta = SEEK_COUNTS[seekLevels[id]] * 10 * (id === "forward" ? 1 : -1);
         var target = boltPosition !== null && now() - boltPositionAt <= 15000
           ? Math.max(0, Math.min(boltDuration !== null && boltDuration > 0 ? boltDuration : Infinity,
             boltPosition + delta)) : null;
         return label + " · target " + (target === null ? "unavailable until fresh position" : boltClock(target))
-          + " · " + arrows + " · OK seeks · Up Play/Pause · Down "
-          + (id === "forward" ? "Next Episode" : "Previous Episode");
+          + instructions;
       }
       if (transportMode() === "virtual" || provider === "vidzen") {
         var position = virtualPaused ? virtualPaused.position : labPosition;
@@ -1073,10 +1073,9 @@
         var deltaLab = SEEK_COUNTS[seekLevels[id]] * 10 * (id === "forward" ? 1 : -1);
         return label + " · target " + (virtualPaused || labPositionUsable()
           ? boltClock(Math.max(0, Math.min(duration, position + deltaLab))) : "unavailable until fresh position")
-          + " · " + arrows + " · OK seeks · Up Play/Pause";
+          + instructions;
       }
-      return label + " · " + arrows + " · OK seeks · Up Play/Pause · Down "
-        + (id === "forward" ? "Next Episode" : "Previous Episode");
+      return label + instructions;
     }
     function adjustSeek(id, key) {
       var increase = id === "forward" ? key === "ArrowRight" : key === "ArrowLeft";
@@ -1090,6 +1089,7 @@
     }
 
     function focus(element) {
+      if (route.fromSearch && !touchWatch) playerShell.classList[state === STATES.SUBMENU_OPEN ? "add" : "remove"]("menu-open");
       try { element.focus({ preventScroll: true }); }
       catch (_error) { element.focus(); }
     }
@@ -1109,6 +1109,7 @@
       if (fullscreenLabel) fullscreenLabel.textContent = fullscreenText;
       else desktopFullscreenButton.textContent = fullscreenText;
       desktopFullscreenButton.title = fullscreenText;
+      desktopFullscreenButton.setAttribute("aria-label", fullscreenText);
       desktopFullscreenButton.setAttribute("aria-pressed", active ? "true" : "false");
     }
     function toggleDesktopFullscreen() {
@@ -2176,7 +2177,11 @@
     }
     function boltClock(seconds) {
       var whole = Math.max(0, Math.floor(seconds));
-      return Math.floor(whole / 60) + ":" + (whole % 60 < 10 ? "0" : "") + whole % 60;
+      var minutes = Math.floor(whole / 60);
+      var secondsPart = ("0" + (whole % 60)).slice(-2);
+      if (route.fromSearch && minutes >= 60)
+        return Math.floor(minutes / 60) + ":" + ("0" + (minutes % 60)).slice(-2) + ":" + secondsPart;
+      return minutes + ":" + secondsPart;
     }
     // Pointer scrubbing: preview while held, one seek on release through the provider's existing path.
     var scrub = null;
@@ -2189,12 +2194,17 @@
       return provider === "vidzen" && frameLoaded && !vidzenPending && labPositionUsable();
     }
     function drawTimeline(position, duration) {
-      get("timeline-current").textContent = boltClock(position);
+      var elapsed = boltClock(position);
+      get("timeline-current").textContent = elapsed;
       get("timeline-duration").textContent = boltClock(duration);
       var widthPct = Math.max(0, Math.min(100, position / duration * 100)).toFixed(2) + "%";
       var fillEl = get("timeline-fill"), playheadEl = get("timeline-playhead");
       if (fillEl && fillEl.style) fillEl.style.width = widthPct;
       if (playheadEl && playheadEl.style) playheadEl.style.left = widthPct;
+      if (desktopWatch && !touchWatch && playheadEl) {
+        if (scrub) playheadEl.setAttribute("data-scrub", elapsed);
+        else if (playheadEl.getAttribute("data-scrub")) playheadEl.setAttribute("data-scrub", "");
+      }
     }
     function moveScrub(event) {
       var box = get("timeline-track").getBoundingClientRect();
@@ -3560,7 +3570,7 @@
     if (isMovie) {
       ["previous-episode", "episodes", "next-episode"].forEach(function (id) { get(id).hidden = true; });
       get("show-title").textContent = route.showTitle || "Movie";
-      get("episode-caption").textContent = "Movie · playback position unavailable";
+      get("episode-caption").textContent = route.fromSearch ? (route.showTitle ? "Movie" : "") : "Movie · playback position unavailable";
       get("metadata-credit").textContent = "Movie selected by TMDB ID · " + providerLabel() + " playback availability is unverified";
     } else {
       if (currentEpisode.showId !== 2190) {

@@ -3936,8 +3936,10 @@ test("timeline drag previews without seeking, ignores playback reports, and seek
   app.document.fire("pointermove", { pointerId: 1, clientX: 100 });
   app.message({ type: "timeupdate", time: 101, duration: 2000 }, "https://vidbolt.xyz");
   assert.equal(app.get("timeline-playhead").style.left, "50.00%");
+  assert.equal(app.get("timeline-playhead").getAttribute("data-scrub"), "16:40");
   assert.equal(seeks().length, 0);
   app.document.fire("pointercancel", { pointerId: 1 });
+  assert.equal(app.get("timeline-playhead").getAttribute("data-scrub"), "");
   assert.equal(seeks().length, 0);
   track.press({ pointerId: 2, button: 0, clientX: 50, preventDefault() {} });
   app.document.fire("pointerup", { pointerId: 2, clientX: 900 });

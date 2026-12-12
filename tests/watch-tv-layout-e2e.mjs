@@ -10,6 +10,9 @@ const show = { type: "tv", id: 7, title: "Fixture Show", date: "2020-01-01", ove
   seasons: [{ number: 1, count: 8, name: "Season 1" }], cast: ["One", "Two"], creators: ["Three"], networks: ["Four"], status: "Returning", rating: "TV-14" };
 const episodes = Array.from({ length: 8 }, (_, i) => ({ number: i + 1, title: "Episode " + (i + 1), overview: "Plot.", date: "2020-01-01" }));
 
+episodes[0].still = "/missing.jpg";
+episodes[1].still = "invalid path";
+
 const browser = await chromium.launch({ channel: "chrome" });
 try {
   for (const [width, height] of [[1920, 1080], [1280, 720]]) {
@@ -67,6 +70,11 @@ try {
     assert.ok(await page.evaluate(() => document.activeElement.classList.contains("episode-play")));
     assert.ok((await box("detail-information")).bottom <= 10, "the details leave the screen while browsing episodes");
     assert.ok((await box("season-selector-btn")).top > (await box("details-back")).bottom, "Back does not cover the season picker");
+    const tiles = page.locator("#episode-list .episode-art");
+    await tiles.first().locator("img").waitFor({ state: "detached" });
+    assert.equal(await tiles.count(), episodes.length);
+    assert.equal(await tiles.first().locator(".episode-badge-overlay").textContent(), "S1 E1");
+    assert.match(await tiles.nth(1).textContent(), /^02/);
     assert.ok((await box("episode-list")).bottom <= height, "the episode row is fully visible");
     assert.deepEqual(errors, []);
     await page.close();

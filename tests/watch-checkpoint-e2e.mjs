@@ -155,8 +155,6 @@ test("English checkpoints survive cross-origin page termination and rebuild Watc
     await page.keyboard.press("ArrowUp");
     await page.locator("#next-episode").focus();
     await page.keyboard.press("Enter");
-    await page.waitForFunction(() => document.getElementById("command-status").textContent.includes("press OK again"));
-    await page.keyboard.press("Enter");
     await page.waitForURL(url => url.searchParams.get("episode") === "3");
     await send({ type: "play" });
     await report(399);

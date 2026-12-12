@@ -286,14 +286,20 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
   position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%); gap: 2vw;
 }
 .watch-player:not(.watch-touch) .primary button {
-  margin: 0 .55vw; border: 1px solid rgba(255,255,255,.38); background: rgba(12,12,16,.78);
-  color: var(--paper); box-shadow: 0 4px 16px rgba(0,0,0,.24);
+  margin: 0 .8vw; border: 1px solid rgba(255,248,235,.24); background: rgba(12,12,16,.84);
+  color: var(--paper); box-shadow: 0 6px 20px rgba(0,0,0,.3);
+}
+/* The seek circles stay large enough to sit over VidBolt's own seek buttons. */
+.watch-player:not(.watch-touch) .primary #rewind,
+.watch-player:not(.watch-touch) .primary #forward {
+  width: clamp(68px,5.4vw,104px); min-height: clamp(68px,5.4vw,104px); height: clamp(68px,5.4vw,104px);
 }
 .watch-player:not(.watch-touch) .primary #play-pause {
-  width: clamp(78px,7.2vw,130px); height: clamp(78px,7.2vw,130px); border: 2px solid var(--paper);
+  width: clamp(78px,7.2vw,130px); height: clamp(78px,7.2vw,130px); border: 2px solid rgba(255,248,235,.6);
 }
 .watch-player:not(.watch-touch) .primary button:focus,
 .watch-player:not(.watch-touch) .primary #play-pause:focus,
+.watch-player:not(.watch-touch) .primary #rewind:focus,
 .watch-player:not(.watch-touch) .action-row button:focus {
   background: var(--paper); color: var(--ink); outline: 3px solid var(--paper); outline-offset: 3px;
 }
@@ -364,7 +370,53 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
   .watch-player:not(.watch-touch) #player-frame,
   .watch-player:not(.watch-touch) .overlay { top: 0; left: 0; bottom: 0; right: 0; }
   .watch-player:not(.watch-touch) .primary button { width: 5vw; height: 5vw; }
+  .watch-player:not(.watch-touch) .primary #rewind,
+  .watch-player:not(.watch-touch) .primary #forward { width: 5.4vw; height: 5.4vw; }
   .watch-player:not(.watch-touch) .primary #play-pause { width: 7vw; height: 7vw; }
   .watch-player:not(.watch-touch) .action-row button { height: 8vh; }
   .watch-player:not(.watch-touch) .action-row button::after { font-size: 1vw; }
 }
+
+/* Episode drawer: the picture keeps playing beside it. */
+.episode-menu {
+  position: absolute; z-index: 6; top: 4vh; right: 3vw; bottom: 4vh; display: flex; flex-direction: column;
+  width: 34vw; min-width: 360px; max-width: 660px; padding: 1.1vw; border: 1px solid #49474d; border-radius: 14px;
+  background: rgba(16,16,21,.96); color: #fff8eb; box-shadow: 0 12px 40px rgba(0,0,0,.55);
+}
+.episode-menu[hidden] { display: none; }
+.episode-menu:focus { outline: none; }
+.episode-menu-header { display: flex; align-items: center; justify-content: space-between; }
+.episode-menu-header h2 { margin: 0; font-size: clamp(18px,1.5vw,28px); }
+.episode-menu-header button { width: 2.2em; height: 2.2em; padding: 0; border: 0; border-radius: 50%; background: #27272e; color: inherit; font: inherit; font-size: clamp(18px,1.4vw,26px); cursor: pointer; }
+.episode-menu-header button:disabled { opacity: .25; }
+#episode-menu-status { margin: .6em 0 0; color: #c1bec3; font-size: clamp(14px,1vw,19px); }
+#episode-menu-status:empty { display: none; }
+#episode-menu-list { flex: 1 1 auto; min-height: 0; margin: .8vw 0; padding: 4px; overflow-y: auto; list-style: none; scrollbar-width: none; }
+#episode-menu-list::-webkit-scrollbar { display: none; }
+#episode-menu-list li { margin: 0 0 .4vw; }
+.episode-row, .episode-action { display: flex; align-items: center; width: 100%; padding: .55vw; border: 0; border-left: 4px solid transparent; border-radius: 9px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.episode-action { justify-content: center; min-height: 3em; margin-top: .4em; background: #27272e; font-size: clamp(14px,1.1vw,21px); }
+.episode-row.is-playing { border-left-color: #ffac68; background: #212127; }
+.episode-row:focus, .episode-action:focus { outline: 2px solid #fff8eb; outline-offset: 1px; background: #fff8eb; color: #0c0c10; }
+.episode-row.is-playing:focus { border-left-color: #a43d0a; }
+.episode-thumb { position: relative; flex: none; width: 34%; margin-right: .9vw; border-radius: 6px; overflow: hidden; background: #2b2a31; color: #c1bec3; font-size: clamp(18px,1.5vw,28px); font-weight: 700; text-align: center; }
+.episode-thumb::before { content: ""; display: block; padding-top: 56.25%; }
+.episode-thumb { line-height: 0; }
+.episode-thumb img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+.episode-bar { position: absolute; left: 6px; right: 6px; bottom: 6px; height: 4px; border-radius: 2px; background: rgba(0,0,0,.65); overflow: hidden; }
+.episode-bar span { display: block; height: 100%; background: #ffac68; }
+.episode-copy { flex: 1 1 auto; min-width: 0; }
+.episode-copy strong, .episode-copy small, .episode-overview { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.episode-copy strong { -webkit-line-clamp: 2; font-size: clamp(15px,1.05vw,20px); line-height: 1.25; }
+.episode-copy small { -webkit-line-clamp: 2; margin-top: .3em; color: #c1bec3; font-size: clamp(12px,.85vw,16px); }
+.episode-row.is-playing small { color: #ffac68; }
+.episode-row:focus small { color: #4d4a52; }
+.episode-overview { display: none; }
+.episode-row:focus .episode-overview { display: -webkit-box; -webkit-line-clamp: 2; margin-top: .35em; font-size: clamp(12px,.82vw,16px); line-height: 1.35; }
+.episode-menu-hint { margin: 0; color: #c1bec3; font-size: clamp(11px,.75vw,14px); text-align: center; }
+.player-shell.episodes-open .player-dock, .player-shell.episodes-open .primary,
+.player-shell.episodes-open .up-next, .player-shell.episodes-open .provider-indicator { visibility: hidden; }
+.player-shell.episodes-open .horizon-caption { bottom: 9vh; left: 3%; width: 56%; }
+.player-shell.episodes-open.controls-open .player-heading h1, .player-shell.episodes-open .player-heading .episode { max-width: 55vw; }
+.player-shell.watch-touch .episode-menu { left: 12px; right: 12px; width: auto; min-width: 0; margin: 0 auto; }
+.player-shell.watch-touch.episodes-open .horizon-caption { visibility: hidden; }

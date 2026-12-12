@@ -249,11 +249,93 @@
     }
     return { resolve: resolve, current: current, load: load };
   }
+  // Watch's API uses TMDB numbering, the same numbering as the playback URLs.
+  function createWatchCatalog(clock, showId, fallback) {
+    var cache = {};
+    function request(path) {
+      if (cache[path]) return cache[path];
+      var controller = clock.AbortController ? new clock.AbortController() : null;
+      var timer = null;
+      cache[path] = new Promise(function (resolve, reject) {
+        if (!clock.fetch) { reject(new Error("metadata_unavailable")); return; }
+        timer = clock.setTimeout(function () {
+          if (controller) controller.abort();
+          reject(new Error("metadata_timeout"));
+        }, REQUEST_MS * 2);
+        clock.fetch("https://horizon-universal-search-preview.ali-al-anbari.workers.dev/api/" + path,
+          { credentials: "omit", signal: controller ? controller.signal : undefined }).then(function (response) {
+          if (!response || !response.ok) throw new Error("metadata_http_error");
+          return response.json();
+        }).then(resolve, reject);
+      }).then(function (value) { clock.clearTimeout(timer); return value; }, function (error) {
+        clock.clearTimeout(timer);
+        delete cache[path]; // a later OK press retries
+        throw error;
+      });
+      return cache[path];
+    }
+    function seasons() {
+      return request("title/tv/" + showId).then(function (title) {
+        var numbers = (title && title.seasons || []).map(function (row) { return row && row.number; })
+          .filter(positive).sort(function (a, b) { return a - b; });
+        if (!numbers.length) throw new Error("metadata_unavailable");
+        return numbers;
+      });
+    }
+    function season(number) {
+      return request("season/tv/" + showId + "/" + number).then(function (value) {
+        if (!value || !Array.isArray(value.episodes)) throw new Error("metadata_unavailable");
+        return value.episodes.filter(function (row) { return row && positive(row.number); });
+      });
+    }
+    function target(number, row) {
+      return { showId: showId, season: number, episode: row.number, title: row.title || null };
+    }
+    function indexOf(rows, number) {
+      for (var i = 0; i < rows.length; i += 1) if (rows[i].number === number) return i;
+      return -1;
+    }
+    function neighbor(current, direction) {
+      return season(current.season).then(function (rows) {
+        var index = indexOf(rows, current.episode);
+        if (index < 0) throw new Error("current_episode_not_in_metadata");
+        if (rows[index + direction]) {
+          return { kind: "catalogued", target: target(current.season, rows[index + direction]) };
+        }
+        return seasons().then(function (numbers) {
+          var later = numbers.filter(function (n) { return (n - current.season) * direction > 0; });
+          if (direction < 0) later.reverse();
+          function step(i) {
+            if (i >= later.length) return { kind: "none_known" };
+            return season(later[i]).then(function (list) {
+              if (!list.length) return step(i + 1);
+              return { kind: "catalogued", target: target(later[i], list[direction > 0 ? 0 : list.length - 1]) };
+            });
+          }
+          return step(0);
+        });
+      });
+    }
+    return {
+      seasons: seasons,
+      season: season,
+      resolve: function (current, direction) {
+        return neighbor(current, direction).catch(function () { return fallback.resolve(current, direction); });
+      },
+      current: function (current) {
+        return season(current.season).then(function (rows) {
+          var index = indexOf(rows, current.episode);
+          return index < 0 ? fallback.current(current) : target(current.season, rows[index]);
+        }, function () { return fallback.current(current); });
+      }
+    };
+  }
   function fetchSkipSegments(clock, path, signal) {
     return clock.fetch("https://horizon-universal-search-preview.ali-al-anbari.workers.dev/api/skips/" + path, {
       credentials: "omit", signal: signal
     }).then(function (response) { return response.ok ? response.json() : null; });
   }
   root.HorizonEpisodes = { episode: episode, episodeFor: episodeFor, parse: parse, pageUrl: pageUrl, embedUrl: embedUrl,
-    normalize: normalize, resolveFromRows: resolveFromRows, createResolver: createResolver, fetchSkipSegments: fetchSkipSegments };
+    normalize: normalize, resolveFromRows: resolveFromRows, createResolver: createResolver,
+    createWatchCatalog: createWatchCatalog, fetchSkipSegments: fetchSkipSegments };
 })(typeof window !== "undefined" ? window : globalThis);

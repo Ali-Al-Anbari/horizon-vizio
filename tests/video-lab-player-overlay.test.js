@@ -3207,15 +3207,12 @@ test("remote reaches Previous, Next, Subtitles, Episode List and keeps playback 
   assert.deepEqual(app.navigation, []);
 });
 
-test("Previous and Next each require confirmation and transition once with subtitle mode", async () => {
+test("Previous and Next navigate on one press, once, with subtitle mode", async () => {
   const previous = setup({ search: "?season=13&episode=2&sub=off" });
   previous.key("ArrowUp"); previous.key("ArrowLeft"); previous.key("ArrowDown");
   assert.equal(previous.document.activeElement.id, "previous-episode");
-  previous.key("Enter");
+  previous.key("Enter"); previous.key("Enter"); previous.key("Enter", true);
   await flush();
-  assert.deepEqual(previous.navigation, []);
-  assert.match(previous.get("command-status").textContent, /YapGrid playback unknown/);
-  previous.key("Enter"); previous.key("Enter", true);
   assert.deepEqual(previous.navigation, ["player-overlay.html?season=13&episode=1&sub=off&episodeTrail=13%3A2"]);
 
   const next = setup({ search: "?season=13&episode=2&sub=off" });
@@ -3223,8 +3220,6 @@ test("Previous and Next each require confirmation and transition once with subti
   assert.equal(next.document.activeElement.id, "next-episode");
   next.key("Enter");
   await flush();
-  assert.deepEqual(next.navigation, []);
-  next.key("Enter");
   assert.deepEqual(next.navigation, ["player-overlay.html?season=13&episode=3&sub=off&episodeTrail=13%3A2"]);
   const loaded = setup({ search: "?season=13&episode=3&sub=off" });
   await flush();
@@ -3233,12 +3228,21 @@ test("Previous and Next each require confirmation and transition once with subti
   assert.equal(loaded.get("subtitle-mode").textContent, "OFF");
 });
 
+test("moving focus or hiding controls cancels a pending episode change", async () => {
+  const app = setup({ search: "?season=13&episode=2&sub=off" });
+  app.key("ArrowUp"); app.key("ArrowRight"); app.key("ArrowDown");
+  app.key("Enter"); app.key("ArrowLeft");
+  await flush();
+  assert.deepEqual(app.navigation, []);
+  app.key("ArrowRight"); app.key("Enter"); app.key("Escape");
+  await flush();
+  assert.deepEqual(app.navigation, []);
+});
+
 test("VidFast episode transition keeps the selected provider and TMDB show ID", async () => {
   const app = setup({ search: "?season=13&episode=2&sub=off&provider=vidfast" });
   app.key("ArrowUp"); app.key("ArrowRight"); app.key("ArrowDown"); app.key("Enter");
   await flush();
-  assert.match(app.get("command-status").textContent, /VidFast playback unknown/);
-  app.key("Enter");
   assert.deepEqual(app.navigation, ["player-overlay.html?season=13&episode=3&sub=off&provider=vidfast&episodeTrail=13%3A2"]);
   const loaded = setup({ search: "?season=13&episode=3&sub=off&provider=vidfast" });
   assert.equal(loaded.get("player-frame").src,
@@ -3274,21 +3278,18 @@ test("episode controls cross season boundaries and unknown metadata never naviga
   const next = setup({ search: "?season=13&episode=14&sub=off", episodeResolver: resolver });
   next.key("ArrowUp"); next.key("ArrowRight"); next.key("ArrowDown"); next.key("Enter");
   await flush();
-  assert.match(next.get("command-status").textContent, /S14 E1.*press OK again/);
-  next.key("Enter");
   assert.deepEqual(next.navigation, ["player-overlay.html?season=14&episode=1&sub=off&episodeTrail=13%3A14"]);
 
   const previous = setup({ search: "?season=14&episode=1&sub=on", episodeResolver: resolver });
   previous.key("ArrowUp"); previous.key("ArrowLeft"); previous.key("ArrowDown"); previous.key("Enter");
   await flush();
-  previous.key("Enter");
   assert.deepEqual(previous.navigation, ["player-overlay.html?season=13&episode=14&sub=on&episodeTrail=14%3A1"]);
 
   const unknown = setup({ episodeResolver: { current: () => Promise.resolve(null),
     resolve: () => Promise.resolve({ kind: "unknown", reason: "timeout" }) } });
   unknown.key("ArrowUp"); unknown.key("ArrowRight"); unknown.key("ArrowDown"); unknown.key("Enter");
   await flush();
-  assert.match(unknown.get("command-status").textContent, /timed out; availability unknown/);
+  assert.match(unknown.get("command-status").textContent, /unavailable\. Press OK to retry/);
   unknown.key("Enter");
   await flush();
   assert.deepEqual(unknown.navigation, []);
@@ -3301,7 +3302,7 @@ test("metadata boundaries cannot launch unlisted episodes or autoplay", async ()
   await flush();
   assert.equal(first.get("previous-episode").attributes["aria-disabled"], "true");
   assert.deepEqual(first.navigation, []);
-  assert.match(first.get("command-status").textContent, /No earlier aired episode/);
+  assert.match(first.get("command-status").textContent, /first episode/);
   const final = setup({ search: "?season=13&episode=14&sub=off&testEnd=1" });
   await flush();
   final.key("ArrowUp"); final.key("ArrowRight"); final.key("ArrowDown"); final.key("Enter");

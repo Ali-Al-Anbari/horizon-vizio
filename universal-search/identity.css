@@ -353,6 +353,7 @@ html[lang="en"]:not(.hz-mobile) body.watch-active .home-card-caption strong { fo
 html[lang="en"]:not(.hz-mobile) body.watch-active .watch-filter-strip {
   max-width: calc(98vw - var(--watch-gutter)); overflow-x: auto; border: 0; box-shadow: none;
   background: transparent; padding: 6px; margin-left: -6px; scrollbar-width: none;
+  border-radius: 0; /* a scrolling box clips to its rounded corners, which cut the end chips' focus ring */
 }
 html[lang="en"]:not(.hz-mobile) body.watch-active .filter-chip { flex: none; border-radius: 6px; }
 html[lang="en"]:not(.hz-mobile) body.watch-active .filter-chip:not(:focus):not(.is-active) { background: #242328; }

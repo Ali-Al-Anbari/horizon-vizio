@@ -361,6 +361,20 @@
         current: function () { return Promise.resolve(null); },
         resolve: function () { return Promise.resolve({ kind: "unknown", reason: "provider_metadata_unavailable" }); }
       });
+    var watchCatalog = options && options.episodeCatalog || (route.fromSearch && !isMovie && !route.invalid
+      && catalog.createWatchCatalog(clock, currentEpisode.showId, resolver));
+    if (watchCatalog && !(options && options.episodeResolver)) resolver = watchCatalog;
+    var episodeMenu = watchCatalog && root.HorizonEpisodeMenu && root.HorizonEpisodeMenu.create({
+      doc: doc, catalog: watchCatalog, current: currentEpisode,
+      progress: function (season, number) {
+        var saved = readPlayerProgress("tv:" + currentEpisode.showId + ":" + season + ":" + number);
+        return season === currentEpisode.season && number === currentEpisode.episode
+          ? confirmedProgressRecord() || saved : saved;
+      },
+      onSelect: function (target) { launchEpisode(target); },
+      onFallback: function () { transitionTo(episodeListUrl()); },
+      onClose: function () { closeEpisodeMenu(); }
+    });
     var adapter = options && options.commandAdapter;
     if (!adapter && root.HorizonPlayerBridge) adapter = root.HorizonPlayerBridge.create(clock);
     var subtitleMode = route.subtitle;
@@ -490,7 +504,6 @@
     var transitionStarted = false;
     var episodeLookup = 0;
     var episodeLookupPending = false;
-    var pendingEpisode = null;
     var pauseTrace = null;
     var lastPauseTiming = null;
 
@@ -819,7 +832,7 @@
         }
         var reason = null;
         if (!transitionStarted && !episodeLookupPending
-            && !pendingEpisode && s.endedAt === null && s.paused !== true && !s.pauseIntent
+            && s.endedAt === null && s.paused !== true && !s.pauseIntent
             && now() >= s.seekUntil) {
           if (!s.healthy && now() - Math.max(s.createdAt, s.monitorSince) >= boltStartupGraceMs)
             reason = "suspected-startup-stall";
@@ -1150,7 +1163,8 @@
     }
     function resetIdle() {
       clearIdle();
-      if (state === STATES.CONTROLS_VISIBLE && !disposed && !scrub && !activeBatch && !isPlaybackPausedOrEnded()) {
+      if (state === STATES.CONTROLS_VISIBLE && !disposed && !scrub && !activeBatch && !episodeLookupPending
+          && !isPlaybackPausedOrEnded()) {
         idleTimer = clock.setTimeout(function () {
           idleTimer = null;
           if (state === STATES.CONTROLS_VISIBLE) hideControls();
@@ -1174,7 +1188,6 @@
       if (playbackOnly() && controls[index]
           && (controls[index].disabled || controls[index].hidden)) index = 8;
       if (selected !== index) {
-        pendingEpisode = null;
         episodeLookup += 1;
         episodeLookupPending = false;
       }
@@ -1225,7 +1238,6 @@
       var restoreUpNextFocus = !!upNextTarget;
       episodeLookup += 1;
       episodeLookupPending = false;
-      pendingEpisode = null;
       resetSeekSelection();
       state = STATES.PLAYBACK_HIDDEN;
       setOverlayVisible(false);
@@ -1424,6 +1436,7 @@
     }
     function closeMenu() {
       if (state !== STATES.SUBMENU_OPEN) return;
+      if (episodeMenu && episodeMenu.isOpen()) { closeEpisodeMenu(); return; }
       if (vidzenServerMenuOpen) { closeVidzenServerMenu(); return; }
       if (providerMenuOpen) { closeProviderMenu(); return; }
       if (audioLanguageMenuOpen) {
@@ -1444,6 +1457,24 @@
       menuConfirm = false;
       state = STATES.CONTROLS_VISIBLE;
       focusControl(4);
+      resetIdle();
+    }
+    function openEpisodeMenu() {
+      if (state !== STATES.CONTROLS_VISIBLE) return;
+      clearIdle();
+      episodeLookup += 1;
+      episodeLookupPending = false;
+      state = STATES.SUBMENU_OPEN;
+      playerShell.classList.add("episodes-open");
+      get("command-status").textContent = "";
+      episodeMenu.open();
+    }
+    function closeEpisodeMenu() {
+      if (!episodeMenu || !episodeMenu.isOpen()) return;
+      episodeMenu.close();
+      playerShell.classList.remove("episodes-open");
+      state = STATES.CONTROLS_VISIBLE;
+      focusControl(5);
       resetIdle();
     }
     function openMenu() {
@@ -2068,36 +2099,31 @@
       dispose(); nav.replace(url);
     }
     function transitionEpisode(direction) {
-      if (pendingEpisode && pendingEpisode.direction === direction) {
-        launchEpisode(pendingEpisode.target);
-        return;
-      }
-      if (episodeLookupPending) return;
+      if (episodeLookupPending || transitionStarted) return;
       episodeLookupPending = true;
+      clearIdle();
       var lookup = ++episodeLookup;
-      get("command-status").textContent = "Checking episode metadata…";
+      get("command-status").textContent = direction < 0 ? "Loading previous episode…" : "Loading next episode…";
+      var failed = "Episode information is unavailable. Press OK to retry.";
       Promise.resolve().then(function () { return resolver.resolve(currentEpisode, direction); }).then(function (result) {
         if (disposed || lookup !== episodeLookup || state !== STATES.CONTROLS_VISIBLE) return;
         episodeLookupPending = false;
         if (result && result.kind === "catalogued") {
-          pendingEpisode = { direction: direction, target: result.target };
-          get("command-status").textContent = "S" + result.target.season + " E" + result.target.episode
-            + " · " + result.target.title + " is listed by TVmaze. " + providerLabel() + " playback unknown; press OK again to try.";
-        } else if (result && result.kind === "none_known") {
+          launchEpisode(result.target);
+          return;
+        }
+        if (result && result.kind === "none_known") {
           get(direction < 0 ? "previous-episode" : "next-episode").setAttribute("aria-disabled", "true");
           get("command-status").textContent = direction < 0
-            ? "No earlier aired episode in metadata; " + providerLabel() + " availability unknown."
-            : "No later aired episode in metadata; series status and " + providerLabel() + " availability unknown.";
-        } else {
-          get("command-status").textContent = result && result.reason === "timeout"
-            ? "Episode metadata timed out; availability unknown. Press OK to retry."
-            : "Episode metadata unavailable; availability unknown. Press OK to retry.";
-        }
+            ? "This is the first episode." : "No later episode has aired yet.";
+        } else get("command-status").textContent = failed;
         get("screen-reader-status").textContent = get("command-status").textContent;
+        resetIdle();
       }, function () {
         if (disposed || lookup !== episodeLookup || state !== STATES.CONTROLS_VISIBLE) return;
         episodeLookupPending = false;
-        get("command-status").textContent = "Episode metadata unavailable; availability unknown. Press OK to retry.";
+        get("command-status").textContent = failed;
+        resetIdle();
       });
     }
     function startUpNext() {
@@ -2505,7 +2531,10 @@
       else if (id === "previous-episode") transitionEpisode(-1);
       else if (id === "next-episode") transitionEpisode(1);
       else if (id === "subtitles") openMenu();
-      else if (id === "episodes") transitionTo(episodeListUrl());
+      else if (id === "episodes") {
+        if (episodeMenu) openEpisodeMenu();
+        else transitionTo(episodeListUrl());
+      }
       else if (id === "manual-end") startUpNext();
     }
     function onKey(event) {
@@ -2582,6 +2611,10 @@
         return;
       }
       if (state === STATES.SUBMENU_OPEN) {
+        if (episodeMenu && episodeMenu.isOpen()) {
+          episodeMenu.key(key, event.repeat);
+          return;
+        }
         if (vidzenServerMenuOpen) {
           if (key === "Back") closeVidzenServerMenu();
           else if (key === "ArrowUp" || key === "ArrowDown") {
@@ -3544,7 +3577,7 @@
           : s.endedAt !== null ? "ended"
           : s.paused === true || s.pauseIntent ? "intentionally paused"
           : boltSeekPending || now() < s.seekUntil ? "seek in progress"
-          : transitionStarted || episodeLookupPending || pendingEpisode
+          : transitionStarted || episodeLookupPending
             ? "navigation in progress" : null;
         if (blocked) {
           boltRecoveryDecision = "active iframe error; skipped: " + blocked;
@@ -3618,7 +3651,6 @@
         if (disposed || state !== STATES.CONTROLS_VISIBLE) return;
         if (button.hidden || (index >= 12 && index <= 19 && !usesExperimentalRow())) return;
         if (selected !== index) {
-          pendingEpisode = null;
           episodeLookup += 1;
           episodeLookupPending = false;
         }
@@ -3688,6 +3720,13 @@
     playerShell.addEventListener("click", function (event) {
       if (state === STATES.SUBMENU_OPEN) {
         var target = event.target;
+        if (episodeMenu && episodeMenu.isOpen()) {
+          // The opening click bubbles here; a retry button is already gone by the time its click does.
+          if (target.isConnected === false || get("episode-menu").contains(target)
+              || get("episodes").contains(target)) return;
+          closeEpisodeMenu();
+          return;
+        }
         var menu = vidzenServerMenuOpen ? get("vidzen-server-menu")
           : providerMenuOpen ? get("provider-menu")
           : audioLanguageMenuOpen ? get("audio-language-menu")

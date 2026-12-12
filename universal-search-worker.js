@@ -640,7 +640,8 @@ function season(payload, today) {
       && typeof e.air_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.air_date)
       && e.air_date <= today && e.episode_type !== "special")
     .slice(0, 80).map(e => ({ number: e.episode_number, title: String(e.name || "Episode").slice(0, 160),
-      date: e.air_date, overview: String(e.overview || "").slice(0, 1000), still: image(e.still_path) })) };
+      date: e.air_date, overview: String(e.overview || "").slice(0, 1000), still: image(e.still_path),
+      runtime: Number.isInteger(e.runtime) && e.runtime > 0 ? e.runtime : null })) };
 }
 
 const ARABIC_DIACRITICS_RE = /[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g;
@@ -1220,7 +1221,10 @@ export async function api(request, env, options = {}) {
       return json(response.status === 404 ? 404 : 502,
         { error: response.status === 404 ? "not_found" : "metadata_unavailable" });
     }
-    return json(200, await shape(await response.json()), ttl);
+    const reply = json(200, await shape(await response.json()), ttl);
+    // The player on the Video Lab origin reads public episode metadata.
+    if (/^\/api\/(title|season)\/tv\//.test(url.pathname)) reply.headers.set("Access-Control-Allow-Origin", "*");
+    return reply;
   } catch (error) {
     if (error.status === 429) return json(429, { error: "rate_limited" }, 0, error.retryAfter);
     if (error.status) return json(error.status === 404 ? 404 : 502,

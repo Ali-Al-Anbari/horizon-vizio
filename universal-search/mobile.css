@@ -353,3 +353,5 @@ html.hz-mobile .shell button:focus-visible { outline: 2px solid var(--hz-snow); 
   html.hz-mobile body.watch-active .watch-hero h1 { font-size: 27px; -webkit-line-clamp: 1; }
   html.hz-mobile body.watch-active .watch-hero-copy { padding-bottom: 14px; }
 }
+html.hz-mobile body.watch-active .home-card-caption { bottom: 24px; }
+html.hz-mobile body.watch-active .home-progress { left: 12px; right: 12px; bottom: 10px; height: 4px; }

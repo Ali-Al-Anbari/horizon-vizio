@@ -486,3 +486,27 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
   min-height: 44px; font: inherit; border: 0; border-radius: 8px; background: #27272e; color: var(--sun); }
 .player-shell.watch-touch #provider-options button[aria-current="true"] {
   background: #34271f; color: var(--sun); border-color: var(--sun); }
+
+/* Touch layout follows the Watch player hierarchy while keeping controls within safe areas. */
+.watch-player.watch-touch .primary { position: fixed; top: 48%; left: 50%; transform: translate(-50%, -50%); gap: 12px; }
+.watch-player.watch-touch .primary button { width: 56px; height: 56px; min-height: 56px; border: 1px solid #fff8eb55; background: #0c0c10d6; color: var(--paper); box-shadow: 0 6px 20px #0005; }
+.watch-player.watch-touch .primary #play-pause { width: 68px; height: 68px; min-height: 68px; border: 2px solid #fff8eb99; }
+.watch-player.watch-touch .provider-indicator::after { content: none; }
+.watch-player.watch-touch .playback-timeline { gap: 12px; margin-bottom: 12px; font-weight: 600; text-shadow: 0 2px 4px #000; }
+.watch-player.watch-touch #timeline-playhead { background: var(--paper); }
+.watch-player.watch-touch .action-row { gap: 4px; justify-content: center; margin-top: 0; }
+.watch-player.watch-touch .action-row button { flex-direction: column; width: 54px; height: 52px; border: 0; border-radius: 7px; background: transparent; color: var(--paper); }
+.watch-player.watch-touch .action-row button::after { content: attr(data-caption); margin-top: 5px; font-size: 10px; line-height: 1; font-weight: 600; }
+.watch-player.watch-touch .action-row button:active { background: #343238; }
+.watch-player.watch-touch .independent-subtitle-menu p { color: #d0cdd0; }
+.watch-player.watch-touch .independent-subtitle-menu button { background: #27272e; }
+@media (orientation: landscape) and (max-height: 520px) {
+  .watch-player.watch-touch .primary { top: 46%; }
+  .watch-player.watch-touch .primary button { width: 48px; height: 48px; min-height: 48px; }
+  .watch-player.watch-touch .primary #play-pause { width: 56px; height: 56px; min-height: 56px; }
+  .watch-player.watch-touch .action-row { flex-wrap: nowrap; }
+  .watch-player.watch-touch .action-row button { width: 54px; height: 48px; }
+}
+.watch-player.watch-touch .action-row #watch-exit { width: 44px; height: 44px; border: 1px solid #fff3; border-radius: 50%; background: #0c0c10d6; }
+.watch-player.watch-touch .action-row #watch-exit::after { content: none; }
+.watch-player.watch-touch .action-row button::after { font-size: 9px; }

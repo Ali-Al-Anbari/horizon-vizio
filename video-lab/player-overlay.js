@@ -419,7 +419,8 @@
         resolve: function () { return Promise.resolve({ kind: "unknown", reason: "provider_metadata_unavailable" }); }
       });
     var watchCatalog = options && options.episodeCatalog || (route.fromSearch && !isMovie && !route.invalid
-      && catalog.createWatchCatalog(clock, currentEpisode.showId, resolver));
+      && catalog.createWatchCatalog(clock, currentEpisode.showId,
+        animeTitle ? animeKit.resolver(clock, currentEpisode.showId) : resolver));
     if (watchCatalog && !(options && options.episodeResolver)) resolver = watchCatalog;
     var episodeMenu = watchCatalog && root.HorizonEpisodeMenu && root.HorizonEpisodeMenu.create({
       doc: doc, catalog: watchCatalog, current: currentEpisode,
@@ -556,6 +557,7 @@
     var providerOptions = [];
     var providerMenuSelected = 0;
     var providerMenuOpen = false;
+    var providerTab = "general";
     var vidzenServerOptions = providers.vidzenServers();
     var vidzenServerLabels = { auto: "Auto", hyperion: "Hyperion", proxima: "Proxima",
       mars: "Mars", jupiter: "Jupiter" };
@@ -1679,14 +1681,19 @@
       });
       focus(audioMenuButtons[audioLanguageSelected]);
     }
-    function openProviderMenu() {
-      if (state !== STATES.CONTROLS_VISIBLE) return;
-      clearIdle();
-      providerOptions = availableProviders();
+    // Anime titles get two tabs (Left/Right); other titles have the single list.
+    function renderProviderMenu() {
+      providerOptions = !animeTitle ? providers.compatible(currentEpisode)
+        : providerTab === "anime" ? animeKit.PROVIDERS : providers.compatible(currentEpisode);
       providerMenuSelected = Math.max(0, providerOptions.indexOf(provider));
+      get("provider-menu").classList[animeTitle ? "add" : "remove"]("has-tabs");
+      ["anime", "general"].forEach(function (name) {
+        var tab = get("provider-tab-" + name);
+        if (tab) tab.setAttribute("aria-selected", name === providerTab ? "true" : "false");
+      });
       var list = get("provider-options");
       if (list && typeof doc.createElement === "function") {
-        var buttons = providerOptions.map(function (value, index) {
+        providerButtons = providerOptions.map(function (value, index) {
           var button = doc.createElement("button");
           button.type = "button";
           button.textContent = providerLabel(value) + (value === provider ? "  ✓" : "");
@@ -1694,24 +1701,24 @@
           button.addEventListener("click", function () { providerMenuSelected = index; chooseProvider(); });
           return button;
         });
-        providerButtons = buttons;
-        var rows = buttons;
-        if (animeTitle) {
-          var heading = function (text) {
-            var node = doc.createElement("p");
-            node.className = "provider-section";
-            node.textContent = text;
-            return node;
-          };
-          rows = [heading("Anime providers")].concat(buttons.slice(0, animeKit.PROVIDERS.length),
-            [heading("General providers")], buttons.slice(animeKit.PROVIDERS.length));
-        }
-        if (typeof list.replaceChildren === "function") list.replaceChildren.apply(list, rows);
+        if (typeof list.replaceChildren === "function") list.replaceChildren.apply(list, providerButtons);
         else {
           while (list.firstChild) list.removeChild(list.firstChild);
-          rows.forEach(function (row) { list.appendChild(row); });
+          providerButtons.forEach(function (button) { list.appendChild(button); });
         }
       }
+    }
+    function showProviderTab(name) {
+      if (!providerMenuOpen || !animeTitle) return;
+      providerTab = name;
+      renderProviderMenu();
+      focusProviderOption();
+    }
+    function openProviderMenu() {
+      if (state !== STATES.CONTROLS_VISIBLE) return;
+      clearIdle();
+      providerTab = isAnimeProvider() ? "anime" : "general";
+      renderProviderMenu();
       get("provider-menu").hidden = false;
       providerMenuOpen = true;
       state = STATES.SUBMENU_OPEN;
@@ -2776,6 +2783,8 @@
         }
         if (providerMenuOpen) {
           if (key === "Back") closeProviderMenu();
+          else if (key === "ArrowLeft") showProviderTab("anime");
+          else if (key === "ArrowRight") showProviderTab("general");
           else if (key === "ArrowUp" || key === "ArrowDown") {
             providerMenuSelected = Math.max(0, Math.min(providerOptions.length - 1,
               providerMenuSelected + (key === "ArrowDown" ? 1 : -1)));
@@ -3943,6 +3952,10 @@
         }
         independentMenuKey("OK");
       });
+    });
+    ["anime", "general"].forEach(function (name) {
+      var tab = get("provider-tab-" + name);
+      if (tab) tab.addEventListener("click", function () { showProviderTab(name); });
     });
     audioMenuButtons.forEach(function (button, index) {
       if (!button) return;

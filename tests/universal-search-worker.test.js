@@ -588,3 +588,18 @@ test("discover-similar: handles upstream 404, 500, 429, timeout, and partial can
   assert.equal(partialData.seed.title, "Fight Club");
   assert.ok(partialData.candidates.some(c => c.id === 680), "Candidates from successful endpoint should be returned despite partial failure");
 });
+
+test("an anime season is listed whole while other seasons keep the 80-episode cap", async () => {
+  const episodes = Array.from({ length: 131 }, (_, index) => ({ episode_number: index + 1, name: "E" + (index + 1),
+    air_date: "2016-01-01" }));
+  const count = async id => {
+    const response = await api(new Request(`https://search.example/api/season/tv/${id}/1`,
+      { headers: { "cf-connecting-ip": "192.0.2.77" } }), env,
+      { fetch: fetcher({ season_number: 1, episodes }) });
+    const body = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(body));
+    return body.episodes.length;
+  };
+  assert.equal(await count(62715), 131); // Dragon Ball Super
+  assert.equal(await count(1399), 80);
+});

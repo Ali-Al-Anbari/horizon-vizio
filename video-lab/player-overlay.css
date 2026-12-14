@@ -10,7 +10,6 @@ html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 #player-frame[hidden], .anime-surface[hidden] { display: none; }
 .anime-surface { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; background: #000; pointer-events: none; }
 .anime-surface > * { display: block; width: 100%; height: 100%; border: 0; pointer-events: none; }
-.provider-section { margin: .75rem 0 0; font-size: .75em; letter-spacing: .08em; text-transform: uppercase; opacity: .7; }
 .control-mask {
   position: absolute;
   left: 0;
@@ -404,7 +403,8 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 .episode-row:focus, .episode-action:focus { outline: 2px solid #fff8eb; outline-offset: 1px; background: #fff8eb; color: #0c0c10; }
 .episode-row.is-playing:focus { border-left-color: #a43d0a; }
 .episode-thumb { position: relative; flex: none; width: 34%; margin-right: .9vw; border-radius: 6px; overflow: hidden; background: #2b2a31; color: #c1bec3; font-size: clamp(18px,1.5vw,28px); font-weight: 700; text-align: center; }
-.episode-thumb::before { content: ""; display: block; padding-top: 56.25%; }
+/* Half above and half below keeps the fallback episode number in the middle. */
+.episode-thumb::before, .episode-thumb::after { content: ""; display: block; padding-top: 28.125%; }
 .episode-thumb { line-height: 0; }
 .episode-thumb img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
 .episode-bar { position: absolute; left: 6px; right: 6px; bottom: 6px; height: 4px; border-radius: 2px; background: rgba(0,0,0,.65); overflow: hidden; }
@@ -424,3 +424,16 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 .player-shell.episodes-open.controls-open .player-heading h1, .player-shell.episodes-open .player-heading .episode { max-width: 55vw; }
 .player-shell.watch-touch .episode-menu { left: 12px; right: 12px; width: auto; min-width: 0; margin: 0 auto; }
 .player-shell.watch-touch.episodes-open .horizon-caption { visibility: hidden; }
+
+/* Provider picker: compact, with Anime / General tabs for anime titles. */
+.provider-tabs { display: none; }
+#provider-menu.has-tabs h2 { display: none; }
+#provider-menu.has-tabs .provider-tabs { display: flex; align-items: center; margin-bottom: .25rem; border-bottom: 1px solid rgba(255,255,255,.16); }
+.provider-tabs::before, .provider-tabs::after { content: "‹"; padding: 0 .3rem; opacity: .5; }
+.provider-tabs::after { content: "›"; }
+#provider-menu .provider-tabs button { flex: 1; min-height: 2.4rem; margin: 0; padding: .3rem; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; color: #a9a7ac; text-align: center; }
+#provider-menu .provider-tabs button[aria-selected="true"] { border-bottom-color: var(--sun, #8abaff); color: #fff; font-weight: 700; }
+.player-shell.watch-touch #provider-menu .provider-tabs button { min-height: 46px; }
+#provider-options button[aria-current="true"] { border-left: 6px solid var(--sun, #8abaff); }
+.player-shell:not(.watch-touch) #provider-menu { width: min(24vw, 400px); min-width: 300px; padding: .9rem; }
+.player-shell:not(.watch-touch) #provider-options button { min-height: 2.5rem; margin-top: .3rem; padding: .4rem .8rem; }

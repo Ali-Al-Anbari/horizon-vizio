@@ -53,6 +53,11 @@ body.watch-active .watch-hero h1 { text-transform: none; letter-spacing: 0; line
 html:not(.hz-mobile) body.watch-active .watch-rows-scroll { position: relative; z-index: 1; margin-top: -40px; padding-top: 40px; }
 html:not(.hz-mobile) body.watch-active .watch-home.has-row-scroll::after { top: calc(var(--watch-hero-height) - 88px); height: 120px; background:
   linear-gradient(180deg, rgba(var(--hz-night-rgb),0) 0, var(--hz-night) 48px, var(--hz-night) 62px, rgba(var(--hz-night-rgb),.72) 84px, rgba(var(--hz-night-rgb),0) 100%); }
+/* English only: the fade's tail must end above the first row, or it dims the focused card's top edge and ring. */
+html[lang="en"]:not(.hz-mobile) body.watch-active .watch-home.has-row-scroll::after { height: 84px; background:
+  linear-gradient(180deg, rgba(var(--hz-night-rgb),0) 0, var(--hz-night) 48px, var(--hz-night) 62px, rgba(var(--hz-night-rgb),0) 84px); }
+/* Rows stop at the nav rail's right edge, so scrolled cards never print under the nav icons. The first card keeps its ring. */
+html[lang="en"]:not(.hz-mobile) body.watch-active .watch-rows-scroll { clip-path: inset(0 0 0 calc(.65vw + clamp(76px,6.5vw,120px) + 4px)); }
 
 /* Playback controls keep their own focus glow; the palette does not reach into the player. */
 .lg-player-ctrl-btn { --aura-glow: 0 0 20px 3px rgba(56, 189, 248, 0.7), 0 12px 28px rgba(0, 0, 0, 0.85); }
@@ -358,6 +363,9 @@ html[lang="en"]:not(.hz-mobile) body.watch-active .watch-filter-strip {
 html[lang="en"]:not(.hz-mobile) body.watch-active .filter-chip { flex: none; border-radius: 6px; }
 html[lang="en"]:not(.hz-mobile) body.watch-active .filter-chip:not(:focus):not(.is-active) { background: #242328; }
 html[lang="en"]:not(.hz-mobile) body.watch-active .watch-filter-menu { border-radius: 8px; max-height: 37vh; }
+/* The 3px white ring sits in the 6px gap between options; a 2px offset pushed it onto the neighbouring rows. */
+html[lang="en"]:not(.hz-mobile) body.watch-active .filter-menu-option:focus,
+html[lang="en"]:not(.hz-mobile) body.watch-active .filter-menu-option.is-focused { outline-offset: 0; }
 html[lang="en"]:not(.hz-mobile) .search-field { padding: 0 1.25vw; border-radius: 8px 8px 0 0; background: var(--hz-shelf); }
 html[lang="en"]:not(.hz-mobile) .search-field:focus-within { border-bottom: 3px solid var(--hz-accent); }
 html[lang="en"]:not(.hz-mobile) .search-field input { font-family: var(--hz-text); font-weight: 600; }

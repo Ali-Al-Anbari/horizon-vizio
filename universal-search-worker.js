@@ -1,5 +1,6 @@
 import { handleApi } from "./cloud/api.js";
 import { watchRelayAvailability, watchRelayCatalog, watchRelayTicket } from "./cloud/watch-relay-api.js";
+import "./video-lab/anime-index.js"; // sets globalThis.HorizonAnimeIndex
 
 const TMDB = "https://api.themoviedb.org/3";
 const SHOOFAFLAM_BASE = "https://shoofaflam.tv";
@@ -634,12 +635,12 @@ function providers(payload, type, id) {
     link: watchLink(us.link, type, id),
     source: "TMDB / JustWatch", checkedAt: new Date().toISOString() };
 }
-function season(payload, today) {
+function season(payload, today, limit) {
   return { number: payload.season_number, episodes: (Array.isArray(payload.episodes) ? payload.episodes : [])
     .filter(e => Number.isInteger(e.episode_number) && e.episode_number > 0
       && typeof e.air_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.air_date)
       && e.air_date <= today && e.episode_type !== "special")
-    .slice(0, 80).map(e => ({ number: e.episode_number, title: String(e.name || "Episode").slice(0, 160),
+    .slice(0, limit).map(e => ({ number: e.episode_number, title: String(e.name || "Episode").slice(0, 160),
       date: e.air_date, overview: String(e.overview || "").slice(0, 1000), still: image(e.still_path),
       runtime: Number.isInteger(e.runtime) && e.runtime > 0 ? e.runtime : null })) };
 }
@@ -1131,7 +1132,9 @@ export async function api(request, env, options = {}) {
       const number = positive(parts[5], 100);
       if (!number) return json(400, { error: "invalid_season" });
       path = `/tv/${id}/season/${number}?language=en-US`;
-      shape = value => season(value, new Date().toISOString().slice(0, 10)); ttl = 1800;
+      // Anime seasons run past 80 (Dragon Ball Super has 131 in one), so those are listed whole.
+      const limit = globalThis.HorizonAnimeIndex.tv[id]?.includes(number) ? 2000 : 80;
+      shape = value => season(value, new Date().toISOString().slice(0, 10), limit); ttl = 1800;
     } else return json(400, { error: "invalid_route" });
   }
   const fetcher = options.fetch || fetch;

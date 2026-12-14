@@ -21,7 +21,7 @@ const ids = ["player-frame", "player-loading", "remote-capture", "overlay", "see
   "horizon-caption-text", "independent-subtitle-menu", "independent-subtitle-status",
   "independent-subtitle-off", "independent-subtitle-english", "independent-subtitle-offset",
   "independent-subtitle-setup",
-  "audio-language", "audio-language-mode", "audio-language-menu", "audio-language-status", "provider-menu", "provider-options",
+  "audio-language", "audio-language-mode", "audio-language-menu", "audio-language-status", "provider-menu", "provider-options", "provider-tab-anime", "provider-tab-general",
   "audio-lang-auto", "audio-lang-en", "audio-lang-ja", "audio-lang-de",
   "command-status", "screen-reader-status", "provider-choice", "unload-provider", "recover-provider", "watch-fullscreen", "watch-exit", "provider-telemetry", "diagnostics-open", "diagnostics-close", "diagnostics-panel", "diag-experimental", "diag-user-agent", "diag-media-source", "diag-native-hls", "diag-html5", "diag-permissions", "diag-frame-events", "diag-events", "diag-message-checks", "diag-sources", "diag-elapsed", "diag-assessment", "diag-vidbolt-session", "compat-controls", "compat-quality", "compat-play", "compat-autoplay", "compat-reset", "compat-status", "diag-variant", "vidfast-compat-controls", "vidfast-autoplay", "vidfast-reset", "vidfast-compat-status", "diag-vidfast-mode", "vidlink-compat-controls", "vidlink-default-off", "vidlink-default-on", "vidlink-jw-on", "vidlink-focus-default", "vidlink-focus-status", "vidlink-compat-status", "diag-vidlink-mode", "vidbolt-compat-controls", "vidbolt-autoplay-toggle", "vidbolt-auto-recover", "vidbolt-stop", "vidbolt-native-focus", "diag-vidbolt-mode", "vidbolt-compat-status", "experimental-controls", "experiment-play", "experiment-pause", "experiment-back", "experiment-forward", "experiment-volume", "experiment-unmute", "experiment-focus", "experiment-skip", "player-shell"];
 const baseUrl = "https://yapgrid.com/embed/tv/2190/13/2";
@@ -4041,7 +4041,7 @@ const attackOnTitan = "?showId=1429&season=1&episode=1&from=search&provider=vidb
 const surfaceOf = app => app.get("anime-surface").children[0];
 const menuTexts = app => app.get("provider-options").children.map(row => row.textContent);
 
-test("anime titles start on KoToTV and list anime and general providers separately", async () => {
+test("anime titles start on KoToTV and pick providers from Anime and General tabs", async () => {
   const lookups = [];
   const app = setup({ search: attackOnTitan, anime: animeFetch(lookups), progressStorage: keyedStorage(),
     desktop: true });
@@ -4050,12 +4050,25 @@ test("anime titles start on KoToTV and list anime and general providers separate
   assert.equal(app.get("player-frame").src, "about:blank");
   assert.equal(app.get("anime-surface").hidden, false);
   assert.equal(surfaceOf(app).src, "https://player.kototv.to/m.m3u8");
+  const names = () => menuTexts(app).map(text => text.replace(/\s*✓/, ""));
+  const selected = name => app.get("provider-tab-" + name).attributes["aria-selected"];
+  app.key("Enter");
   app.get("provider-choice").click();
-  const rows = menuTexts(app);
-  assert.deepEqual(rows.slice(0, 5).map(text => text.replace(/\s*✓/, "")),
-    ["Anime providers", "KoToTV", "strm.cx", "MegaPlay", "General providers"]);
-  assert.match(rows[1], /✓/);
-  assert.ok(rows.slice(5).some(text => text.startsWith("VidBolt")));
+  assert.equal(app.get("provider-menu").classList.contains("has-tabs"), true);
+  assert.deepEqual(names(), ["KoToTV", "strm.cx", "MegaPlay"]);
+  assert.match(menuTexts(app)[0], /✓/);
+  assert.equal(selected("anime"), "true");
+  app.key("ArrowRight");
+  assert.equal(selected("general"), "true");
+  assert.ok(names().includes("VidBolt"));
+  assert.equal(names().includes("KoToTV"), false);
+  app.key("ArrowLeft");
+  assert.deepEqual(names(), ["KoToTV", "strm.cx", "MegaPlay"]);
+  app.get("provider-tab-general").click();
+  app.get("provider-options").children.find(button => button.textContent.startsWith("VidBolt")).click();
+  assert.equal(app.get("provider-menu").hidden, true);
+  assert.match(app.get("player-frame").src, /vidbolt\.xyz\/tv\/1429\/1\/1/);
+  assert.equal(app.get("anime-surface").hidden, true);
 });
 
 test("non-anime titles keep their general provider and menu", async () => {
@@ -4068,6 +4081,7 @@ test("non-anime titles keep their general provider and menu", async () => {
   app.get("provider-choice").click();
   assert.equal(menuTexts(app).length, 4);
   assert.equal(menuTexts(app).some(text => /Anime|KoToTV|MegaPlay/.test(text)), false);
+  assert.equal(app.get("provider-menu").classList.contains("has-tabs"), false);
 });
 
 test("a failing anime provider hands over only to other anime providers", async () => {
@@ -4133,4 +4147,14 @@ test("an episode missing from a mapped season plays on the general provider inst
   assert.equal(app.get("anime-surface").hidden, true);
   app.get("provider-choice").click();
   assert.equal(menuTexts(app).some(text => /Anime|KoToTV/.test(text)), false);
+});
+
+test("anime episode order comes from AniBridge when Watch's list is unavailable", async () => {
+  const app = setup({ search: "?showId=62715&season=1&episode=80&from=search&name=Dragon%20Ball%20Super",
+    anime: animeFetch([]), progressStorage: keyedStorage(), episodeResolver: null, desktop: true });
+  await settle();
+  app.key("Enter");
+  app.get("next-episode").click();
+  await settle();
+  assert.match(app.navigation.at(-1) || "", /episode=81&.*showId=62715/);
 });

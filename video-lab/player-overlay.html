@@ -7,7 +7,7 @@
     <meta name="color-scheme" content="dark" />
     <title>Horizon Video Lab · Player Overlay</title>
     <link rel="icon" href="sunrise.svg" />
-    <link rel="stylesheet" href="player-overlay.css?v=vl-15" />
+    <link rel="stylesheet" href="player-overlay.css?v=vl-16" />
     <script src="focus-lease.js" defer></script>
     <script src="player-bridge-client.js" defer></script>
     <script src="episode-catalog.js?v=vl-4" defer></script>
@@ -18,8 +18,8 @@
     <script src="checkpoint-sync.js?v=3" defer></script>
     <script src="anime-mapping.js?v=2" defer></script>
     <script src="anime-index.js?v=1" defer></script>
-    <script src="anime-player.js?v=1" defer></script>
-    <script src="player-overlay.js?v=vl-21" defer></script>
+    <script src="anime-player.js?v=2" defer></script>
+    <script src="player-overlay.js?v=vl-22" defer></script>
   </head>
   <body>
     <main id="player-shell" class="player-shell">
@@ -107,7 +107,12 @@
             <button id="audio-lang-de" type="button" tabindex="-1" aria-pressed="false">German</button>
           </section>
           <section id="provider-menu" class="independent-subtitle-menu provider-menu" aria-label="Choose playback provider" hidden>
-            <h2>Switch Provider</h2><div id="provider-options"></div>
+            <h2>Switch Provider</h2>
+            <div class="provider-tabs" role="tablist" aria-label="Provider type">
+              <button id="provider-tab-anime" type="button" role="tab" tabindex="-1">Anime</button>
+              <button id="provider-tab-general" type="button" role="tab" tabindex="-1">General</button>
+            </div>
+            <div id="provider-options"></div>
           </section>
           <section id="vidzen-server-menu" class="independent-subtitle-menu provider-menu" aria-label="Choose VidZen server" hidden>
             <h2>VidZen Server</h2><p>Requested server only; VidZen may fall back internally, and availability or quality depend on this title.</p><div id="vidzen-server-options"></div>

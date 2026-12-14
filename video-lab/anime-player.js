@@ -430,6 +430,29 @@
     };
   }
 
+  // Episode order from the AniBridge ranges, for when Watch's list is unavailable. TVmaze, the general
+  // fallback, numbers many anime differently from TMDB, so it must not be used for them.
+  function resolver(clock, tmdbId) {
+    return {
+      current: function () { return Promise.resolve(null); },
+      resolve: function (current, direction) {
+        return clock.fetch("anime-map/" + tmdbId % SHARDS + ".json").then(function (response) {
+          if (!response.ok) throw Error("mapping_unavailable");
+          return response.json();
+        }).then(function (mappings) {
+          var seasons = root.HorizonAnimeIndex.tv[tmdbId] || [];
+          var next = root.HorizonAnimeMapping.step(mappings, { type: "tv", tmdbId: tmdbId,
+            season: current.season, episode: current.episode }, seasons, direction);
+          // An open-ended range does not say what has aired, so never step forward on it.
+          var range = root.HorizonAnimeMapping.bounds(mappings, tmdbId, current.season);
+          if (direction > 0 && (!range || !isFinite(range.last))) return { kind: "unknown", reason: "metadata_unavailable" };
+          return next ? { kind: "catalogued", target: { showId: tmdbId, season: next.season,
+            episode: next.episode, title: null } } : { kind: "none_known" };
+        }).catch(function () { return { kind: "unknown", reason: "metadata_unavailable" }; });
+      }
+    };
+  }
+
   // A provider's own subtitle track stands in for the SubDL lookup when there is one; SubDL remains
   // the fallback and is otherwise untouched.
   function subtitleFetch(clock, subdl, track) {
@@ -445,6 +468,6 @@
     };
   }
 
-  root.HorizonAnime = { subtitleFetch: subtitleFetch, PROVIDERS: PROVIDERS, label: function (id) { return LABELS[id]; },
+  root.HorizonAnime = { resolver: resolver, subtitleFetch: subtitleFetch, PROVIDERS: PROVIDERS, label: function (id) { return LABELS[id]; },
     isProvider: isProvider, isAnime: isAnime, skipTimes: skipTimes, create: create };
 })(typeof window !== "undefined" ? window : globalThis);

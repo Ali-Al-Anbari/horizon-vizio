@@ -282,7 +282,7 @@ html:not(.hz-mobile) .settings-version-tag, html:not(.hz-mobile) .settings-histo
 @media (min-width: 901px) { html:not(.hz-mobile) .settings-entry:focus-within { border-color: rgba(var(--hz-snow-rgb),.6); } }
 
 /* English Watch. The document language follows library switches, including Back. */
-html[lang="en"]:not(.hz-mobile) {
+html[lang="en"] {
   --hz-night: #0c0c10; --hz-night-rgb: 12,12,16;
   --hz-shelf: #212127; --hz-shelf-rgb: 33,33,39;
   --hz-snow: #fff8eb; --hz-snow-rgb: 255,248,235;
@@ -301,6 +301,7 @@ html[lang="en"]:not(.hz-mobile) .watch-home-wordmark {
 html[lang="en"]:not(.hz-mobile) .wordmark,
 html[lang="en"]:not(.hz-mobile) .watch-filter-strip[hidden] ~ .watch-home-wordmark { display: flex !important; }
 html[lang="en"]:not(.hz-mobile) .watch-home-wordmark small { display: none; }
+html.hz-mobile[lang="en"] .m-brand::before,
 html[lang="en"]:not(.hz-mobile) .wordmark::before,
 html[lang="en"]:not(.hz-mobile) .watch-home-wordmark::before {
   content: ""; width: 1.85em; height: 1.13em; margin-right: .65em; border-radius: 1em 1em 0 0;

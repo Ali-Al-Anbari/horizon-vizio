@@ -2,6 +2,8 @@
    phones/tablets, never on TVs), so the TV and desktop interfaces are untouched. */
 html.hz-mobile {
   --m-nav: 58px;
+  --m-height: 100vh;
+  height: var(--m-height); min-height: 0;
   --m-safe-top: env(safe-area-inset-top, 0px);
   --m-safe-bottom: env(safe-area-inset-bottom, 0px);
   --m-safe-left: env(safe-area-inset-left, 0px);
@@ -10,25 +12,32 @@ html.hz-mobile {
   --m-bg: var(--hz-night);
   --m-accent: var(--hz-accent);
   font-size: 16px;
-  height: 100%;
   overflow: hidden;
   overscroll-behavior: none;
   background: var(--m-bg);
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
 }
+@supports (height: 100dvh) {
+  html.hz-mobile { --m-height: 100dvh; }
+}
+/* Standalone WebKit can subtract the status bar from dvh and fixed bottom: 0 twice. */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html.hz-mobile { --m-height: 100vh; }
+}
+html.hz-mobile.hz-installed { --m-height: 100vh; }
 html.hz-mobile body { min-width: 0; background: var(--m-bg); overscroll-behavior: none; }
 html.hz-mobile body, html.hz-mobile body.watch-active, html.hz-mobile body.settings-active,
-html.hz-mobile body.details-active { height: 100dvh; overflow: hidden; }
-html.hz-mobile .shell, html.hz-mobile body.watch-active .shell { display: block; min-height: 0; height: 100dvh; background: var(--m-bg); }
+html.hz-mobile body.details-active { height: 100%; overflow: hidden; }
+html.hz-mobile .shell, html.hz-mobile body.watch-active .shell { position: relative; display: block; min-height: 0; height: var(--m-height); overflow: hidden; background: var(--m-bg); }
 html.hz-mobile .watch-content, html.hz-mobile body.watch-active .watch-content,
 html.hz-mobile body.details-active .watch-content, html.hz-mobile body.episodes-active .watch-content,
 html.hz-mobile body.watch-desktop-pointer.settings-active .watch-content {
-  position: relative; height: 100dvh; min-height: 0; padding: 0; margin: 0; overflow: hidden; width: 100%;
+  position: relative; height: 100%; min-height: 0; padding: 0; margin: 0; overflow: hidden; width: 100%;
 }
 html.hz-mobile .topbar { display: none; }
 html.hz-mobile .view:not(.watch-home):not(.detail-view) {
-  height: 100dvh; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  height: 100%; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
   padding: calc(var(--m-safe-top) + 14px) calc(var(--m-gutter) - 2px) calc(var(--m-nav) + var(--m-safe-bottom) + 24px) var(--m-gutter);
 }
 /* Touch: no TV focus rings after taps; keep them for hardware keyboards. */
@@ -38,12 +47,12 @@ html.hz-mobile button { touch-action: manipulation; }
 
 /* ---------- Bottom navigation (the existing rail) ---------- */
 html.hz-mobile .watch-rail, html.hz-mobile body.watch-active .watch-rail {
-  position: fixed; z-index: 40; left: 0; right: 0; bottom: 0; top: auto; transform: none;
+  position: absolute; z-index: 40; left: 0; right: 0; bottom: 0; top: auto; transform: none;
   width: auto; height: calc(var(--m-nav) + var(--m-safe-bottom)); min-height: 0; margin: 0;
   display: flex; flex-direction: row; align-items: flex-start; justify-content: space-around; gap: 0;
   padding: 6px calc(8px + var(--m-safe-right)) var(--m-safe-bottom) calc(8px + var(--m-safe-left));
-  background: rgba(var(--hz-night-rgb),.94); border: 0; border-top: 1px solid rgba(255,255,255,.08); border-radius: 0;
-  -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); box-shadow: none;
+  background: var(--m-bg); border: 0; border-top: 1px solid rgba(255,255,255,.08); border-radius: 0;
+  box-shadow: none;
 }
 html.hz-mobile .watch-rail::before { content: none; }
 html.hz-mobile .watch-rail .rail-action, html.hz-mobile body.watch-active .watch-rail .rail-action {
@@ -60,55 +69,52 @@ html.hz-mobile .watch-rail .rail-action img, html.hz-mobile body.watch-active .w
   width: 23px; height: 23px; opacity: .55; }
 html.hz-mobile .watch-rail .rail-action .rail-label, html.hz-mobile body.watch-active .watch-rail .rail-action .rail-label {
   display: block; position: static; width: auto; height: auto; clip: auto; margin: 0; padding: 0;
-  font-size: 10px; line-height: 1; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  font-size: 11px; line-height: 1.15; font-weight: 600; letter-spacing: 0; text-transform: none;
   white-space: nowrap; opacity: 1; transform: none; background: none; border: 0; color: inherit; box-shadow: none; }
 html.hz-mobile .watch-rail .rail-action.is-current, html.hz-mobile body.watch-active #watch-toggle {
-  color: #fff; background: transparent; border: 0; box-shadow: none; }
-html.hz-mobile .watch-rail .rail-action.is-current img, html.hz-mobile body.watch-active #watch-toggle img { opacity: 1; }
+  color: var(--m-accent); background: transparent; border: 0; box-shadow: none; }
 html.hz-mobile body:not(.watch-active) #watch-toggle:not(.is-current) { color: rgba(255,255,255,.55); }
-html.hz-mobile .watch-rail .rail-action.is-current::before { content: ""; position: absolute; top: -6px; left: 50%;
-  width: 26px; height: 3px; margin-left: -13px; border-radius: 2px; background: var(--m-accent); }
+html.hz-mobile .watch-rail .rail-action.is-current img, html.hz-mobile body.watch-active #watch-toggle img {
+  opacity: 1; filter: brightness(0) saturate(100%) invert(77%) sepia(46%) saturate(808%) hue-rotate(325deg); }
 html.hz-mobile .watch-rail .rail-action { position: relative; }
 html.hz-mobile .watch-rail .rail-action:active { background: rgba(255,255,255,.06); }
 
 /* ---------- Top bar: brand + content tabs ---------- */
 html.hz-mobile .m-topbar {
   position: absolute; z-index: 30; top: 0; left: 0; right: 0;
-  padding: calc(var(--m-safe-top) + 10px) var(--m-safe-right) 10px var(--m-safe-left);
-  background: linear-gradient(180deg, rgba(var(--hz-night-rgb),.82) 0%, rgba(var(--hz-night-rgb),.5) 60%, transparent 100%);
+  padding: calc(var(--m-safe-top) + 10px) 0 6px;
+  background: linear-gradient(180deg, rgba(var(--hz-night-rgb),.82) 0%, rgba(var(--hz-night-rgb),.62) 68%, transparent 100%);
   transition: background-color 200ms ease;
 }
 html.hz-mobile .m-topbar.is-solid { background: rgba(var(--hz-night-rgb),.94);
   -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
-html.hz-mobile .m-brand { display: flex; align-items: center; gap: 9px; margin: 0 0 10px var(--m-gutter); color: #fff; }
-html.hz-mobile .m-brand img { width: 26px; height: 26px; }
-html.hz-mobile .m-brand span { font-size: 15px; font-weight: 500; letter-spacing: .3em; line-height: 1; }
-html.hz-mobile .m-brand small { margin-left: .55em; color: var(--hz-mist); font-size: 11px; font-weight: 600; letter-spacing: .34em; }
-html.hz-mobile .m-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
-  padding: 0 var(--m-gutter); scroll-padding: 0 var(--m-gutter); }
+html.hz-mobile .m-brand { display: flex; align-items: center; margin: 5px 0 3px var(--m-gutter);
+  font: 700 15px/1 var(--hz-wide); letter-spacing: .12em; color: var(--hz-snow); }
+html.hz-mobile .m-tabs { display: flex; justify-content: space-between; gap: 8px; max-width: 490px;
+  overflow-x: auto; scrollbar-width: none; padding: 0 var(--m-gutter); }
 html.hz-mobile .m-tabs::-webkit-scrollbar { display: none; }
 html.hz-mobile .m-tabs .m-tab, html.hz-mobile body.watch-active .m-tabs .rail-action.m-tab {
   flex: none; display: inline-flex; align-items: center; justify-content: center;
-  width: auto; height: 34px; min-height: 34px; padding: 0 16px; margin: 0;
-  border: 0; border-radius: 17px; background: transparent; box-shadow: none; transform: none; outline: none;
-  color: rgba(255,255,255,.86); font-size: 13px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; white-space: nowrap;
+  width: auto; height: 44px; min-height: 44px; padding: 0; margin: 0;
+  border: 0; border-radius: 0; background: transparent; box-shadow: none; transform: none; outline: none;
+  color: rgba(255,255,255,.86); font-size: clamp(13px,3.8vw,16px); font-weight: 600; letter-spacing: 0; text-transform: none; white-space: nowrap;
 }
 html.hz-mobile .m-tabs .m-tab img { display: none; }
 html.hz-mobile .m-tabs .m-tab .rail-label, html.hz-mobile body.watch-active .m-tabs .m-tab .rail-label {
   display: inline; position: static; font: inherit; letter-spacing: inherit; color: inherit; background: none;
   opacity: 1; transform: none; padding: 0; margin: 0; border: 0; box-shadow: none; width: auto; height: auto; }
 html.hz-mobile .m-tabs .m-tab.is-current, html.hz-mobile body.watch-active .m-tabs .rail-action.m-tab.is-current {
-  background: #fff; color: var(--hz-night); border: 0; box-shadow: none; }
+  background: linear-gradient(var(--m-accent),var(--m-accent)) center bottom 3px / 100% 3px no-repeat; color: var(--hz-snow); border: 0; box-shadow: none; }
 
 /* ---------- Home ---------- */
 html.hz-mobile body.watch-active .watch-home {
-  --watch-hero-height: min(61vh, 540px); --watch-gutter: var(--m-gutter);
-  height: 100dvh; padding: 0; overflow: hidden; display: block; }
+  --watch-hero-height: clamp(365px, 57vh, 575px); --watch-gutter: var(--m-gutter);
+  height: 100%; padding: 0; overflow: hidden; display: block; }
 html.hz-mobile body.watch-active .watch-home::after,
 html.hz-mobile body.watch-active .watch-active-heading { display: none; }
 html.hz-mobile body.watch-active .watch-home-section.is-active-home-section > h2 { opacity: 1; }
 html.hz-mobile body.watch-active .watch-rows-scroll {
-  height: 100dvh; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch;
+  height: 100%; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain; padding-bottom: calc(var(--m-nav) + var(--m-safe-bottom) + 28px); }
 html.hz-mobile body.watch-active .watch-hero { position: relative; height: var(--watch-hero-height);
   min-height: 0; max-height: none; display: flex; align-items: flex-end; overflow: hidden; background: var(--m-bg); }
@@ -120,17 +126,18 @@ html.hz-mobile body.watch-active .watch-hero-shade { inset: 0 0 -2px; background
   linear-gradient(180deg, rgba(var(--hz-night-rgb),.55) 0%, transparent 24%),
   linear-gradient(0deg, var(--m-bg) 0%, rgba(var(--hz-night-rgb),.94) 14%, rgba(var(--hz-night-rgb),.55) 36%, transparent 62%); }
 html.hz-mobile body.watch-active .watch-hero-copy {
-  position: relative; z-index: 2; width: 100%; padding: 0 var(--m-gutter) 18px; cursor: pointer; }
+  position: relative; z-index: 2; width: 100%; padding: 0 var(--m-gutter) 24px; cursor: pointer; }
 html.hz-mobile body.watch-active .watch-hero h1 {
-  font-size: clamp(28px, 8vw, 40px); font-weight: 700; line-height: 1.08; letter-spacing: 0; }
-html.hz-mobile body.watch-active .watch-hero-context { margin-top: 10px; font-size: 13.5px; color: rgba(255,255,255,.82);
+  font-size: clamp(27px, 8vw, 42px); line-height: 1.06; letter-spacing: -.035em; color: var(--hz-snow);
+  padding-right: 46px; text-wrap: balance; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+html.hz-mobile body.watch-active .watch-hero-context { margin-top: 10px; font-size: 14px; color: var(--m-accent); font-weight: 600;
   white-space: normal; max-height: none; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
 html.hz-mobile body.watch-active .watch-hero-description { margin-top: 8px; max-width: 560px; font-size: 14px; line-height: 1.42;
-  color: rgba(255,255,255,.74); -webkit-line-clamp: 3; }
+  color: #e1dfe1; -webkit-line-clamp: 2; }
 html.hz-mobile body.watch-active .watch-home-section { margin-top: 26px; }
 html.hz-mobile body.watch-active .watch-home-section.is-first-visible { margin-top: 6px; }
 html.hz-mobile body.watch-active .watch-home-section h2 {
-  margin: 0 0 2px var(--m-gutter); font-size: 19px; font-weight: 600; letter-spacing: 0; text-shadow: none; }
+  margin: 0 0 2px var(--m-gutter); font-size: 18px; font-weight: 700; letter-spacing: -.025em; text-shadow: none; }
 html.hz-mobile body.watch-active .watch-home-row, html.hz-mobile body.watch-active .watch-home-row.is-virtualized {
   overflow-x: auto; overflow-y: hidden; gap: 0; padding: 10px var(--m-gutter) 6px;
   scroll-snap-type: x mandatory; scroll-padding: 0 var(--m-gutter); overscroll-behavior-x: contain;
@@ -140,9 +147,9 @@ html.hz-mobile body.watch-active .watch-home-track.is-virtualized {
 html.hz-mobile body.watch-active .watch-home-track.is-virtualized::after { content: ""; flex: 0 0 calc(var(--m-gutter) - 12px); }
 html.hz-mobile body.watch-active .watch-home-row.is-virtualized .home-card,
 html.hz-mobile body.watch-active .home-card {
-  position: relative; left: auto !important; top: auto; flex: 0 0 auto; width: min(72vw, 300px); scroll-snap-align: start; }
+  position: relative; left: auto !important; top: auto; flex: 0 0 auto; width: min(65vw, 300px); scroll-snap-align: start; }
 html.hz-mobile body.watch-active .watch-home-row.is-virtualized .home-card-poster,
-html.hz-mobile body.watch-active .home-card-poster { width: min(34vw, 150px); }
+html.hz-mobile body.watch-active .home-card-poster { width: min(32vw, 150px); }
 html.hz-mobile body.watch-active .home-card .poster-art { border-radius: 8px; box-shadow: 0 6px 16px rgba(0,0,0,.4); }
 html.hz-mobile body.watch-active .home-card-caption { left: 12px; right: 10px; bottom: 12px; }
 html.hz-mobile body.watch-active .home-card-caption strong { font-size: 15px; }
@@ -151,27 +158,27 @@ html.hz-mobile body.watch-active .home-card:active .poster-art { transform: scal
 
 /* Filters (TV / Movies / Discover): a swipeable chip strip under the hero copy, options as a bottom sheet. */
 html.hz-mobile body.watch-active .watch-filter-strip {
-  position: absolute; z-index: 5; top: calc(var(--m-safe-top) + 102px); left: 0; right: 0;
+  position: absolute; z-index: 5; top: calc(var(--m-safe-top) + 87px); left: 0; right: 0;
   display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 0 var(--m-gutter);
   border: 0; border-radius: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
 html.hz-mobile body.watch-active .watch-filter-strip::-webkit-scrollbar { display: none; }
-html.hz-mobile body.watch-active .filter-chip { flex: none; height: 34px; padding: 0 14px; font-size: 13px; font-weight: 600;
+html.hz-mobile body.watch-active .filter-chip { flex: none; height: 44px; padding: 0 14px; font-size: 13px; font-weight: 600;
   letter-spacing: .04em; border-radius: 6px; color: #fff; background: rgba(45, 46, 48,.72); border: 1px solid rgba(255,255,255,.08);
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 html.hz-mobile body.watch-active .filter-chip.is-active, html.hz-mobile body.watch-active .filter-seed-chip {
   background: rgba(var(--hz-accent-rgb),.24); border-color: rgba(var(--hz-accent-rgb),.6); }
 html.hz-mobile body.watch-active .watch-filter-menu {
-  position: fixed; z-index: 60; top: auto; left: 0; right: 0; bottom: 0; min-width: 0; max-width: none;
-  max-height: min(70dvh, 520px); padding: 10px 14px calc(var(--m-safe-bottom) + 16px);
+  position: absolute; z-index: 60; top: auto; left: 0; right: 0; bottom: 0; min-width: 0; max-width: none;
+  max-height: min(70vh, 520px); padding: 10px max(14px, var(--m-safe-right)) calc(var(--m-safe-bottom) + 16px) max(14px, var(--m-safe-left));
   border: 0; border-top: 1px solid rgba(255,255,255,.1); border-radius: 18px 18px 0 0;
-  background: rgba(19, 20, 22,.98); box-shadow: 0 -18px 50px rgba(0,0,0,.7); overscroll-behavior: contain; }
+  background: #16161b; box-shadow: 0 -18px 50px rgba(0,0,0,.7); overscroll-behavior: contain; }
 html.hz-mobile body.watch-active .watch-filter-menu::before { content: ""; display: block; width: 38px; height: 4px;
   margin: 0 auto 10px; border-radius: 2px; background: rgba(255,255,255,.25); }
 html.hz-mobile body.watch-active .filter-menu-option { min-height: 50px; font-size: 16px; }
 html.hz-mobile body.watch-active .watch-filter-empty { padding: 32px var(--m-gutter); }
 
 /* ---------- Details (static artwork; content scrolls over it) ---------- */
-html.hz-mobile .detail-view { height: 100dvh; background: var(--m-bg); }
+html.hz-mobile .detail-view { height: 100%; background: var(--m-bg); }
 html.hz-mobile .detail-art, html.hz-mobile .detail-shade { position: fixed; inset: 0 0 auto 0; height: min(64vh, 560px); }
 html.hz-mobile .detail-art img, html.hz-mobile .detail-art.is-poster img,
 html.hz-mobile .detail-view.is-poster .detail-art img {
@@ -181,7 +188,7 @@ html.hz-mobile .detail-shade, html.hz-mobile .detail-view:not(.has-art) .detail-
   linear-gradient(0deg, var(--m-bg) 0%, rgba(var(--hz-night-rgb),.9) 16%, rgba(var(--hz-night-rgb),.35) 48%, transparent 72%); }
 html.hz-mobile .details-back {
   position: fixed; z-index: 20; top: calc(var(--m-safe-top) + 10px); left: calc(12px + var(--m-safe-left));
-  min-height: 38px; padding: 0 14px; font-size: 14px; font-weight: 600; color: #fff;
+  min-height: 44px; padding: 0 14px; font-size: 14px; font-weight: 600; color: #fff;
   border: 1px solid rgba(255,255,255,.14); background: rgba(var(--hz-night-rgb),.55);
   -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
 /* Scrolled text passes under a solid header instead of around the floating Results button. */
@@ -202,8 +209,8 @@ html.hz-mobile .detail-summary { font-size: 14.5px; line-height: 1.45; max-width
 html.hz-mobile .detail-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; min-height: 0; }
 html.hz-mobile .detail-actions button { min-height: 44px; font-size: 13px; }
 html.hz-mobile .detail-actions .detail-primary {
-  flex: 1 0 100%; min-width: 0; min-height: 50px; border-radius: 6px; font-size: 14px; font-weight: 800;
-  letter-spacing: .1em; text-transform: uppercase; }
+  flex: 1 0 100%; min-width: 0; min-height: 50px; border-radius: 6px; font-weight: 600; border: 0;
+  letter-spacing: 0; text-transform: none; font-size: 16px; color: var(--m-bg); background: var(--m-accent); }
 html.hz-mobile .detail-actions .detail-secondary { flex: 1 1 auto; border-radius: 6px; }
 html.hz-mobile .detail-actions .detail-feedback { flex: 0 1 auto; }
 html.hz-mobile .detail-status { font-size: 13px; }
@@ -245,12 +252,11 @@ html.hz-mobile .search-panel { position: sticky; z-index: 5; top: calc(-1 * (var
   margin: calc(-1 * (var(--m-safe-top) + 14px)) calc(-1 * var(--m-gutter)) 0; padding: calc(var(--m-safe-top) + 12px) var(--m-gutter) 10px;
   background: rgba(var(--hz-night-rgb),.94); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
 html.hz-mobile .search-field { min-height: 46px; padding: 0 14px; gap: 10px; border: 0; border-radius: 10px; background: rgba(255,255,255,.1); }
-html.hz-mobile .search-field:focus-within { box-shadow: 0 0 0 1px rgba(255,255,255,.6); }
 html.hz-mobile .search-field img { width: 19px; height: 19px; }
 html.hz-mobile .search-field input { font-size: 17px; height: 44px; } /* 16px+ prevents iOS zoom */
 html.hz-mobile .results-heading { display: block; margin: 12px 0 4px; }
 html.hz-mobile .results-heading .filters { justify-content: flex-start; gap: 8px; overflow-x: auto; flex-wrap: nowrap; }
-html.hz-mobile .results-heading .filters button { min-height: 36px; padding: 0 16px; font-size: 13px; }
+html.hz-mobile .results-heading .filters button { min-height: 44px; padding: 0 16px; font-size: 13px; }
 html.hz-mobile .status { font-size: 14px; }
 html.hz-mobile .results, html.hz-mobile .history-view .results {
   max-height: none; overflow: visible; padding: 10px 0 0; gap: 18px 10px;
@@ -274,7 +280,7 @@ html.hz-mobile .back-button, html.hz-mobile .history-action-btn, html.hz-mobile 
 html.hz-mobile .history-all-filters button {
   display: inline-flex; align-items: center; padding: 0 16px; border-radius: 20px; border: 1px solid rgba(255,255,255,.16);
   background: rgba(255,255,255,.08); color: #fff; font-weight: 600; }
-html.hz-mobile .history-all-filters button { min-height: 36px; }
+html.hz-mobile .history-all-filters button { min-height: 44px; }
 html.hz-mobile .history-all-filters button.is-current { background: #fff; color: var(--m-bg); }
 html.hz-mobile .settings-subpage-header { gap: 12px; align-items: flex-start; }
 
@@ -301,14 +307,14 @@ html.hz-mobile #episodes-back { display: none !important; }
   html.hz-mobile { --m-nav: 48px; --m-gutter: calc(22px + var(--m-safe-left)); }
   html.hz-mobile .m-topbar { display: flex; align-items: center; gap: 18px; padding-top: calc(var(--m-safe-top) + 8px); }
   html.hz-mobile .m-brand { margin: 0 0 0 var(--m-gutter); flex: none; }
-  html.hz-mobile .m-tabs { padding-left: 0; }
-  html.hz-mobile body.watch-active .watch-home { --watch-hero-height: 92vh; }
+  html.hz-mobile .m-tabs { padding-left: 0; flex: 1; }
+  html.hz-mobile body.watch-active .watch-home { --watch-hero-height: calc(var(--m-height) - var(--m-nav) - var(--m-safe-bottom)); }
   html.hz-mobile body.watch-active .watch-filter-strip { top: calc(var(--m-safe-top) + 56px); }
   html.hz-mobile body.watch-active .watch-hero-copy { width: min(62%, 560px); }
-  html.hz-mobile body.watch-active .watch-hero-description { -webkit-line-clamp: 2; }
+  html.hz-mobile body.watch-active .watch-hero-description { -webkit-line-clamp: 1; }
   html.hz-mobile .watch-rail .rail-action, html.hz-mobile body.watch-active .watch-rail .rail-action {
-    flex-direction: row; gap: 8px; height: 40px; min-height: 40px; max-width: 160px; }
-  html.hz-mobile .watch-rail, html.hz-mobile body.watch-active .watch-rail { padding-top: 4px; }
+    flex-direction: row; gap: 8px; height: 44px; min-height: 44px; max-width: 160px; }
+  html.hz-mobile .watch-rail, html.hz-mobile body.watch-active .watch-rail { padding-top: 2px; }
   html.hz-mobile .detail-art, html.hz-mobile .detail-shade, html.hz-mobile .detail-view:not(.has-art) .detail-shade { height: 100vh; }
   html.hz-mobile .detail-shade, html.hz-mobile .detail-view:not(.has-art) .detail-shade { background:
     linear-gradient(90deg, rgba(var(--hz-night-rgb),.92) 0%, rgba(var(--hz-night-rgb),.6) 45%, transparent 75%),
@@ -321,3 +327,29 @@ html.hz-mobile #episodes-back { display: none !important; }
 /* Mobile is English-only: the Arabic library switch stays on TV and desktop. */
 html.hz-mobile #settings-panel-library > h3:first-child,
 html.hz-mobile .settings-entry:has(#settings-content-library) { display: none; }
+
+/* One visible affordance for the existing tappable feature. */
+html.hz-mobile #mobile-details {
+  position: absolute; right: var(--m-gutter); top: 0; width: 44px; height: 44px;
+  border: 1px solid #ffffff70; border-radius: 50%; background: #0c0c1066; }
+html.hz-mobile #mobile-details::after {
+  content: ""; display: block; margin: auto; width: 10px; height: 10px;
+  border: solid var(--hz-snow); border-width: 2px 2px 0 0; transform: translateX(-2px) rotate(45deg); }
+html.hz-mobile .m-dismiss { position: absolute; inset: 0; z-index: 55; border: none; background: #0009; }
+html.hz-mobile .watch-filter-menu[hidden] + .m-dismiss { display: none; }
+html.hz-mobile .search-field:focus-within { box-shadow: 0 0 0 1px var(--m-accent); }
+html.hz-mobile input { caret-color: var(--m-accent); }
+html.hz-mobile .filters button.is-current, html.hz-mobile .history-empty-btn { background: var(--m-accent); color: var(--m-bg); }
+html.hz-mobile .detail-copy h1 { letter-spacing: -.035em; color: var(--hz-snow); }
+html.hz-mobile .detail-meta, html.hz-mobile .detail-fact-label { color: var(--m-accent); }
+html.hz-mobile .settings-categories { gap: 0; }
+html.hz-mobile .settings-category-card {
+  padding: 19px 0; gap: 14px; border: 0; border-bottom: 1px solid #ffffff20; background: transparent; border-radius: 0; }
+html.hz-mobile .settings-cat-icon { width: 32px; height: 32px; background: none; }
+html.hz-mobile .settings-cat-info strong { font-size: 17px; }
+html.hz-mobile .settings-about-card a { display: inline-flex; align-items: center; min-height: 44px; color: var(--m-accent); }
+html.hz-mobile .shell button:focus-visible { outline: 2px solid var(--hz-snow); outline-offset: -2px; }
+@media (max-height: 450px) {
+  html.hz-mobile body.watch-active .watch-hero h1 { font-size: 27px; -webkit-line-clamp: 1; }
+  html.hz-mobile body.watch-active .watch-hero-copy { padding-bottom: 14px; }
+}

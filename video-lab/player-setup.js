@@ -6,11 +6,21 @@
   var link = document.getElementById("continue");
   var timer = null;
   var active = false;
+  var inWatch = /^\/lab\//.test(location.pathname);
+  if (inWatch) {
+    document.getElementById("setup-description").textContent = "Connect Video Lab for subtitles and additional anime sources. This app needs cookies to stay paired.";
+    var back = document.getElementById("setup-back");
+    back.href = "/";
+    back.textContent = "Back to Horizon";
+    link.href = "/";
+    link.textContent = "Return to Horizon";
+  }
   try {
     var returnPath = sessionStorage.getItem("horizon_video_lab_pair_return_v1");
     var destination = returnPath && new URL(returnPath, location.href);
     if (returnPath && returnPath.length <= 1000 && destination.origin === location.origin
         && /^(\/lab)?\/player-overlay(\.html)?$/.test(destination.pathname)) {
+      link.textContent = "Open player";
       link.href = destination.pathname + destination.search;
       link.addEventListener("click", function () {
         sessionStorage.removeItem("horizon_video_lab_pair_return_v1");
@@ -38,25 +48,39 @@
   function poll() {
     if (!active) return;
     api("api/pair/status", true).then(function (result) {
-      if (result.state === "paired") paired();
+      if (result.state === "paired" && inWatch) {
+        api("api/pair/session", false).then(paired, function (error) {
+          active = false;
+          code.textContent = "";
+          status.textContent = error.message === "not_authorized"
+            ? "Approval received, but the session cookie is missing. Check cookie settings before retrying."
+            : "Could not verify approval. Reopen this page when connected.";
+        });
+      } else if (result.state === "paired") paired();
       else if (result.state === "pending" || result.state === "approved") {
         status.textContent = "Waiting for owner approval…";
         timer = setTimeout(poll, 2000);
       } else { active = false; status.textContent = "Pairing ended. Request a new code."; }
-    }, function () { timer = setTimeout(poll, 3000); });
+    }, function () {
+      if (inWatch) status.textContent = "Cannot check approval. Retrying…";
+      timer = setTimeout(poll, 3000);
+    });
   }
   start.addEventListener("click", function () {
     if (active) return;
+    active = true;
     api("api/pair/start", true).then(function (result) {
-      active = true;
       code.textContent = result.code;
       status.textContent = "Waiting for owner approval…";
       timer = setTimeout(poll, 1500);
-    }, function (error) { status.textContent = "Pairing failed: " + error.message; });
+    }, function (error) { active = false; status.textContent = "Pairing failed: " + error.message; });
   });
-  api("api/pair/session", false).then(paired, function () {
-    status.textContent = "Press Show pairing code to begin.";
+  api("api/pair/session", false).then(paired, function (error) {
+    if (active) return;
+    status.textContent = inWatch && error.message !== "not_authorized"
+      ? "Could not check Video Lab. Check your connection and try again." : "Press Show pairing code to begin.";
     start.focus();
   });
+  if (inWatch) window.addEventListener("pageshow", function (event) { if (event.persisted) location.reload(); });
   window.addEventListener("pagehide", function () { active = false; if (timer) clearTimeout(timer); });
 })();

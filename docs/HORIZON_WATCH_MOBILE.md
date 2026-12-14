@@ -1,6 +1,33 @@
 # Horizon Watch — Mobile UI and PWA
 
-A mobile presentation of the existing Horizon Watch app. It adds no product features: the same DOM, logic, storage and backend, restyled for touch. PWA support is the only addition.
+English Watch reuses the existing catalog, history, playback and pairing services. The phone presentation uses the sunrise mark and palette, swipeable shelves, four browse tabs, a filter sheet and an edge-to-edge bottom bar.
+
+## Current mobile build · December 14, 2026
+
+### When the picture goes black
+
+1. Tap Play in the video. If the picture disappears, wait ten seconds without seeking. Tap the picture once if the buttons are hidden.
+2. Tap the pulse icon. It is below Exit during startup and in the action row after playback starts.
+3. Choose what happened, then tap **Copy phone report**. Paste it into a message and say whether this was cellular or Wi-Fi. If copying fails, crop a screenshot to the orange text. Leave out pairing codes and the rest of the diagnostics panel.
+4. Try **Reload video**, then tap Play inside the new frame. If the problem persists, try **Switch provider**. For comparison, try the same title in Safari and the installed app on the same network, then try changing only the network. Keep existing app data and pairing intact.
+5. For pairing or startup trouble, use **Settings → About Horizon → Check this device** or open `/check.html` directly on the Watch host. This page uses fixed same-origin probes and temporary storage keys. The catalog check uses the same public film query every time. An unpaired Video Lab session is expected before pairing. It affects subtitles and some anime choices. VidBolt can start without it.
+
+The report stays on the device until the viewer copies or shares it. The copy contains the selected symptom, provider, display mode, coarse progress, frame counts, restore status and a short sequence of playback, audio, connectivity and lifecycle events. It excludes the URL, title, IDs, raw provider messages, cookies, credentials, user agent and exact playback position.
+
+A recent clock advance is evidence of reported progress only. Horizon cannot inspect decoded frames, media errors or sound inside a cross-origin provider. A frozen clock can also mean the provider stopped sending messages. Compare the symptom, last update, last advance, pause state and any seek or reload. A provider error with no Play signal can occur after a successful iframe load.
+
+### Installed layout
+
+The 1290 × 2796 device capture shows a roughly 177-pixel strip below the bar. At 3× this is about 59 CSS pixels, consistent with [WebKit's standalone viewport report](https://bugs.webkit.org/show_bug.cgi?id=313800) and [a measured 430 × 932 reproduction](https://livingsparks10.github.io/ios-pwa-status-bar-gap/). The image cannot establish the actual viewport values.
+
+The root and shell use 100vh in standalone mode, including the iOS standalone flag. Tabs use dynamic viewport height where available. Scrollable views inherit the shell height. The rail is anchored inside the shell, with a solid background covering the bottom inset. Only its controls sit above the home indicator. Keyboard cleanup still clears residual document scroll. On hardware, cold-launch upright, rotate twice, type in Search, dismiss the keyboard and background and reopen the app. Check the bar edge after each step.
+
+### Playback and caching
+
+- On touch, VidBolt receives the first gesture directly. The frame remains touchable through ready, Play, waiting, identical timestamps and an unconfirmed seek. Horizon takes over after increasing timestamps. The existing watchdog offers recovery when progress stops. A slow stream keeps its frame and can resume. Explicit iframe errors retain the existing bounded recovery policy.
+- A mobile approval is verified with a fresh session request. Missing cookies get a specific message. The player still permits navigation with denied session storage.
+- The Watch worker caches versioned assets, falls back to the network on cache read failure and retires only its own old caches. It skips player, catalog, pairing, cross-origin and ranged requests. The Watch and Video Lab changes belong together.
+- See the [current QA notes and captures](../artifacts/mobile-sunrise/QA.md). Earlier results below describe prior builds.
 
 ## How it works
 
@@ -36,8 +63,8 @@ Not shown on mobile because it is TV-only: the on-screen keyboard (replaced by t
 
 Modeled on Velune (manifest + precache + skip-waiting), hand-written because Horizon has no build step.
 
-- `manifest.webmanifest`: standalone, `id`/`scope`/`start_url` `/`, theme and background `#090b12`, icons 192, 512 and maskable 512.
-- Icons are in `universal-search/icons/`: `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` (80% safe zone), `apple-touch-icon.png` (180, opaque) and `horizon-mark.svg` (favicon and in-app brand). They use the existing Horizon "H" mark over a horizon line, on Horizon navy.
+- `manifest.webmanifest`: standalone, `id`/`scope`/`start_url` `/`, theme and background `#0c0c10`, icons 192, 512 and maskable 512.
+- Icons are in `universal-search/icons/`: `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` (80% safe zone), `apple-touch-icon.png` (180, opaque). The install icons use the sunrise mark on near-black. The browser favicon remains unchanged.
 - iOS: `apple-mobile-web-app-capable`, `black-translucent` status bar, `viewport-fit=cover`, plus `env(safe-area-inset-*)` on the top bar, bottom nav, back button and view padding.
 - `sw.js` is registered only by `mobile.js`, so TVs and desktops never register it.
   - It never intercepts `/api/*`, cross-origin requests (TMDB art, YouTube, providers, relay), non-GET requests or Range/video requests. Nothing private is cached.
@@ -46,7 +73,7 @@ Modeled on Velune (manifest + precache + skip-waiting), hand-written because Hor
   - `skipWaiting` + `clients.claim`; old caches are deleted on activate.
   - **Release rule:** bump `?v=` on any changed JS/CSS (repo convention), or bump `VERSION` in `sw.js`.
 
-## Verification (Chrome via Playwright)
+## Earlier verification (Chrome via Playwright)
 
 - **Viewports** 375×667, 390×844, 430×932, 844×390 landscape and 768×1024 all get the mobile UI. At 1920×1080 with the Vizio UA and with a desktop UA: no `hz-mobile`, no tabs, no SW, and the rail and hero are unchanged.
 - **Functional checks:** hero tap → details; browser Back → home; native touch swipe on rows; tab chips including the mirrored For You; native-keyboard search → result → details → Back keeps the query; filter bottom sheet; season menu; Arabic home → details → in-page player.
@@ -95,8 +122,8 @@ Screenshots are in `artifacts/horizon-mobile/`.
 - **Launch:** `core.js` builds `<origin>/lab/player-overlay.html…` only when `HorizonWatchMobile.enabled`. TV and desktop keep `PLAYER_ORIGIN`.
 - **Player paths:** the player's API, setup and return paths are relative, and Exit returns to the same host under `/lab`, so the same files work on both origins.
 - **Tap to start:** on touch players (`touchWatch`), VidBolt loads without `autoPlay` and the shell gets `tap-to-start`.
-  - The first tap goes to VidBolt's Play button. Only Horizon's Exit button stays on top.
-  - The first `vidbolt:play` event hands control back to Horizon's overlay, so tap-to-reveal, Play/Pause, seek, subtitles and timing work as before.
+  - The first tap goes to VidBolt's Play button. Exit and Diagnostics stay accessible.
+  - Advancing playback timestamps hand control back to Horizon's overlay, so tap-to-reveal, Play/Pause, seek, subtitles and timing work as before.
   - A Reload or new episode is a new iframe, so it asks for one tap again.
 - **English-only on mobile:** `readLibraryPref` and `activeSection` return English when mobile. The stored (possibly synced) Arabic preference is never written. The Library switch is hidden. Arabic entry points only exist in the Arabic library. TV and desktop are untouched.
 - **Service worker:** `/lab/*` is passed through, never cached. Cache version `horizon-watch-m2`.
@@ -130,7 +157,7 @@ Screenshots are in `artifacts/horizon-mobile/`.
 
 ### iPhone check (5 minutes, after deploying both workers)
 
-1. Delete the old Home Screen icon. In Safari open the Watch URL, Share → Add to Home Screen, and launch it.
+1. Open the existing Home Screen icon. For a fresh install, use Safari → Share → Add to Home Screen.
 2. Open Sintel → **Play movie**. Expected: no Safari bar, the player fills the screen, with VidBolt's round Play button and Horizon's back arrow.
 3. Tap VidBolt's Play. Expected: picture **with sound** within a few seconds.
 4. Tap the video. Horizon controls appear. Test Pause and Play, +10 s, subtitles, and rotating the phone.

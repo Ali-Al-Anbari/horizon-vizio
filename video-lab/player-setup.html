@@ -3,14 +3,14 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'">
   <title>Horizon Video · Connect device</title>
-  <link rel="stylesheet" href="owner.css"><link rel="stylesheet" href="player-setup.css"><script src="player-setup.js?v=2" defer></script>
+  <link rel="stylesheet" href="owner.css"><link rel="stylesheet" href="player-setup.css"><script src="player-setup.js?v=3" defer></script>
 </head><body><main>
   <h1>Connect this device</h1>
-  <p>Pair this device to use Horizon subtitles. Your TV stores a secure session cookie. Your SmartCast credential stays on the Pico.</p>
+  <p id="setup-description">Pair this device to use Horizon subtitles. Your TV stores a secure session cookie. Your SmartCast credential stays on the Pico.</p>
   <button id="start" type="button">Show pairing code</button>
   <p id="code" aria-live="polite"></p>
   <p id="status" role="status" aria-live="polite">Checking pairing…</p>
   <p>On your computer, open the Video Lab <strong>/owner</strong> page. Approve only the code shown on this screen.</p>
   <a id="continue" href="player-overlay.html" hidden>Open player</a>
-  <a href="embed-matrix.html">Back to Video Lab</a>
+  <a id="setup-back" href="embed-matrix.html">Back to Video Lab</a>
 </main></body></html>

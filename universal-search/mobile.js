@@ -11,6 +11,8 @@
   if (!mobile) return;
   doc.documentElement.classList.add("hz-mobile");
 
+  if (nav.standalone) doc.documentElement.classList.add("hz-installed");
+
   function get(id) { return doc.getElementById(id); }
   // Regroup existing controls before search.js binds and localizes them; listeners travel with the nodes.
   function arrange() {
@@ -31,11 +33,23 @@
     });
     var brand = doc.createElement("div");
     brand.className = "m-brand"; brand.setAttribute("aria-hidden", "true");
-    brand.innerHTML = '<img src="icons/horizon-mark.svg" alt="" /><span>HORIZON<small>WATCH</small></span>';
+    brand.textContent = "HORIZON";
     var bar = doc.createElement("div");
     bar.className = "m-topbar"; bar.appendChild(brand); bar.appendChild(tabs);
     view.insertBefore(bar, view.firstChild);
     scroller.insertBefore(hero, scroller.firstChild);
+    // Keep the sheet above the scrolling shelves and the bottom bar.
+    var menu = get("watch-filter-menu");
+    var dismiss = doc.createElement("button");
+    dismiss.type = "button"; dismiss.className = "m-dismiss";
+    dismiss.setAttribute("aria-label", "Close filters");
+    view.appendChild(menu);
+    view.appendChild(dismiss);
+    var about = doc.querySelector(".settings-about-card");
+    about.querySelector(".settings-version-tag").textContent = "Horizon Watch · Mobile";
+    var check = doc.createElement("a");
+    check.href = "/check.html"; check.textContent = "Check this device";
+    about.appendChild(check);
     scroller.addEventListener("scroll", function () {
       bar.classList.toggle("is-solid", scroller.scrollTop > hero.offsetHeight - 160);
     }, { passive: true });
@@ -49,8 +63,10 @@
 
   // The app never scrolls the document itself. iOS pans it to reveal a focused field (and on rotation or
   // resume) and can leave that offset behind, which lifts the fixed bottom navigation. Undo it.
+  var settleTimer;
   function settle() {
-    root.setTimeout(function () {
+    root.clearTimeout(settleTimer);
+    settleTimer = root.setTimeout(function () {
       var field = doc.activeElement;
       if (field && /^(INPUT|TEXTAREA|SELECT)$/.test(field.tagName)) return; // keyboard is open
       if (root.scrollX || root.scrollY) root.scrollTo(0, 0);

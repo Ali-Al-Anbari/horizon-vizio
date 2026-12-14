@@ -1470,6 +1470,7 @@
       function commit() {
         if (disposed || state.view !== "watch" || token !== homeHeroToken) return;
         homeHeroEntry = entry;
+        if (mobileUi) get("mobile-details").hidden = !entry;
         if (entry) {
           var row = entry.row;
           text("watch-hero-title", detail && detail.title || row.title);
@@ -1736,7 +1737,7 @@
 
       menu.hidden = false;
       var triggerBtn = get("filter-btn-" + filterType);
-      if (triggerBtn) {
+      if (triggerBtn && !mobileUi) {
         var btnRect = triggerBtn.getBoundingClientRect();
         var menuWidth = Math.min(360, Math.max(250, btnRect.width + 40));
         var winWidth = clock.innerWidth || 1920;
@@ -4949,7 +4950,13 @@
       clock.addEventListener("popstate", restoreBrowserView);
     }
     if (mobileUi) {
-      // Tapping the featured title opens it, as OK does for the focused title on TV.
+      doc.querySelector(".m-dismiss").addEventListener("click", closeFilterMenu);
+      var detailsButton = doc.createElement("button");
+      detailsButton.id = "mobile-details";
+      detailsButton.type = "button";
+      detailsButton.hidden = true;
+      detailsButton.setAttribute("aria-label", "View details");
+      get("watch-hero-copy").appendChild(detailsButton);
       get("watch-hero-copy").addEventListener("click", function () { if (homeHeroEntry) openHomeEntry(homeHeroEntry); });
     }
     clock.addEventListener("pagehide", function () { if (homeMotion) finishHorizontalMotion();

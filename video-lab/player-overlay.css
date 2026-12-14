@@ -241,27 +241,54 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 .player-shell.watch-touch .action-row { flex-wrap: wrap; justify-content: center; gap: 10px 12px; }
 .player-shell.watch-touch .action-row .control-row { display: contents; }
 .player-shell.watch-touch .action-row button { min-width: 44px; min-height: 44px; }
-.player-shell.watch-touch #watch-exit { position: fixed; z-index: 6; top: 18px; left: 14px; }
-.player-shell.watch-touch .player-heading { padding-left: 54px; }
+.player-shell.watch-touch #watch-exit { position: fixed; z-index: 6; top: var(--top); left: var(--left); }
+.player-shell.watch-touch {
+  --top: calc(14px + env(safe-area-inset-top)); --bottom: calc(12px + env(safe-area-inset-bottom));
+  --left: calc(14px + env(safe-area-inset-left)); --right: calc(14px + env(safe-area-inset-right)); }
+@media (display-mode: browser) {
+  .player-shell.watch-touch { height: 100dvh; }
+}
+.player-shell.watch-touch .player-heading { top: var(--top); left: var(--left); right: var(--right); padding-left: 56px; }
+.player-shell.watch-touch .player-heading h1 { font-size: clamp(21px,5vw,28px); }
+.player-shell.watch-touch .player-heading .brand { font-size: 11px; }
+.player-shell.watch-touch .provider-indicator { font-size: 13px; color: var(--sun); }
+.player-shell.watch-touch .player-dock { left: var(--left); right: var(--right); bottom: var(--bottom); }
+.player-shell.watch-touch .player-loading { top: 40%; width: max-content; }
+.player-shell.watch-touch .episode-menu-hint { display: none; }
+.player-shell.watch-touch .diagnostics-panel, .player-shell.watch-touch .episode-menu {
+  inset: var(--top) var(--right) var(--bottom) var(--left); padding: 16px; }
+.player-shell.watch-touch .diagnostics-panel { overflow-y: auto; z-index: 8; }
+.player-shell.watch-touch #diag-phone { color: var(--sun); font-size: 15px; }
+.player-shell.watch-touch button:focus:not(:focus-visible) { outline: none; }
+.player-shell.watch-touch .independent-subtitle-menu button[aria-pressed=true] {
+  border-color: var(--sun); color: var(--sun); background: #34271f; }
 .player-shell.watch-touch button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .player-shell.watch-touch .independent-subtitle-menu button, .player-shell.watch-touch .provider-menu button { min-height: 46px; }
 .player-shell.watch-touch .independent-subtitle-menu, .player-shell.watch-touch .subtitle-menu {
-  position: fixed; z-index: 7; top: auto; right: 12px; bottom: 14px; left: 12px; width: auto; max-width: 520px;
+  position: fixed; z-index: 7; top: auto; right: var(--right); bottom: var(--bottom); left: var(--left); width: auto; min-width: 0;
+  background: #16161b; border-color: #49474d; color: var(--paper); max-width: 520px;
   margin: 0 auto; transform: none; max-height: 72vh; overflow-y: auto; overscroll-behavior: contain; }
 .player-shell.watch-touch #independent-subtitle-offset { text-align: center; font-variant-numeric: tabular-nums; }
 
-/* Touch start: the first tap must land inside the VidBolt frame (see setTapToStart). Only Exit stays on top. */
+/* Touch start: the first tap must land inside the VidBolt frame (see setTapToStart). Keep Exit and diagnostics reachable even if the frame fails. */
 .player-shell.watch-touch.tap-to-start #player-frame { pointer-events: auto; }
-.player-shell.watch-touch.tap-to-start #player-loading,
+.player-shell.watch-touch.tap-to-start #player-loading:not(.is-warning),
 .player-shell.watch-touch.tap-to-start #remote-capture { display: none; }
 .player-shell.watch-touch.tap-to-start .overlay { opacity: 1; visibility: hidden; pointer-events: none; background: none; }
-.player-shell.watch-touch.tap-to-start .overlay * { visibility: hidden; }
+.player-shell.watch-touch.tap-to-start .overlay:not(.is-diagnostics):not(.choosing-provider) * { visibility: hidden; }
+.player-shell.watch-touch.tap-to-start .choosing-provider { pointer-events: auto; }
+.player-shell.watch-touch.tap-to-start .choosing-provider .overlay-content { visibility: visible; }
+.player-shell.watch-touch.tap-to-start .choosing-provider #provider-menu { visibility: visible; pointer-events: auto; }
+.player-shell.watch-touch.tap-to-start #diagnostics-open {
+  position: fixed; top: calc(var(--top) + 54px); left: var(--left); visibility: visible; pointer-events: auto; }
+.player-shell.watch-touch.tap-to-start #diagnostics-open * { visibility: visible; }
+.player-shell.watch-touch.tap-to-start .is-diagnostics .diagnostics-panel { visibility: visible; pointer-events: auto; }
 .player-shell.watch-touch.tap-to-start #watch-exit { visibility: visible; pointer-events: auto; }
 .player-shell.watch-touch.tap-to-start #watch-exit * { visibility: visible; }
 
 /* Watch on TV and desktop. Transport stays above the timeline and the action row,
    in the same order as the remote's vertical navigation. */
-.watch-player:not(.watch-touch) {
+.watch-player {
   --paper: #fff8eb; --sun: #ffac68; --ink: #0c0c10;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
   color: var(--paper);
@@ -271,10 +298,10 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 .watch-player:not(.watch-touch) .player-heading {
   top: 4.5vh; left: 5vw; right: 5vw; pointer-events: none; text-shadow: 0 2px 6px #000;
 }
-.watch-player:not(.watch-touch) .player-heading .brand {
+.watch-player .player-heading .brand {
   display: flex; align-items: center; margin: 0 0 1.3vh; font-size: clamp(13px,1vw,20px); letter-spacing: .16em;
 }
-.watch-player:not(.watch-touch) .player-heading .brand::before {
+.watch-player .player-heading .brand::before {
   content: ""; width: 2em; height: 1.4em; background: url(sunrise.svg) center/cover; margin-right: .55em;
 }
 .watch-player:not(.watch-touch) .player-heading h1 {
@@ -312,7 +339,7 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
   font-size: clamp(16px,1.3vw,25px); font-weight: 600; margin: 0 0 2.2vh; text-shadow: 0 2px 4px #000;
 }
 .watch-player:not(.watch-touch) .timeline-track { margin: 0 1vw; height: 6px; background: rgba(255,255,255,.48); box-shadow: 0 1px 4px #000; }
-.watch-player:not(.watch-touch) #timeline-fill { background: var(--sun); }
+.watch-player #timeline-fill { background: var(--sun); }
 .watch-player:not(.watch-touch) #timeline-playhead { background: var(--paper); box-shadow: 0 1px 5px #17100a; }
 .watch-player:not(.watch-touch) .action-row,
 .watch-player:not(.watch-touch) .action-row .control-row { gap: 0; flex-wrap: nowrap; }
@@ -346,12 +373,12 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 .watch-player:not(.watch-touch) .menu-actions button:focus {
   outline: 2px solid var(--paper); background: var(--paper); color: var(--ink);
 }
-.watch-player:not(.watch-touch) .diagnostics-panel,
+.watch-player .diagnostics-panel,
 .watch-player:not(.watch-touch) .up-next,
-.watch-player:not(.watch-touch) .player-loading { background: #16161b; border-color: #58555c; color: var(--paper); }
-.watch-player:not(.watch-touch) .diagnostics-panel button,
-.watch-player:not(.watch-touch) .diagnostics-grid p { background: #27272e; border-color: #58555c; color: var(--paper); }
-.watch-player:not(.watch-touch) .diagnostics-panel button:focus,
+.watch-player .player-loading { background: #16161b; border-color: #58555c; color: var(--paper); }
+.watch-player .diagnostics-panel button,
+.watch-player .diagnostics-grid p { background: #27272e; border-color: #58555c; color: var(--paper); }
+.watch-player .diagnostics-panel button:focus,
 .watch-player:not(.watch-touch) #up-next-play { background: var(--paper); color: var(--ink); }
 @media (max-width: 1100px) {
   .watch-player:not(.watch-touch) .action-row button { width: 7.3vw; }
@@ -422,7 +449,7 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 .player-shell.episodes-open .up-next, .player-shell.episodes-open .provider-indicator { visibility: hidden; }
 .player-shell.episodes-open .horizon-caption { bottom: 9vh; left: 3%; width: 56%; }
 .player-shell.episodes-open.controls-open .player-heading h1, .player-shell.episodes-open .player-heading .episode { max-width: 55vw; }
-.player-shell.watch-touch .episode-menu { left: 12px; right: 12px; width: auto; min-width: 0; margin: 0 auto; }
+.player-shell.watch-touch .episode-menu { width: auto; min-width: 0; margin: 0 auto; }
 .player-shell.watch-touch.episodes-open .horizon-caption { visibility: hidden; }
 
 /* Provider picker: compact, with Anime / General tabs for anime titles. */
@@ -445,3 +472,17 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 .player-shell .independent-subtitle-menu .subtitle-sources button[aria-pressed="true"] { border-left-width: 2px; border-color: var(--sun, #fff); }
 .player-shell .independent-subtitle-menu .subtitle-sources button[data-active="true"]::before { content: "\25CF  "; }
 .player-shell .independent-subtitle-menu .subtitle-source-hint { margin: .5rem 0 0; font-size: .8em; opacity: .75; }
+.player-shell.watch-touch #phone-actions:not([hidden]) { margin-top: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.player-shell.watch-touch #phone-actions :is(label, #copy-phone, p) { grid-column: 1 / -1; }
+.player-shell.watch-touch #phone-actions button, .player-shell.watch-touch #phone-symptom {
+  min-height: 44px; padding: 8px 12px; font: 600 15px system-ui; border: 0; border-radius: 8px;
+  color: var(--paper); background: #34343a; }
+.player-shell.watch-touch #phone-symptom { display: block; width: 100%; margin-top: 6px; font-size: 16px; appearance: none; }
+.player-shell.watch-touch #phone-actions #copy-phone { background: var(--sun); color: var(--ink); }
+.player-shell.watch-touch #copy-status { margin: 0; font-size: 13px; color: #c1bec3; }
+.player-shell.watch-touch #diag-phone { white-space: pre-line; line-height: 1.45; user-select: text; }
+.player-shell.watch-touch.tap-to-start .control-mask { visibility: hidden; opacity: 0; }
+.player-shell.watch-touch #episode-close {
+  min-height: 44px; font: inherit; border: 0; border-radius: 8px; background: #27272e; color: var(--sun); }
+.player-shell.watch-touch #provider-options button[aria-current="true"] {
+  background: #34271f; color: var(--sun); border-color: var(--sun); }

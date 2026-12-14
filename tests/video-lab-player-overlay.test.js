@@ -15,7 +15,8 @@ const listScript = readFileSync(new URL("../video-lab/episode-list-placeholder.j
 const playerScript = readFileSync(new URL("../video-lab/player-overlay.js", import.meta.url), "utf8");
 const animeScripts = ["anime-mapping.js", "anime-index.js", "anime-player.js"]
   .map(name => readFileSync(new URL("../video-lab/" + name, import.meta.url), "utf8"));
-const ids = ["player-frame", "player-loading", "remote-capture", "overlay", "seek-preview", "playback-timeline", "timeline-current", "timeline-duration", "timeline-fill", "timeline-playhead", "timeline-track", "provider-indicator", "rewind", "rewind-label", "play-pause", "play-pause-label", "forward", "forward-label", "subtitles", "vidzen-server", "vidzen-server-label", "vidzen-server-menu", "vidzen-server-options",
+const ids = ["episode-close", "diag-phone", "phone-actions", "phone-symptom", "copy-phone", "copy-status", "retry-phone", "switch-phone",
+  "player-frame", "player-loading", "remote-capture", "overlay", "seek-preview", "playback-timeline", "timeline-current", "timeline-duration", "timeline-fill", "timeline-playhead", "timeline-track", "provider-indicator", "rewind", "rewind-label", "play-pause", "play-pause-label", "forward", "forward-label", "subtitles", "vidzen-server", "vidzen-server-label", "vidzen-server-menu", "vidzen-server-options",
   "episodes", "previous-episode", "next-episode", "manual-end", "show-title", "metadata-credit", "metadata-provider-credit", "episode-caption", "up-next", "up-next-title", "up-next-identity", "up-next-separator", "up-next-name-viewport", "up-next-name", "up-next-play",
   "subtitle-menu", "subtitle-mode", "menu-title", "menu-description", "menu-cancel", "menu-change",
   "horizon-caption-text", "independent-subtitle-menu", "independent-subtitle-status",
@@ -4230,4 +4231,43 @@ test("anime captions default on over KoToTV, stay off over an embed that draws i
   assert.equal(saved.values.horizon_anime_subtitles_v1, '{"sub":true,"dub":true}');
   assert.match(embed.get("independent-subtitle-status").textContent, /^Embedded · strm\.cx/);
   assert.equal(embed.get("independent-source-embedded").attributes["aria-pressed"], "true");
+});
+
+test("touch VidBolt keeps a stalled start tappable, offers manual recovery and reports clock evidence only", () => {
+  const app = setup({ search: "?type=movie&id=550&provider=vidbolt&from=search&name=PrivateTitle", audioSession: {} });
+  const frame = app.get("player-frame");
+  const waiting = () => app.get("player-shell").classList.contains("tap-to-start");
+  const send = (type, time) => app.message({ type, time, duration: 3600, token: "private-cookie" }, "https://vidbolt.xyz");
+  frame.fire("load");
+  send("ready"); send("play"); send("timeupdate", 0);
+  app.advance(11000);
+  assert.ok(waiting());
+  assert.match(app.get("player-loading").textContent, /No playback progress/);
+  app.get("diagnostics-open").click();
+  assert.match(app.get("diag-phone").textContent, /Play without confirmed progress/);
+  app.get("diagnostics-close").click();
+  send("timeupdate", 1);
+  assert.ok(!waiting());
+  app.get("phone-symptom").value = "Black with sound";
+  app.get("diagnostics-open").click();
+  assert.match(app.get("diag-phone").textContent, /Black with sound · Clock advanced recently/);
+  app.advance(12000);
+  send("timeupdate", 1);
+  assert.match(app.get("diag-phone").textContent, /Clock stopped reporting progress/);
+  assert.doesNotMatch(app.get("diag-phone").textContent, /PrivateTitle|private-cookie|https:|movie:550/);
+  assert.equal(app.get("player-frame"), frame);
+  app.get("retry-phone").click();
+  assert.notEqual(app.get("player-frame"), frame);
+  assert.ok(waiting());
+});
+
+test("a pause before the first advancing timestamp leaves direct touch enabled", () => {
+  const app = setup({ search: "?type=movie&id=550&provider=vidbolt&from=search", audioSession: {} });
+  for (const type of ["play", "pause", "timeupdate", "timeupdate"])
+    app.message({ type, time: 1, duration: 3600 }, "https://vidbolt.xyz");
+  app.advance(15000);
+  assert.ok(app.get("player-shell").classList.contains("tap-to-start"));
+  assert.equal(app.get("player-loading").hidden, true);
+  app.get("watch-exit").click();
+  assert.equal(app.navigation.length, 1);
 });

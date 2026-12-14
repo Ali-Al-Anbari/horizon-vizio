@@ -11,9 +11,17 @@ Arabic and the Home Launcher are untouched.
 | General TV | SubDL → Subvault → OpenSubtitles |
 | General film | SubDL → OpenSubtitles |
 
-A source that fails, is switched off or has nothing falls through to the next. **Try another subtitle** in the
-menu skips what was already shown (including identical scripts from other releases) and goes round again at
-the end.
+A source that fails, is switched off or has nothing falls through to the next in Automatic.
+
+## Source selector
+
+The menu offers Automatic plus the sources that apply to the title as configured (`api/subtitles?...&list=1`):
+Embedded (KoToTV's track, or strm.cx's and MegaPlay's own captions), TsukiHime, SubDL, Subvault,
+OpenSubtitles. The pressed chip is the choice; the dot marks the source on screen. Choosing a source asks only
+that one; if it has nothing, Automatic takes over and the menu says so. Pressing the source in use again gets
+another version from it (identical scripts are skipped), then returns to the first.
+
+The choice is kept with the anime preference, and for general titles carried across episode changes like On/Off.
 
 Ranking: web and disc releases over TV captures, DVD screeners last, camera rips never. Anime prefers
 official simulcast scripts and skips signs-only tracks.
@@ -25,7 +33,7 @@ lost. TsukiHime attachments are XZ; `video-lab-xz.js` decodes them without WebAs
 ## Player behaviour
 
 - Overlapping cues stack, up to three lines; spoken lines win over bracketed text.
-- Timing moves in 0.5 s steps, both directions, saved per episode and track. Switching subtitle resets it.
+- Timing moves in 0.5 s steps, both directions, saved per episode and track. Changing source or version resets it.
 - General titles: Off until chosen, carried across episode changes, as before.
 - Anime keeps its own choice, per audio language: on for Japanese and off for English until changed.
 - strm.cx and MegaPlay draw their own captions (Japanese and English audio) and offer no control for them, so
@@ -66,9 +74,9 @@ Screenshots: `artifacts/subtitle-integration/`.
 
 - Sync is chosen by release name. A release cut differently still needs the timing control or another subtitle.
 - **SubDL was not exercised live** (no key locally); its behaviour is covered by tests only.
-- Vizio and LG untested, including menu focus with the new button.
+- Vizio and LG untested, including remote focus across the source chips.
 - Season packs on TsukiHime are matched by file name; covered by tests, not exercised live.
-- The alternative picked with "Try another" is not remembered after leaving the episode.
+- Another version of a source is not remembered after leaving the episode; the source is.
 - XZ decoding took 7–40 ms in Node. On the Workers Free plan (10 ms CPU) a sign-heavy track could be cut off;
   the next source then does not run, so switch TsukiHime off if that shows up.
 

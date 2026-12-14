@@ -84,6 +84,7 @@
     var target = null, generation = 0, enabled = false, offsetSteps = 0;
     var cues = [], lastText = "", lastTime = null, loading = false, available = false;
     var error = null, release = "", source = "", ref = "", excluded = [];
+    var choice = "auto", missed = "", wrapped = false, sources = [], listed = "";
 
     function render(text) {
       if (text === lastText) return;
@@ -97,15 +98,19 @@
     }
     function clear() { lastTime = null; renderCurrentCue(); }
     function state() { return { enabled: enabled, offset: offsetSteps / 2, loading: loading,
-      available: available, error: error, release: release, source: source, canSwitch: available && !!ref,
-      count: cues.length }; }
+      available: available, error: error, release: release, source: source, choice: choice,
+      missed: missed, wrapped: wrapped, sources: sources, count: cues.length }; }
     function announce() { if (status) status(state()); }
-    function setTarget(next, preserve) {
+    // Drops the loaded track so the next load() fetches for the current target and source.
+    function unload() {
       generation += 1;
-      if (!target || !next || cacheKey(target) !== cacheKey(next)) offsetSteps = 0;
-      target = next;
-      excluded = [];
+      excluded = []; missed = ""; wrapped = false;
       cues = []; loading = false; available = false; error = null; release = source = ref = "";
+    }
+    function setTarget(next, preserve) {
+      if (!target || !next || cacheKey(target) !== cacheKey(next)) { offsetSteps = 0; sources = []; listed = ""; }
+      target = next;
+      unload();
       if (!preserve) enabled = false;
       clear(); announce();
     }
@@ -139,6 +144,7 @@
       var steps = Number.isFinite(value.offset) && Math.round(value.offset * 2);
       offsetSteps = Number.isSafeInteger(steps) ? steps || 0 : 0;
       enabled = value.enabled === true;
+      if (value.choice && value.choice !== choice) { choice = value.choice; unload(); }
       renderCurrentCue();
       announce();
     }
@@ -148,7 +154,7 @@
     }
     function load() {
       if (!target || loading || available) return Promise.resolve(state());
-      var key = cacheKey(target) + "|" + excluded.join(","), cached = memory.get(key), myGeneration = generation;
+      var key = cacheKey(target) + "|" + choice + "|" + excluded.join(","), cached = memory.get(key), myGeneration = generation;
       if (cached && cached.expires > Date.now()) {
         cues = cached.cues; release = cached.release; source = cached.source; ref = cached.ref;
         available = cues.length > 0;
@@ -156,9 +162,8 @@
         renderCurrentCue(); announce(); return Promise.resolve(state());
       }
       loading = true; error = null; announce();
-      var params = new URLSearchParams({ type: target.type, tmdb_id: String(target.id) });
-      if (target.type === "tv") { params.set("season", String(target.season)); params.set("episode", String(target.episode)); }
-      if (target.tvdb) params.set("tvdb", String(target.tvdb));
+      var params = query();
+      if (choice !== "auto") params.set("source", choice);
       if (excluded.length) params.set("not", excluded.join(","));
       return fetcher("api/subtitles?" + params, { credentials: "same-origin" }).then(function (response) {
         if (response.ok) return response.json();
@@ -184,17 +189,45 @@
         if (myGeneration !== generation) return state();
         loading = false; available = false; cues = []; error = failure.message || "subtitle_unavailable";
         // No further alternative, or it could not be fetched: go back to the first one.
-        if (excluded.length) { excluded = []; return load(); }
+        if (excluded.length) { excluded = []; wrapped = true; return load(); }
+        // A chosen source that cannot deliver never costs the viewer their captions.
+        if (choice !== "auto" && error !== "not_authorized") { missed = choice; choice = "auto"; return load(); }
         if (error === "subtitle_unavailable" || error === "subdl_unconfigured")
           remember(key, { cues: [], release: "", error: error, expires: Date.now() + 300000 });
         enabled = false; clear(); announce(); return state();
       });
     }
-    // Swaps in the next subtitle from any source; a different release needs its own timing.
-    function next() {
-      if (!available || !ref) return Promise.resolve(state());
-      excluded = excluded.concat(ref.split(",")).slice(-40);
-      cues = []; available = false; release = source = ref = ""; offsetSteps = 0;
+    function query() {
+      var params = new URLSearchParams({ type: target.type, tmdb_id: String(target.id) });
+      if (target.type === "tv") { params.set("season", String(target.season)); params.set("episode", String(target.episode)); }
+      if (target.tvdb) params.set("tvdb", String(target.tvdb));
+      return params;
+    }
+    // Which sources apply to this title; asked once, when the selector is first shown.
+    function loadSources() {
+      if (!target || listed === cacheKey(target)) return Promise.resolve();
+      var key = listed = cacheKey(target);
+      var params = query();
+      params.set("list", "1");
+      return fetcher("api/subtitles?" + params, { credentials: "same-origin" }).then(function (response) {
+        if (!response.ok) throw Error("unavailable");
+        return response.json();
+      }).then(function (data) {
+        if (listed !== key || !Array.isArray(data.sources)) return;
+        sources = data.sources.slice(0, 8);
+        announce();
+      }).catch(function () { if (listed === key) listed = ""; });
+    }
+    // Picking a source turns captions on with it. Picking the one already showing asks it for another
+    // version; a different file needs its own timing.
+    function choose(id) {
+      if (id === choice && available) {
+        if (!enabled) { setEnabled(true); return Promise.resolve(state()); }
+        if (!ref) return Promise.resolve(state());
+        var shown = excluded.concat(ref.split(",")).slice(-40);
+        unload(); excluded = shown;
+      } else { choice = id; unload(); }
+      enabled = true; offsetSteps = 0;
       clear(); announce();
       return load();
     }
@@ -208,7 +241,7 @@
             cache: "no-store", headers: { "X-Horizon-Action": "pair" } });
         }).catch(function () { /* Renewal is best effort and never blocks playback. */ });
     }
-    return { next: next, setTarget: setTarget, setEnabled: setEnabled, adjust: adjust, setOffset: setOffset, resetOffset: resetOffset, restore: restore,
+    return { choose: choose, loadSources: loadSources, setTarget: setTarget, setEnabled: setEnabled, adjust: adjust, setOffset: setOffset, resetOffset: resetOffset, restore: restore,
       update: update, load: load, refreshPairing: refreshPairing, clear: clear, state: state };
   }
 

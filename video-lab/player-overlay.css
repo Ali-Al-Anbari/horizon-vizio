@@ -437,3 +437,11 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 #provider-options button[aria-current="true"] { border-left: 6px solid var(--sun, #8abaff); }
 .player-shell:not(.watch-touch) #provider-menu { width: min(24vw, 400px); min-width: 300px; padding: .9rem; }
 .player-shell:not(.watch-touch) #provider-options button { min-height: 2.5rem; margin-top: .3rem; padding: .4rem .8rem; }
+
+/* Subtitle source selector: compact chips under the timing row; the dot marks the source on screen. */
+.player-shell .independent-subtitle-menu .subtitle-sources { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; margin-top: .7rem; }
+.player-shell .independent-subtitle-menu .subtitle-sources button { margin: 0; padding: .4rem .25rem; font-size: .82em; text-align: center; }
+.player-shell .independent-subtitle-menu .subtitle-sources button[hidden] { display: none; }
+.player-shell .independent-subtitle-menu .subtitle-sources button[aria-pressed="true"] { border-left-width: 2px; border-color: var(--sun, #fff); }
+.player-shell .independent-subtitle-menu .subtitle-sources button[data-active="true"]::before { content: "\25CF  "; }
+.player-shell .independent-subtitle-menu .subtitle-source-hint { margin: .5rem 0 0; font-size: .8em; opacity: .75; }

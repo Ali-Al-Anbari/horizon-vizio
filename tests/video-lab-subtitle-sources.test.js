@@ -134,3 +134,18 @@ test("general TV falls back to Subvault only for the matching show, and OpenSubt
   assert.equal(other.source, "OpenSubtitles", "a show carrying another TMDB id is not used");
   assert.deepEqual(calls.filter(path => path.startsWith("subs5")), ["subs5.strem.io/ok"]);
 });
+
+test("the selector is told which sources apply, and a chosen one is asked alone", async () => {
+  const hosts = { "api.subdl.com": () => new Response("", { status: 500 }) };
+  const list = async (query, env) => (await (await ask(query + "&list=1", env, upstream([], hosts))).json()).sources;
+  const keys = { SUBDL_API_KEY: "k", TMDB_TOKEN: "t" };
+  assert.deepEqual(await list(frieren, { ASSETS, ...keys }), ["tsukihime", "subdl", "opensubtitles"]);
+  assert.deepEqual(await list("type=tv&tmdb_id=1396&season=5&episode=14", keys), ["subdl", "subvault", "opensubtitles"]);
+  assert.deepEqual(await list("type=movie&tmdb_id=603", { TMDB_TOKEN: "t" }), ["opensubtitles"]);
+  assert.deepEqual(await list(frieren, { ASSETS, SUBTITLE_SOURCES_OFF: "tsukihime" }), []);
+  const calls = [];
+  const only = await ask(frieren + "&source=subdl", { ASSETS, SUBDL_API_KEY: "k" }, upstream(calls, hosts), "seven");
+  assert.deepEqual([only.status, await only.json()], [502, { code: "subdl_unavailable" }]);
+  assert.equal(calls.some(path => path.includes("tsukihime")), false);
+  assert.equal((await ask(frieren + "&source=embedded", { ASSETS }, upstream([]), "eight")).status, 400);
+});

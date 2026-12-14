@@ -378,3 +378,20 @@ test("timing adjustment immediately resynchronizes captions while paused", async
   assert.equal(caption.hidden, false);
   assert.match(caption.textContent, /synthetic/);
 });
+
+test("asking a source with one version for another returns to it, and a source with none falls back", async () => {
+  const asked = [];
+  const track = module().create({ caption: { textContent: "", hidden: true }, fetch: async url => {
+    asked.push(url);
+    return url.includes("not=") || url.includes("source=subdl")
+      ? { ok: false, json: async () => ({ code: "subtitle_unavailable" }) }
+      : { ok: true, json: async () => ({ text: fixture, source: "TsukiHime", ref: "t1,h1" }) };
+  } });
+  track.setTarget({ type: "movie", id: 42 });
+  await track.choose("tsukihime");
+  await track.choose("tsukihime");
+  assert.match(asked.at(-1), /source=tsukihime&not=t1%2Ch1/);
+  assert.deepEqual([track.state().choice, track.state().wrapped, track.state().enabled], ["tsukihime", true, true]);
+  await track.choose("subdl");
+  assert.deepEqual([track.state().choice, track.state().missed, track.state().enabled], ["auto", "subdl", true]);
+});

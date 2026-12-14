@@ -458,15 +458,21 @@
   function subtitleFetch(clock, subdl, track) {
     return function (url, init) {
       var own = track();
-      // "Another subtitle" lists what was already shown; once that includes this track, ask the server.
-      if (!own || url.indexOf("api/subtitles?") !== 0 || /[?&]not=(?:[^&]*%2C)?own(?:%2C|&|$)/i.test(url))
-        return subdl(url, init);
+      if (url.indexOf("api/subtitles?") !== 0 || /[?&]list=1(?:&|$)/.test(url)) return subdl(url, init);
+      // The provider's track is "Embedded". Automatic starts with it; another choice goes to the server.
+      var picked = (/[?&]source=([a-z]+)/.exec(url) || [])[1];
+      var missing = function () { return { ok: false, json: function () {
+        return Promise.resolve({ code: "subtitle_unavailable" }); } }; };
+      // Asking the source already showing lists what was seen; this track has only one version.
+      var shown = /[?&]not=(?:[^&]*%2C)?own(?:%2C|&|$)/i.test(url);
+      if (!own || shown || (picked && picked !== "embedded"))
+        return picked === "embedded" ? Promise.resolve(missing()) : subdl(url, init);
       return clock.fetch(own).then(function (response) {
         if (!response.ok) throw Error("subtitle_unavailable");
         return response.text();
       }).then(function (text) {
         return { ok: true, json: function () { return Promise.resolve({ text: text, release: "English", source: "KoToTV", ref: "own" }); } };
-      }).catch(function () { return subdl(url, init); });
+      }).catch(function () { return picked ? missing() : subdl(url, init); });
     };
   }
 

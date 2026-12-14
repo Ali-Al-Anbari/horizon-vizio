@@ -20,7 +20,7 @@ function subtitleResponse(body) {
 }
 
 function identity(url) {
-  const allowed = new Set(["type", "tmdb_id", "season", "episode", "tvdb", "not"]);
+  const allowed = new Set(["type", "tmdb_id", "season", "episode", "tvdb", "not", "source", "list"]);
   if ([...url.searchParams.keys()].some(key => !allowed.has(key))) return null;
   const type = url.searchParams.get("type");
   const id = url.searchParams.get("tmdb_id");
@@ -28,6 +28,10 @@ function identity(url) {
   const episode = url.searchParams.get("episode");
   const tvdb = url.searchParams.get("tvdb");
   const not = url.searchParams.get("not");
+  const source = url.searchParams.get("source");
+  const list = url.searchParams.get("list");
+  if (source !== null && !["tsukihime", "subdl", "subvault", "opensubtitles"].includes(source)) return null;
+  if (list !== null && list !== "1") return null;
   if (!/^[1-9]\d{0,8}$/.test(id || "") || !["movie", "tv"].includes(type)) return null;
   if (tvdb !== null && !/^[1-9]\d{0,8}$/.test(tvdb)) return null;
   if (not !== null && !/^[a-z0-9-]{1,40}(,[a-z0-9-]{1,40}){0,39}$/.test(not)) return null;
@@ -36,7 +40,7 @@ function identity(url) {
   if (type === "tv" && (!/^[1-9]\d{0,2}$/.test(season || "")
       || !/^[1-9]\d{0,3}$/.test(episode || ""))) return null;
   return { type, id: Number(id), season: Number(season), episode: Number(episode),
-    tvdb: Number(tvdb) || null, seen: new Set(not ? not.split(",") : []) };
+    tvdb: Number(tvdb) || null, seen: new Set(not ? not.split(",") : []), source, list: list === "1" };
 }
 
 function isEnglish(lang) {
@@ -258,10 +262,19 @@ export async function subtitleApi(request, env, authorized, fetchUpstream = fetc
   if (!target) return json(400, "invalid_identity");
   if (!authorized) return json(403, "not_authorized");
   const off = new Set(String(env.SUBTITLE_SOURCES_OFF || "").toLowerCase().split(",").map(s => s.trim()));
+  const anime = await animeIdentity(env, url.origin, target);
+  const order = anime ? ["tsukihime", "subdl", "opensubtitles"] : ["subdl", "subvault", "opensubtitles"];
+  // What this title can use as configured: the player's source selector offers exactly these.
+  const usable = order.filter(name => !off.has(name)
+    && (name === "subdl" ? !!env.SUBDL_API_KEY : name === "opensubtitles" ? !!env.TMDB_TOKEN
+      : name === "subvault" ? target.type === "tv" && !!(target.tvdb || env.TMDB_TOKEN) : true));
+  if (target.list) return new Response(JSON.stringify({ sources: usable }), { headers: {
+    "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" } });
   // The settings take part in the key so turning a source or credential on or off is not masked by the cache.
   const key = new Request(url.origin + url.pathname + "?type=" + target.type + "&tmdb_id=" + target.id
     + (target.type === "tv" ? "&season=" + target.season + "&episode=" + target.episode : "")
-    + "&tvdb=" + (target.tvdb || "") + "&not=" + [...target.seen].join(",")
+    + "&tvdb=" + (target.tvdb || "") + "&source=" + (target.source || "") + "&not=" + [...target.seen].join(",")
     + "&cfg=" + Number(!!env.SUBDL_API_KEY) + Number(!!env.TMDB_TOKEN) + [...off].join("."));
   const inMemory = memory.get(key.url);
   if (inMemory && inMemory.expires > Date.now()) return subtitleResponse(inMemory.body);
@@ -280,7 +293,6 @@ export async function subtitleApi(request, env, authorized, fetchUpstream = fetc
     return boundedBytes(response, max);
   }
   let ids = null;
-  const anime = await animeIdentity(env, url.origin, target);
   const ctx = { target, env, fetchUpstream, anime, tvdb: target.tvdb, bytes,
     json: async (address, headers) =>
       JSON.parse(new TextDecoder().decode(await bytes(address, 1024 * 1024, headers))),
@@ -289,9 +301,9 @@ export async function subtitleApi(request, env, authorized, fetchUpstream = fetc
       : ctx.json("https://api.themoviedb.org/3/" + target.type + "/" + target.id + "/external_ids",
         { Authorization: "Bearer " + env.TMDB_TOKEN }).catch(() => ({}))) };
 
-  const order = anime ? ["tsukihime", "subdl", "opensubtitles"] : ["subdl", "subvault", "opensubtitles"];
+  // A chosen source is asked alone; Automatic walks the order.
   let primaryError = null, otherError = null, searched = false;
-  for (const name of order) {
+  for (const name of target.source ? usable.filter(name => name === target.source) : order) {
     if (off.has(name)) continue;
     const note = error => {
       if (name === "subdl") primaryError = primaryError || error;

@@ -72,7 +72,12 @@
       get("vidbolt-stop"), get("vidbolt-native-focus")];
     var menuButtons = [get("menu-cancel"), get("menu-change")];
     var independentButtons = [get("independent-subtitle-off"), get("independent-subtitle-english"),
-      get("independent-subtitle-offset"), get("independent-subtitle-setup"), get("independent-subtitle-next")];
+      get("independent-subtitle-offset"), get("independent-subtitle-setup")];
+    var SOURCE_IDS = ["auto", "embedded", "tsukihime", "subdl", "subvault", "opensubtitles"];
+    var SOURCE_NAMES = { auto: "Automatic", embedded: "Embedded", tsukihime: "TsukiHime", subdl: "SubDL",
+      subvault: "Subvault", opensubtitles: "OpenSubtitles" };
+    var sourceButtons = SOURCE_IDS.map(function (id) { return get("independent-source-" + id); });
+    independentButtons = independentButtons.concat(sourceButtons);
     var audioLanguages = ["auto", "en", "ja", "de"];
     var audioLabels = { auto: "Default", en: "English", ja: "Japanese", de: "German" };
     var audioMenuButtons = [get("audio-lang-auto"), get("audio-lang-en"),
@@ -454,16 +459,35 @@
     var animeTrack = null, embeddedCaptions = false;
     try {
       var storedCaptions = JSON.parse(playerProgressStorage && playerProgressStorage.getItem(animeCaptionsKey));
-      if (storedCaptions) animeCaptions = { sub: storedCaptions.sub !== false, dub: storedCaptions.dub === true };
+      if (storedCaptions) animeCaptions = { sub: storedCaptions.sub !== false, dub: storedCaptions.dub === true,
+        source: SOURCE_IDS.indexOf(storedCaptions.source) < 0 ? undefined : storedCaptions.source };
     } catch (_error) {}
     function chooseSubtitles(enabled) {
       independentSubtitles.setEnabled(enabled);
       // A choice made over an embed's own captions says nothing about what to show elsewhere.
       if (!isAnimeProvider() || !animeTrack || embeddedCaptions) return;
       animeCaptions[animeTrack] = enabled;
+      saveAnimeCaptions();
+    }
+    function saveAnimeCaptions() {
       try {
         if (playerProgressStorage) playerProgressStorage.setItem(animeCaptionsKey, JSON.stringify(animeCaptions));
       } catch (_error) {}
+    }
+    // True while an embed's own captions are what the viewer is reading.
+    function showingEmbed(value) { return embeddedCaptions && isAnimeProvider() && !value.enabled; }
+    function chooseSource(id) {
+      var embed = embeddedCaptions && isAnimeProvider();
+      // Over an embed, "Embedded" just means Horizon's captions step aside.
+      if (id === "embedded" && embed) independentSubtitles.setEnabled(false);
+      else {
+        independentSubtitles.choose(id);
+        saveSubtitleOffset(independentSubtitles.state().offset);
+      }
+      if (!isAnimeProvider() || !animeTrack) return;
+      animeCaptions.source = id;
+      if (!embed) animeCaptions[animeTrack] = true;
+      saveAnimeCaptions();
     }
     function retargetSubtitles(url, variant, track) {
       animeSubtitleUrl = url;
@@ -478,7 +502,9 @@
       // them off from here, so Horizon's never switch themselves on over them.
       embeddedCaptions = provider !== "kototv";
       var enabled = !embeddedCaptions && animeCaptions[track] === true;
-      independentSubtitles.restore({ offset: saved && saved.offset, enabled: enabled });
+      var choice = animeCaptions.source || "auto";
+      if (choice === "embedded" && embeddedCaptions) choice = "auto";
+      independentSubtitles.restore({ offset: saved && saved.offset, enabled: enabled, choice: choice });
       if (enabled) independentSubtitles.load();
     }
     var subtitleOffsetsKey = "horizon_subtitle_offsets_v1";
@@ -516,10 +542,13 @@
           : value.error ? "Subtitle service could not be reached."
           : "Select English to check availability.";
         if (embeddedCaptions && isAnimeProvider()) {
-          statusText = animeKit.label(provider) + (value.enabled
-            ? " draws its own English captions, so lines may appear twice. Choose Off to remove Horizon's."
-            : " shows its own English captions. Choose English only if you see none.");
+          statusText = value.enabled
+            ? (value.source || "English") + " over " + animeKit.label(provider)
+              + "'s own captions. Choose Embedded if lines double."
+            : "Embedded · " + animeKit.label(provider) + " draws its own English captions.";
         }
+        if (value.wrapped && value.available) statusText = "Back to the first version. " + statusText;
+        if (value.missed) statusText = SOURCE_NAMES[value.missed] + " had nothing to show. " + statusText;
         if (provider === providers.YAPGRID && !value.loading) {
           statusText += " · YapGrid cannot report playback time for subtitle sync.";
         }
@@ -527,8 +556,18 @@
         get("independent-subtitle-english").setAttribute("aria-disabled", value.available ? "false" : "true");
         get("independent-subtitle-setup").hidden = value.error !== "not_authorized";
         get("independent-subtitle-setup").tabIndex = value.error === "not_authorized" ? 0 : -1;
-        get("independent-subtitle-next").hidden = !value.canSwitch;
-        get("independent-subtitle-next").tabIndex = value.canSwitch && state === STATES.SUBMENU_OPEN ? 0 : -1;
+        var embedShowing = showingEmbed(value);
+        var shownSource = embedShowing ? "embedded" : !value.enabled ? ""
+          : value.source === "KoToTV" ? "embedded" : value.source.toLowerCase();
+        var selectedSource = embedShowing ? "embedded" : value.choice;
+        var hasEmbedded = isAnimeProvider() && (embeddedCaptions || !!animeSubtitleUrl);
+        SOURCE_IDS.forEach(function (id, index) {
+          var button = sourceButtons[index];
+          button.hidden = id !== "auto" && (id === "embedded" ? !hasEmbedded : value.sources.indexOf(id) < 0);
+          button.tabIndex = !button.hidden && state === STATES.SUBMENU_OPEN ? 0 : -1;
+          button.setAttribute("aria-pressed", id === selectedSource ? "true" : "false");
+          button.setAttribute("data-active", id === shownSource ? "true" : "false");
+        });
         get("independent-subtitle-english").setAttribute("aria-pressed", value.enabled ? "true" : "false");
         get("independent-subtitle-off").setAttribute("aria-pressed", value.enabled ? "false" : "true");
         var offsetText = (value.offset > 0 ? "+" : "") + value.offset.toFixed(1) + "s";
@@ -555,7 +594,8 @@
         // Anime keeps its own saved choice, so a general title's never carries over to it or back.
         var samePool = (savedChoice.pool === "anime") === animeTitle && !isAnimeProvider();
         if (samePool && savedChoice.expires > Date.now() && (sameOriginReturn || watchEpisodeReturn))
-          independentSubtitles.restore({ enabled: savedChoice.enabled, offset: savedOffset && savedOffset.offset });
+          independentSubtitles.restore({ enabled: savedChoice.enabled, offset: savedOffset && savedOffset.offset,
+            choice: SOURCE_IDS.indexOf(savedChoice.source) < 0 ? "auto" : savedChoice.source });
       }
     } catch (_error) {}
     if (independentSubtitles.state().enabled) independentSubtitles.load();
@@ -1622,6 +1662,7 @@
         if (provider === providers.YAPGRID) independentSubtitles.clear();
         independentButtons.forEach(function (button) { button.tabIndex = button.hidden ? -1 : 0; });
         focus(independentButtons[independentMenuIndex]);
+        independentSubtitles.loadSources();
         independentSubtitles.load().then(function (value) {
           if (value.error !== "not_authorized") independentSubtitles.refreshPairing();
         });
@@ -1663,7 +1704,20 @@
     }
     function independentMenuKey(key) {
       if (key === "Back") { closeMenu(); return; }
-      if (key === "ArrowUp" || key === "ArrowDown") {
+      // The chips form a three-column grid below the rows; everything else is one column.
+      var chips = sourceButtons.filter(function (button) { return !button.hidden; });
+      var chip = chips.indexOf(independentButtons[independentMenuIndex]);
+      if (chip >= 0 && key !== "OK") {
+        var to = chip + (key === "ArrowLeft" ? -1 : key === "ArrowRight" ? 1 : key === "ArrowUp" ? -3 : 3);
+        if (key === "ArrowDown" && to >= chips.length && Math.floor(chip / 3) < Math.floor((chips.length - 1) / 3))
+          to = chips.length - 1;
+        if (chips[to]) independentMenuIndex = independentButtons.indexOf(chips[to]);
+        else if (key === "ArrowUp") {
+          independentMenuIndex = 3;
+          while (independentButtons[independentMenuIndex].hidden) independentMenuIndex -= 1;
+        }
+        focus(independentButtons[independentMenuIndex]);
+      } else if (key === "ArrowUp" || key === "ArrowDown") {
         var step = key === "ArrowDown" ? 1 : -1;
         var next = independentMenuIndex + step;
         while (independentButtons[next] && independentButtons[next].hidden) next += step;
@@ -1691,12 +1745,9 @@
         } else if (isTiming) {
           independentMenuIndex = 2;
           saveSubtitleOffset(independentSubtitles.resetOffset());
-        } else if (independentMenuIndex === 4) {
-          saveSubtitleOffset(0);
-          independentSubtitles.next();
-          // The button hides while the next one loads; keep the remote on something visible.
-          independentMenuIndex = 1;
-          focus(independentButtons[1]);
+        } else if (independentMenuIndex >= 4) {
+          chooseSource(SOURCE_IDS[independentMenuIndex - 4]);
+          focus(independentButtons[independentMenuIndex]);
         } else {
           try { clock.sessionStorage && clock.sessionStorage.setItem("horizon_video_lab_pair_return_v1",
             "player-overlay.html" + nav.search); } catch (_error) {}
@@ -2186,7 +2237,7 @@
           if (sameOrigin || watchEpisodeList) {
             var choice = independentSubtitles.state();
             clock.sessionStorage.setItem("horizon_subtitle_transfer_v1", JSON.stringify({
-              enabled: choice.enabled, expires: Date.now() + 120000,
+              enabled: choice.enabled, source: choice.choice, expires: Date.now() + 120000,
               fromWatchEpisodeList: watchEpisodeList, showId: currentEpisode.showId,
               pool: animeTitle ? "anime" : "general" }));
           }
@@ -3991,6 +4042,8 @@
           var box = button.getBoundingClientRect(), at = (event.clientX - box.left) / (box.width || 1);
           if (at < 1 / 3 || at > 2 / 3) { saveSubtitleOffset(independentSubtitles.adjust(at > .5 ? 1 : -1)); return; }
         }
+        // Safari does not focus a clicked button, and OK must act on the one that was clicked.
+        focus(button);
         independentMenuKey("OK");
       });
     });

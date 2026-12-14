@@ -40,7 +40,8 @@ function createOverlayHarness({ search = "?type=movie&id=550&from=search&provide
     "experiment-back", "experiment-forward", "experiment-volume", "experiment-unmute", "experiment-focus",
     "experiment-skip", "subtitle-menu", "menu-title", "menu-description", "menu-cancel", "menu-change",
     "independent-subtitle-menu", "independent-subtitle-status", "independent-subtitle-off",
-    "independent-subtitle-english", "independent-subtitle-offset", "independent-subtitle-setup", "independent-subtitle-next",
+    "independent-subtitle-english", "independent-subtitle-offset", "independent-subtitle-setup", "independent-source-auto", "independent-source-embedded", "independent-source-tsukihime",
+    "independent-source-subdl", "independent-source-subvault", "independent-source-opensubtitles",
     "audio-language-menu", "audio-language-status", "audio-lang-auto", "audio-lang-en", "audio-lang-ja",
     "audio-lang-de", "provider-menu", "provider-options", "vidzen-server-menu", "vidzen-server-options",
     "command-status", "diagnostics-panel", "diagnostics-close", "diag-experimental", "compat-controls",
@@ -489,7 +490,7 @@ test("Cinematic control masking: HTML structure, CSS stacking order, pointer-eve
   assert.ok(Number(/player-overlay\.css\?v=vl-(\d+)/.exec(html)?.[1]) >= 8);
   assert.ok(Number(/episode-catalog\.js\?v=vl-(\d+)/.exec(html)?.[1]) >= 2);
   assert.ok(Number(/player-overlay\.js\?v=vl-(\d+)/.exec(html)?.[1]) >= 10);
-  assert.match(html, /independent-subtitles\.js\?v=5/);
+  assert.match(html, /independent-subtitles\.js\?v=6/);
   assert.doesNotMatch(html, /id="mask-size"/);
   assert.doesNotMatch(css, /mask-size-button/);
 

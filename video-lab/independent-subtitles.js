@@ -57,10 +57,17 @@
       if (cues[mid].start <= time) low = mid + 1; else high = mid;
     }
     var endBounds = cueEndBounds.get(cues);
+    var active = [], texts = [];
     for (var i = low - 1; i >= 0 && (!endBounds || endBounds[i] > time); i--) {
-      if (time < cues[i].end) return cues[i];
+      if (time < cues[i].end && texts.indexOf(cues[i].text) < 0) { active.push(cues[i]); texts.push(cues[i].text); }
     }
-    return null;
+    if (active.length < 2) return active[0] || null;
+    // Overlapping speakers stack. Past three, spoken lines win over bracketed on-screen text.
+    var shown = active.filter(function (cue) { return cue.text.charAt(0) !== "["; })
+      .concat(active.filter(function (cue) { return cue.text.charAt(0) === "["; })).slice(0, 3);
+    shown.sort(function (a, b) { return active.indexOf(b) - active.indexOf(a); });
+    return { start: active[0].start, end: Math.min.apply(Math, shown.map(function (cue) { return cue.end; })),
+      text: shown.map(function (cue) { return cue.text; }).join("\n") };
   }
 
   function cacheKey(target) {
@@ -76,7 +83,7 @@
     var status = options.status;
     var target = null, generation = 0, enabled = false, offsetSteps = 0;
     var cues = [], lastText = "", lastTime = null, loading = false, available = false;
-    var error = null, release = "";
+    var error = null, release = "", source = "", ref = "", excluded = [];
 
     function render(text) {
       if (text === lastText) return;
@@ -90,13 +97,15 @@
     }
     function clear() { lastTime = null; renderCurrentCue(); }
     function state() { return { enabled: enabled, offset: offsetSteps / 2, loading: loading,
-      available: available, error: error, release: release, count: cues.length }; }
+      available: available, error: error, release: release, source: source, canSwitch: available && !!ref,
+      count: cues.length }; }
     function announce() { if (status) status(state()); }
     function setTarget(next, preserve) {
       generation += 1;
       if (!target || !next || cacheKey(target) !== cacheKey(next)) offsetSteps = 0;
       target = next;
-      cues = []; loading = false; available = false; error = null; release = "";
+      excluded = [];
+      cues = []; loading = false; available = false; error = null; release = source = ref = "";
       if (!preserve) enabled = false;
       clear(); announce();
     }
@@ -139,15 +148,18 @@
     }
     function load() {
       if (!target || loading || available) return Promise.resolve(state());
-      var key = cacheKey(target), cached = memory.get(key), myGeneration = generation;
+      var key = cacheKey(target) + "|" + excluded.join(","), cached = memory.get(key), myGeneration = generation;
       if (cached && cached.expires > Date.now()) {
-        cues = cached.cues; release = cached.release; available = cues.length > 0;
+        cues = cached.cues; release = cached.release; source = cached.source; ref = cached.ref;
+        available = cues.length > 0;
         error = available ? null : cached.error || "subtitle_unavailable";
         renderCurrentCue(); announce(); return Promise.resolve(state());
       }
       loading = true; error = null; announce();
       var params = new URLSearchParams({ type: target.type, tmdb_id: String(target.id) });
       if (target.type === "tv") { params.set("season", String(target.season)); params.set("episode", String(target.episode)); }
+      if (target.tvdb) params.set("tvdb", String(target.tvdb));
+      if (excluded.length) params.set("not", excluded.join(","));
       return fetcher("api/subtitles?" + params, { credentials: "same-origin" }).then(function (response) {
         if (response.ok) return response.json();
         if (response.status !== 403 && root.location && /^(localhost|127\.0\.0\.1)$/.test(root.location.hostname)
@@ -162,17 +174,29 @@
       }).then(function (data) {
         if (myGeneration !== generation) return state();
         cues = parse(data.text); release = String(data.release || "").slice(0, 120);
+        source = String(data.source || "").slice(0, 30); ref = String(data.ref || "").slice(0, 90);
         available = cues.length > 0; error = available ? null : "unsupported_subtitle";
-        if (available) remember(key, { cues: cues, release: release, expires: Date.now() + 3600000 });
+        if (available) remember(key, { cues: cues, release: release, source: source, ref: ref,
+          expires: Date.now() + 3600000 });
         loading = false;
         renderCurrentCue(); announce(); return state();
       }).catch(function (failure) {
         if (myGeneration !== generation) return state();
         loading = false; available = false; cues = []; error = failure.message || "subtitle_unavailable";
+        // No further alternative, or it could not be fetched: go back to the first one.
+        if (excluded.length) { excluded = []; return load(); }
         if (error === "subtitle_unavailable" || error === "subdl_unconfigured")
           remember(key, { cues: [], release: "", error: error, expires: Date.now() + 300000 });
         enabled = false; clear(); announce(); return state();
       });
+    }
+    // Swaps in the next subtitle from any source; a different release needs its own timing.
+    function next() {
+      if (!available || !ref) return Promise.resolve(state());
+      excluded = excluded.concat(ref.split(",")).slice(-40);
+      cues = []; available = false; release = source = ref = ""; offsetSteps = 0;
+      clear(); announce();
+      return load();
     }
     function refreshPairing() {
       if (typeof pairFetcher !== "function") return Promise.resolve();
@@ -184,7 +208,7 @@
             cache: "no-store", headers: { "X-Horizon-Action": "pair" } });
         }).catch(function () { /* Renewal is best effort and never blocks playback. */ });
     }
-    return { setTarget: setTarget, setEnabled: setEnabled, adjust: adjust, setOffset: setOffset, resetOffset: resetOffset, restore: restore,
+    return { next: next, setTarget: setTarget, setEnabled: setEnabled, adjust: adjust, setOffset: setOffset, resetOffset: resetOffset, restore: restore,
       update: update, load: load, refreshPairing: refreshPairing, clear: clear, state: state };
   }
 

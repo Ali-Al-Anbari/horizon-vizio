@@ -1,4 +1,4 @@
-// Local anime lab: node experiments/run-anime-lab.mjs  (set SUBDL_API_KEY for Horizon subtitles)
+// Local anime lab: node experiments/run-anime-lab.mjs  (SUBDL_API_KEY and TMDB_TOKEN add their subtitle sources)
 // Serves video-lab/ on loopback only, with the same lookup code the Video Lab worker uses.
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -11,6 +11,9 @@ const root = fileURLToPath(new URL("../video-lab/", import.meta.url));
 const types = { html: "text/html; charset=utf-8", js: "text/javascript", css: "text/css",
   json: "application/json", mp4: "video/mp4" };
 
+const ASSETS = { fetch: async request =>
+  new Response(await readFile(resolve(root, "." + new URL(request.url).pathname))) };
+
 export async function startAnimeLab({ port = 8802 } = {}) {
   const server = createServer(async (req, res) => {
     try {
@@ -21,7 +24,8 @@ export async function startAnimeLab({ port = 8802 } = {}) {
         const request = new Request(url, { method: req.method });
         const answer = url.pathname === "/api/anime-source" ? await animeApi(request, true)
           : url.pathname === "/api/subtitles"
-            ? await subtitleApi(request, { SUBDL_API_KEY: process.env.SUBDL_API_KEY }, true)
+            ? await subtitleApi(request, { ASSETS, SUBDL_API_KEY: process.env.SUBDL_API_KEY,
+              TMDB_TOKEN: process.env.TMDB_TOKEN }, true)
             : new Response("{}", { status: 404 });
         res.writeHead(answer.status, Object.fromEntries(answer.headers));
         return res.end(Buffer.from(await answer.arrayBuffer()));

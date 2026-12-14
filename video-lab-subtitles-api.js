@@ -1,4 +1,7 @@
-// SubDL stays server-side. Only authenticated Video Lab sessions may spend its quota.
+// Subtitle lookups stay server-side. Only authenticated Video Lab sessions may spend the SubDL quota.
+import "./video-lab/anime-mapping.js";
+import { SOURCES } from "./video-lab-subtitle-sources.js";
+
 const MAX_DOWNLOAD = 2 * 1024 * 1024;
 const MAX_TEXT = 750 * 1024;
 const memory = new Map();
@@ -17,17 +20,23 @@ function subtitleResponse(body) {
 }
 
 function identity(url) {
-  const allowed = new Set(["type", "tmdb_id", "season", "episode"]);
+  const allowed = new Set(["type", "tmdb_id", "season", "episode", "tvdb", "not"]);
   if ([...url.searchParams.keys()].some(key => !allowed.has(key))) return null;
   const type = url.searchParams.get("type");
   const id = url.searchParams.get("tmdb_id");
   const season = url.searchParams.get("season");
   const episode = url.searchParams.get("episode");
+  const tvdb = url.searchParams.get("tvdb");
+  const not = url.searchParams.get("not");
   if (!/^[1-9]\d{0,8}$/.test(id || "") || !["movie", "tv"].includes(type)) return null;
+  if (tvdb !== null && !/^[1-9]\d{0,8}$/.test(tvdb)) return null;
+  if (not !== null && !/^[a-z0-9-]{1,40}(,[a-z0-9-]{1,40}){0,39}$/.test(not)) return null;
   if (type === "movie" && (season !== null || episode !== null)) return null;
+  // Absolute-numbered anime seasons pass 999 episodes.
   if (type === "tv" && (!/^[1-9]\d{0,2}$/.test(season || "")
-      || !/^[1-9]\d{0,2}$/.test(episode || ""))) return null;
-  return { type, id: Number(id), season: Number(season), episode: Number(episode) };
+      || !/^[1-9]\d{0,3}$/.test(episode || ""))) return null;
+  return { type, id: Number(id), season: Number(season), episode: Number(episode),
+    tvdb: Number(tvdb) || null, seen: new Set(not ? not.split(",") : []) };
 }
 
 function isEnglish(lang) {
@@ -167,24 +176,19 @@ export async function extractSubtitleZip(bytes, target) {
   return new TextDecoder("utf-8").decode(await boundedBytes(new Response(stream), MAX_TEXT));
 }
 
-export async function subtitleApi(request, env, authorized, fetchUpstream = fetch, cache = globalThis.caches?.default) {
-  const url = new URL(request.url);
-  if (request.method !== "GET") return json(405, "method_not_allowed");
-  const target = identity(url);
-  if (!target) return json(400, "invalid_identity");
-  if (!authorized) return json(403, "not_authorized");
-  if (!env.SUBDL_API_KEY) return json(503, "subdl_unconfigured");
-  const key = new Request(url.origin + url.pathname + "?type=" + target.type + "&tmdb_id=" + target.id
-    + (target.type === "tv" ? "&season=" + target.season + "&episode=" + target.episode : ""));
-  const inMemory = memory.get(key.url);
-  if (inMemory && inMemory.expires > Date.now()) return subtitleResponse(inMemory.body);
-  let cached = null;
-  try { cached = await cache?.match(key); } catch (_error) { /* Cache API unavailable under Access. */ }
-  if (cached) {
-    const body = await cached.text();
-    memory.set(key.url, { body, expires: Date.now() + 3600000 });
-    return subtitleResponse(body);
-  }
+function failure(status, code) {
+  return Object.assign(Error(code), { status, code });
+}
+
+// A short stable id for a SubDL file, so "another subtitle" can skip it.
+function hash(text) {
+  let value = 2166136261;
+  for (let i = 0; i < text.length; i++) value = Math.imul(value ^ text.charCodeAt(i), 16777619);
+  return (value >>> 0).toString(16);
+}
+
+async function subdl({ target, env, fetchUpstream }) {
+  if (!env.SUBDL_API_KEY) throw failure(503, "subdl_unconfigured");
   const search = new URL("https://api.subdl.com/api/v1/subtitles");
   search.searchParams.set("api_key", env.SUBDL_API_KEY);
   search.searchParams.set("tmdb_id", String(target.id));
@@ -201,45 +205,131 @@ export async function subtitleApi(request, env, authorized, fetchUpstream = fetc
   try {
     const found = await fetchUpstream(search, { headers: { Accept: "application/json" },
       redirect: "manual", signal: AbortSignal.timeout(4500) });
-    if (found.status === 401 || found.status === 403) return json(502, "subdl_auth_failed");
-    if (found.status === 429) return json(503, "subdl_rate_limited");
-    if (!found.ok) return json(502, "subdl_unavailable");
+    if (found.status === 401 || found.status === 403) throw failure(502, "subdl_auth_failed");
+    if (found.status === 429) throw failure(503, "subdl_rate_limited");
+    if (!found.ok) throw failure(502, "subdl_unavailable");
     result = JSON.parse(new TextDecoder().decode(await boundedBytes(found, 300 * 1024)));
-  } catch (_error) { return json(502, "subdl_unavailable"); }
+  } catch (error) { throw error.code ? error : failure(502, "subdl_unavailable"); }
   if (result?.status === false) {
     const reason = String(result.error || "").slice(0, 160).toLowerCase();
     if (/api.?key|invalid.?key|unauthori[sz]ed|forbidden/.test(reason))
-      return json(502, "subdl_auth_failed");
+      throw failure(502, "subdl_auth_failed");
     if (/rate.?limit|quota|too many requests/.test(reason))
-      return json(503, "subdl_rate_limited");
-    return json(502, "subdl_unavailable");
+      throw failure(503, "subdl_rate_limited");
+    throw failure(502, "subdl_unavailable");
   }
   if (result?.status !== true || !Array.isArray(result.results)
-      || !Array.isArray(result.subtitles)) return json(502, "subdl_invalid_response");
-  if (Array.isArray(result.results) && result.results.length > 0) {
+      || !Array.isArray(result.subtitles)) throw failure(502, "subdl_invalid_response");
+  if (result.results.length > 0) {
     const hasMatch = result.results.some(r => Number(r.tmdb_id) === target.id
       && (!r.type || r.type === target.type));
-    if (!hasMatch) return json(502, "subdl_identity_mismatch");
+    if (!hasMatch) throw failure(502, "subdl_identity_mismatch");
   }
   const chosen = selectSubtitle(result, target);
-  if (!chosen) return json(404, "subtitle_unavailable");
-  let text;
+  if (!chosen) return [];
+  const ref = "d" + hash(chosen.url);
+  return [{ async load(seen) {
+    if (seen.has(ref)) return null;
+    let text;
+    try {
+      const download = await fetchUpstream(chosen.url, { redirect: "manual", signal: AbortSignal.timeout(5000) });
+      if (!download.ok) throw Error("download_unavailable");
+      const bytes = await boundedBytes(download, MAX_DOWNLOAD);
+      text = chosen.zip ? await extractSubtitleZip(bytes, target) : new TextDecoder("utf-8").decode(bytes);
+    } catch (_error) { throw failure(502, "download_unavailable"); }
+    return { ref, release: chosen.release, text };
+  } }];
+}
+
+// The AniBridge shard shipped with the player decides what is anime and which episode it is.
+async function animeIdentity(env, origin, target) {
+  if (!env.ASSETS) return null;
   try {
-    const download = await fetchUpstream(chosen.url, { redirect: "manual", signal: AbortSignal.timeout(5000) });
-    if (!download.ok) return json(502, "download_unavailable");
-    const bytes = await boundedBytes(download, MAX_DOWNLOAD);
-    text = chosen.zip ? await extractSubtitleZip(bytes, target) : new TextDecoder("utf-8").decode(bytes);
-  } catch (_error) { return json(502, "download_unavailable"); }
-  if (!text || text.length > MAX_TEXT || !/\d\d:\d\d:\d\d[,.]\d{2,3}/.test(text))
-    return json(422, "unsupported_subtitle");
-  const body = JSON.stringify({ language: "en", format: /^WEBVTT/.test(text) ? "vtt" : "srt",
-    text, release: chosen.release });
-  if (memory.size >= 16) memory.delete(memory.keys().next().value);
-  memory.set(key.url, { body, expires: Date.now() + 3600000 });
-  if (cache) {
-    const stored = subtitleResponse(body);
-    stored.headers.set("Cache-Control", "public, max-age=3600");
-    await cache.put(key, stored).catch(() => {});
+    const shard = await env.ASSETS.fetch(new Request(origin + "/anime-map/" + target.id % 32 + ".json"));
+    return globalThis.HorizonAnimeMapping.resolve(await shard.json(),
+      { type: target.type, tmdbId: target.id, season: target.season, episode: target.episode });
+  } catch (_error) { return null; }
+}
+
+export async function subtitleApi(request, env, authorized, fetchUpstream = fetch, cache = globalThis.caches?.default) {
+  const url = new URL(request.url);
+  if (request.method !== "GET") return json(405, "method_not_allowed");
+  const target = identity(url);
+  if (!target) return json(400, "invalid_identity");
+  if (!authorized) return json(403, "not_authorized");
+  const off = new Set(String(env.SUBTITLE_SOURCES_OFF || "").toLowerCase().split(",").map(s => s.trim()));
+  // The settings take part in the key so turning a source or credential on or off is not masked by the cache.
+  const key = new Request(url.origin + url.pathname + "?type=" + target.type + "&tmdb_id=" + target.id
+    + (target.type === "tv" ? "&season=" + target.season + "&episode=" + target.episode : "")
+    + "&tvdb=" + (target.tvdb || "") + "&not=" + [...target.seen].join(",")
+    + "&cfg=" + Number(!!env.SUBDL_API_KEY) + Number(!!env.TMDB_TOKEN) + [...off].join("."));
+  const inMemory = memory.get(key.url);
+  if (inMemory && inMemory.expires > Date.now()) return subtitleResponse(inMemory.body);
+  let cached = null;
+  try { cached = await cache?.match(key); } catch (_error) { /* Cache API unavailable under Access. */ }
+  if (cached) {
+    const body = await cached.text();
+    memory.set(key.url, { body, expires: Date.now() + 3600000 });
+    return subtitleResponse(body);
   }
-  return subtitleResponse(body);
+
+  async function bytes(address, max, headers) {
+    const response = await fetchUpstream(address, { redirect: "manual", signal: AbortSignal.timeout(6000),
+      headers: { "User-Agent": "subtitle-client/1.0", ...headers } });
+    if (!response.ok) throw Error(response.status === 404 ? "not_found" : "source_unavailable");
+    return boundedBytes(response, max);
+  }
+  let ids = null;
+  const anime = await animeIdentity(env, url.origin, target);
+  const ctx = { target, env, fetchUpstream, anime, tvdb: target.tvdb, bytes,
+    json: async (address, headers) =>
+      JSON.parse(new TextDecoder().decode(await bytes(address, 1024 * 1024, headers))),
+    // IMDb and TVDB ids need the TMDB token; without it the sources that need them are skipped.
+    externalIds: () => ids || (ids = !env.TMDB_TOKEN ? Promise.resolve({})
+      : ctx.json("https://api.themoviedb.org/3/" + target.type + "/" + target.id + "/external_ids",
+        { Authorization: "Bearer " + env.TMDB_TOKEN }).catch(() => ({}))) };
+
+  const order = anime ? ["tsukihime", "subdl", "opensubtitles"] : ["subdl", "subvault", "opensubtitles"];
+  let primaryError = null, otherError = null, searched = false;
+  for (const name of order) {
+    if (off.has(name)) continue;
+    const note = error => {
+      if (name === "subdl") primaryError = primaryError || error;
+      else otherError = error.code ? error : failure(502, "source_unavailable");
+    };
+    let candidates;
+    try { candidates = name === "subdl" ? await subdl(ctx) : await SOURCES[name].find(ctx); }
+    catch (error) { note(error); continue; }
+    if (!candidates) continue;
+    searched = true;
+    for (const candidate of candidates.slice(0, 8)) {
+      let found;
+      try { found = await candidate.load(target.seen); }
+      catch (error) { note(error); continue; }
+      if (!found) continue;
+      const text = found.text.replace(/^\uFEFF/, "");
+      if (!text || text.length > MAX_TEXT || !/\d\d:\d\d:\d\d[,.]\d{2,3}/.test(text)) {
+        note(failure(422, "unsupported_subtitle"));
+        continue;
+      }
+      // Different releases often carry one identical script; "another subtitle" must change something.
+      const same = "h" + hash((text.match(/^(?!\d+\s*$|WEBVTT).+$/gm) || []).join(""));
+      if (target.seen.has(same)) continue;
+      const body = JSON.stringify({ language: "en", format: /^WEBVTT/.test(text) ? "vtt" : "srt",
+        text, release: found.release, source: name === "subdl" ? "SubDL" : SOURCES[name].label,
+        ref: found.ref + "," + same });
+      if (memory.size >= 16) memory.delete(memory.keys().next().value);
+      memory.set(key.url, { body, expires: Date.now() + 3600000 });
+      if (cache) {
+        const stored = subtitleResponse(body);
+        stored.headers.set("Cache-Control", "public, max-age=3600");
+        await cache.put(key, stored).catch(() => {});
+      }
+      return subtitleResponse(body);
+    }
+  }
+  // A missing SubDL key only matters when nothing else could be searched.
+  if (primaryError && primaryError.code === "subdl_unconfigured" && searched) primaryError = null;
+  const error = primaryError || otherError;
+  return error ? json(error.status, error.code) : json(404, "subtitle_unavailable");
 }

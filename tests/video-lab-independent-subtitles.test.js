@@ -191,7 +191,8 @@ test("SubDL selection handles realistic API structures: missing file.language, p
 
 test("server route keeps key off the client and caches successful subtitle text", async () => {
   const calls = [];
-  const cache = { item: null, async match() { return this.item?.clone(); }, async put(_key, value) { this.item = value.clone(); } };
+  const cache = { items: new Map(), async match(key) { return this.items.get(key.url)?.clone(); },
+    async put(key, value) { this.items.set(key.url, value.clone()); } };
   const upstream = async url => {
     calls.push(String(url).replace(/api_key=[^&]+/, "api_key=REDACTED"));
     if (String(url).includes("api.subdl.com")) return new Response(JSON.stringify({ status: true,
@@ -338,7 +339,7 @@ test("cue lookup retains valid long cues obscured by more than eight short cues"
   const text = "00:00:00,000 --> 00:02:00,000\nLong cue\n\n"
     + Array.from({ length: 10 }, (_, i) => "00:00:0" + i + ",100 --> 00:00:0" + i + ",500\nShort cue").join("\n\n");
   const cues = captions.parse(text);
-  assert.equal(captions.cueAt(cues, 9.2).text, "Short cue");
+  assert.equal(captions.cueAt(cues, 9.2).text, "Long cue\nShort cue");
   assert.equal(captions.cueAt(cues, 11).text, "Long cue");
   assert.equal(captions.cueAt(cues, 120), null);
 });

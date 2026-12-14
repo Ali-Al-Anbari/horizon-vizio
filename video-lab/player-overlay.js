@@ -72,7 +72,7 @@
       get("vidbolt-stop"), get("vidbolt-native-focus")];
     var menuButtons = [get("menu-cancel"), get("menu-change")];
     var independentButtons = [get("independent-subtitle-off"), get("independent-subtitle-english"),
-      get("independent-subtitle-offset"), get("independent-subtitle-setup")];
+      get("independent-subtitle-offset"), get("independent-subtitle-setup"), get("independent-subtitle-next")];
     var audioLanguages = ["auto", "en", "ja", "de"];
     var audioLabels = { auto: "Default", en: "English", ja: "Japanese", de: "German" };
     var audioMenuButtons = [get("audio-lang-auto"), get("audio-lang-en"),
@@ -444,17 +444,40 @@
     var subtitleAsset = subtitleIdentity;
     var subtitleTarget = isMovie ? { type: "movie", id: currentEpisode.movieId }
       : { type: "tv", id: currentEpisode.showId, season: currentEpisode.season, episode: currentEpisode.episode };
+    if (!isMovie && route.tvdbId) subtitleTarget.tvdb = route.tvdbId;
     var subtitleFetch = options && options.subtitleFetch || clock.fetch.bind(clock);
     var fetchSubtitles = animeKit ? animeKit.subtitleFetch(clock, subtitleFetch,
       function () { return animeSubtitleUrl; }) : subtitleFetch;
-    function retargetSubtitles(url, variant) {
+    // Anime keeps its own choice per audio track, apart from general titles: on for Japanese audio and
+    // off for dubs until the viewer says otherwise.
+    var animeCaptionsKey = "horizon_anime_subtitles_v1", animeCaptions = { sub: true, dub: false };
+    var animeTrack = null, embeddedCaptions = false;
+    try {
+      var storedCaptions = JSON.parse(playerProgressStorage && playerProgressStorage.getItem(animeCaptionsKey));
+      if (storedCaptions) animeCaptions = { sub: storedCaptions.sub !== false, dub: storedCaptions.dub === true };
+    } catch (_error) {}
+    function chooseSubtitles(enabled) {
+      independentSubtitles.setEnabled(enabled);
+      // A choice made over an embed's own captions says nothing about what to show elsewhere.
+      if (!isAnimeProvider() || !animeTrack || embeddedCaptions) return;
+      animeCaptions[animeTrack] = enabled;
+      try {
+        if (playerProgressStorage) playerProgressStorage.setItem(animeCaptionsKey, JSON.stringify(animeCaptions));
+      } catch (_error) {}
+    }
+    function retargetSubtitles(url, variant, track) {
       animeSubtitleUrl = url;
-      if (variant === subtitleVariant) return;
-      var enabled = independentSubtitles.state().enabled;
-      subtitleVariant = variant;
-      subtitleAsset = subtitleIdentity + (variant ? ":" + variant : "");
-      independentSubtitles.setTarget(variant ? Object.assign({ variant: variant }, subtitleTarget) : subtitleTarget, false);
+      if (variant !== subtitleVariant) {
+        subtitleVariant = variant;
+        subtitleAsset = subtitleIdentity + (variant ? ":" + variant : "");
+        independentSubtitles.setTarget(variant ? Object.assign({ variant: variant }, subtitleTarget) : subtitleTarget, false);
+      }
       var saved = subtitleOffsets.find(function (entry) { return entry && entry.asset === subtitleAsset; });
+      animeTrack = track;
+      // The embedded players draw their own English captions, on dubs too, and offer no way to turn
+      // them off from here, so Horizon's never switch themselves on over them.
+      embeddedCaptions = provider !== "kototv";
+      var enabled = !embeddedCaptions && animeCaptions[track] === true;
       independentSubtitles.restore({ offset: saved && saved.offset, enabled: enabled });
       if (enabled) independentSubtitles.load();
     }
@@ -478,7 +501,8 @@
       status: function (value) {
         var status = get("independent-subtitle-status");
         var statusText = value.loading ? "Checking English subtitles…"
-          : value.available ? "English available" + (value.release ? " · " + value.release : "")
+          : value.available ? "English available" + (value.source ? " · " + value.source : "")
+            + (value.release ? " · " + (value.release.length > 40 ? value.release.slice(0, 39) + "…" : value.release) : "")
           : value.error === "subdl_unconfigured" ? "SubDL is not configured on this server."
           : value.error === "not_authorized" ? "Video Lab needs its own pairing. Select Connect Video Lab."
           : value.error === "subdl_auth_failed" ? "SubDL rejected the server credential."
@@ -488,8 +512,14 @@
           : value.error === "download_unavailable" ? "Subtitle download failed. Try again later."
           : value.error === "unsupported_subtitle" ? "Subtitle file could not be read."
           : value.error === "subtitle_unavailable" ? "No English subtitles available."
+          : value.error === "source_unavailable" ? "Subtitle sources could not be reached. Try again later."
           : value.error ? "Subtitle service could not be reached."
           : "Select English to check availability.";
+        if (embeddedCaptions && isAnimeProvider()) {
+          statusText = animeKit.label(provider) + (value.enabled
+            ? " draws its own English captions, so lines may appear twice. Choose Off to remove Horizon's."
+            : " shows its own English captions. Choose English only if you see none.");
+        }
         if (provider === providers.YAPGRID && !value.loading) {
           statusText += " · YapGrid cannot report playback time for subtitle sync.";
         }
@@ -497,6 +527,8 @@
         get("independent-subtitle-english").setAttribute("aria-disabled", value.available ? "false" : "true");
         get("independent-subtitle-setup").hidden = value.error !== "not_authorized";
         get("independent-subtitle-setup").tabIndex = value.error === "not_authorized" ? 0 : -1;
+        get("independent-subtitle-next").hidden = !value.canSwitch;
+        get("independent-subtitle-next").tabIndex = value.canSwitch && state === STATES.SUBMENU_OPEN ? 0 : -1;
         get("independent-subtitle-english").setAttribute("aria-pressed", value.enabled ? "true" : "false");
         get("independent-subtitle-off").setAttribute("aria-pressed", value.enabled ? "false" : "true");
         var offsetText = (value.offset > 0 ? "+" : "") + value.offset.toFixed(1) + "s";
@@ -520,7 +552,9 @@
           && new URL(clock.document.referrer).origin === nav.origin; } catch (_referrerError) {}
         var watchEpisodeReturn = savedChoice.fromWatchEpisodeList === true && !isMovie
           && savedChoice.showId === currentEpisode.showId;
-        if (savedChoice.expires > Date.now() && (sameOriginReturn || watchEpisodeReturn))
+        // Anime keeps its own saved choice, so a general title's never carries over to it or back.
+        var samePool = (savedChoice.pool === "anime") === animeTitle && !isAnimeProvider();
+        if (samePool && savedChoice.expires > Date.now() && (sameOriginReturn || watchEpisodeReturn))
           independentSubtitles.restore({ enabled: savedChoice.enabled, offset: savedOffset && savedOffset.offset });
       }
     } catch (_error) {}
@@ -1645,18 +1679,24 @@
       } else if (key === "OK") {
         var isTiming = independentMenuIndex === 2 || doc.activeElement === independentButtons[2];
         if (independentMenuIndex === 0 && !isTiming) {
-          independentSubtitles.setEnabled(false);
+          chooseSubtitles(false);
           closeMenu(); return;
         }
         else if (independentMenuIndex === 1 && !isTiming) {
           if (independentSubtitles.state().available) {
-            independentSubtitles.setEnabled(true);
+            chooseSubtitles(true);
             closeMenu(); return;
           }
           else independentSubtitles.load();
         } else if (isTiming) {
           independentMenuIndex = 2;
           saveSubtitleOffset(independentSubtitles.resetOffset());
+        } else if (independentMenuIndex === 4) {
+          saveSubtitleOffset(0);
+          independentSubtitles.next();
+          // The button hides while the next one loads; keep the remote on something visible.
+          independentMenuIndex = 1;
+          focus(independentButtons[1]);
         } else {
           try { clock.sessionStorage && clock.sessionStorage.setItem("horizon_video_lab_pair_return_v1",
             "player-overlay.html" + nav.search); } catch (_error) {}
@@ -2147,7 +2187,8 @@
             var choice = independentSubtitles.state();
             clock.sessionStorage.setItem("horizon_subtitle_transfer_v1", JSON.stringify({
               enabled: choice.enabled, expires: Date.now() + 120000,
-              fromWatchEpisodeList: watchEpisodeList, showId: currentEpisode.showId }));
+              fromWatchEpisodeList: watchEpisodeList, showId: currentEpisode.showId,
+              pool: animeTitle ? "anime" : "general" }));
           }
         } catch (_error) {}
       }
@@ -3298,7 +3339,7 @@
       var session = anime = animeKit.create({ clock: clock, doc: doc, surface: get("anime-surface"), target: target,
         title: route.showTitle,
         update: function (kind) { if (anime === session && !disposed) animeUpdate(kind); },
-        subtitles: function (url, variant) { if (anime === session) retargetSubtitles(url, variant); },
+        subtitles: function (url, variant, track) { if (anime === session) retargetSubtitles(url, variant, track); },
         notice: function (text) { if (anime === session) animeNotice(text); },
         provider: function (next, notice) {
           if (anime !== session) return;

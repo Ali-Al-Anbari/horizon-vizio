@@ -20,7 +20,8 @@ Built on the lab in [ANIME_LAB.md](ANIME_LAB.md). Not deployed. Desktop Chrome o
   amount as the file length. Otherwise a notice says the file is longer or shorter.
 - **Skip:** SkipDB as before; AniSkip adds openings, endings and recaps that SkipDB lacks. Both need a
   launch from Watch.
-- **Subtitles:** KoToTV's English track when it has one, otherwise SubDL as before.
+- **Subtitles:** KoToTV's English track when it has one, otherwise the sources in
+  [SUBTITLE_INTEGRATION.md](SUBTITLE_INTEGRATION.md).
 - **Unpaired screen:** KoToTV is skipped and strm.cx plays.
 
 ## Checked on desktop against the live providers
@@ -39,8 +40,8 @@ SubDL on anime was not exercised (no key locally). Spoken language rests on the 
 ## Limitations
 
 - Vizio and LG untested: playback, memory, HLS on older browsers, remote focus.
-- MegaPlay draws its own captions and Skip button, which cannot be clicked or hidden. Turning on Horizon
-  subtitles can double the captions.
+- strm.cx and MegaPlay draw their own captions, which cannot be turned off from the player (MegaPlay's
+  Skip button cannot be clicked or hidden either). Horizon's captions stay off over them unless chosen.
 - **Security:** MegaPlay refuses any iframe sandbox, so its ad script is held back only by the frame never
   getting a click or focus. It is last in the order. strm.cx stays sandboxed. The player CSP allows exactly
   the new hosts.

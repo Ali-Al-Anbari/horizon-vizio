@@ -38,7 +38,7 @@ function createOverlay({ search, subtitleText, progressStorage }) {
     "audio-lang-auto", "audio-lang-en", "audio-lang-ja", "audio-lang-de",
     "horizon-caption-text", "independent-subtitle-menu", "independent-subtitle-status",
     "independent-subtitle-off", "independent-subtitle-english", "independent-subtitle-offset",
-    "independent-subtitle-setup", "subtitle-menu", "menu-title", "menu-description", "menu-cancel", "menu-change",
+    "independent-subtitle-setup", "independent-subtitle-next", "subtitle-menu", "menu-title", "menu-description", "menu-cancel", "menu-change",
     "provider-menu", "provider-options", "command-status", "screen-reader-status", "provider-telemetry",
     "diagnostics-panel", "diagnostics-close", "diag-experimental", "compat-controls", "diag-variant",
     "compat-quality", "compat-autoplay", "compat-play", "compat-reset", "compat-status",
@@ -404,7 +404,7 @@ test("Bug 2 Edge Cases: full offset matrix (0s, ±0.5s, ±1s, ±2s, ±3s, ±5s, 
   track.update(16.0, true);
   assert.equal(caption.textContent, "Long overlapping cue");
   track.update(18.0, true);
-  assert.equal(caption.textContent, "Short nested cue");
+  assert.equal(caption.textContent, "Long overlapping cue\nShort nested cue");
   track.update(20.0, true);
   assert.equal(caption.textContent, "Long overlapping cue");
   track.update(21.1, true);

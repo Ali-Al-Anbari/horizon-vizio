@@ -1,0 +1,81 @@
+# Subtitle sources
+
+Implements [SUBTITLE_PROVIDER_RESEARCH.md](SUBTITLE_PROVIDER_RESEARCH.md). English only. Video Lab player only;
+Arabic and the Home Launcher are untouched.
+
+## Which source answers
+
+| Title | Order |
+|---|---|
+| Anime (TMDB id in the AniBridge mapping) | KoToTV's own track when playing on KoToTV, then TsukiHime → SubDL → OpenSubtitles |
+| General TV | SubDL → Subvault → OpenSubtitles |
+| General film | SubDL → OpenSubtitles |
+
+A source that fails, is switched off or has nothing falls through to the next. **Try another subtitle** in the
+menu skips what was already shown (including identical scripts from other releases) and goes round again at
+the end.
+
+Ranking: web and disc releases over TV captures, DVD screeners last, camera rips never. Anime prefers
+official simulcast scripts and skips signs-only tracks.
+
+ASS/SSA becomes WebVTT in the Worker: dialogue and overlapping lines are kept, on-screen text is kept in
+[brackets], drawings, karaoke, OP/ED lyrics and per-frame sign copies are dropped. Positions and styling are
+lost. TsukiHime attachments are XZ; `video-lab-xz.js` decodes them without WebAssembly.
+
+## Player behaviour
+
+- Overlapping cues stack, up to three lines; spoken lines win over bracketed text.
+- Timing moves in 0.5 s steps, both directions, saved per episode and track. Switching subtitle resets it.
+- General titles: Off until chosen, carried across episode changes, as before.
+- Anime keeps its own choice, per audio language: on for Japanese and off for English until changed.
+- strm.cx and MegaPlay draw their own captions (Japanese and English audio) and offer no control for them, so
+  Horizon's stay off over them unless chosen.
+
+## Setup
+
+On the `horizon-video-lab-preview` Worker:
+
+| Name | Kind | Effect |
+|---|---|---|
+| `SUBDL_API_KEY` | secret, existing | SubDL |
+| `TMDB_TOKEN` | secret, **new**, same value as Watch | IMDb/TVDB ids. Without it OpenSubtitles is never used and Subvault needs the TVDB id from the page URL |
+| `SUBTITLE_SOURCES_OFF` | variable, optional | e.g. `opensubtitles,tsukihime` |
+
+## Permission
+
+SubDL uses its issued key. Subvault, TsukiHime and the OpenSubtitles v3 Stremio add-on are used through the
+keyless interfaces they serve openly; **no written terms or permission for this use were verified.** OpenSubtitles
+v3 is published as a Stremio add-on, so switch it off first if that matters.
+
+AnimeTosho was not added: the TsukiHime releases sampled mirror its attachments, and it cannot be queried by the
+AniList/MAL ids in the mapping, only by title or AniDB id.
+
+## Checked
+
+Desktop Chrome, 13 December 2026, live providers and sources, TMDB id lookup stubbed (no token locally):
+
+- Frieren, Attack on Titan S1E1 and S4E17, One Piece episode 1089, Mugen Train, Breaking Bad, Interstellar.
+  (The Matrix has no usable English file on OpenSubtitles; SubDL is expected to cover it.)
+- On screen: captions on KoToTV and Vidy; ±2 s and ±5 s rendered the cue for the shifted time; captions
+  followed a 60 s seek; dub off and Japanese restored; no Horizon captions over strm.cx or MegaPlay.
+- The handler also ran in local `workerd` (TsukiHime and Subvault).
+
+Screenshots: `artifacts/subtitle-integration/`.
+
+## Limitations
+
+- Sync is chosen by release name. A release cut differently still needs the timing control or another subtitle.
+- **SubDL was not exercised live** (no key locally); its behaviour is covered by tests only.
+- Vizio and LG untested, including menu focus with the new button.
+- Season packs on TsukiHime are matched by file name; covered by tests, not exercised live.
+- The alternative picked with "Try another" is not remembered after leaving the episode.
+- XZ decoding took 7–40 ms in Node. On the Workers Free plan (10 ms CPU) a sign-heavy track could be cut off;
+  the next source then does not run, so switch TsukiHime off if that shows up.
+
+## Deploy
+
+1. `npx wrangler secret put TMDB_TOKEN --config wrangler.video-lab-preview.jsonc`
+2. Deploy `horizon-video-lab-preview`.
+
+The Watch Worker needs no change for this. If the anime release is not live yet, follow the order in
+[ANIME_INTEGRATION.md](ANIME_INTEGRATION.md) first.

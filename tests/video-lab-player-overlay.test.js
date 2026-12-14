@@ -20,7 +20,7 @@ const ids = ["player-frame", "player-loading", "remote-capture", "overlay", "see
   "subtitle-menu", "subtitle-mode", "menu-title", "menu-description", "menu-cancel", "menu-change",
   "horizon-caption-text", "independent-subtitle-menu", "independent-subtitle-status",
   "independent-subtitle-off", "independent-subtitle-english", "independent-subtitle-offset",
-  "independent-subtitle-setup",
+  "independent-subtitle-setup", "independent-subtitle-next",
   "audio-language", "audio-language-mode", "audio-language-menu", "audio-language-status", "provider-menu", "provider-options", "provider-tab-anime", "provider-tab-general",
   "audio-lang-auto", "audio-lang-en", "audio-lang-ja", "audio-lang-de",
   "command-status", "screen-reader-status", "provider-choice", "unload-provider", "recover-provider", "watch-fullscreen", "watch-exit", "provider-telemetry", "diagnostics-open", "diagnostics-close", "diagnostics-panel", "diag-experimental", "diag-user-agent", "diag-media-source", "diag-native-hls", "diag-html5", "diag-permissions", "diag-frame-events", "diag-events", "diag-message-checks", "diag-sources", "diag-elapsed", "diag-assessment", "diag-vidbolt-session", "compat-controls", "compat-quality", "compat-play", "compat-autoplay", "compat-reset", "compat-status", "diag-variant", "vidfast-compat-controls", "vidfast-autoplay", "vidfast-reset", "vidfast-compat-status", "diag-vidfast-mode", "vidlink-compat-controls", "vidlink-default-off", "vidlink-default-on", "vidlink-jw-on", "vidlink-focus-default", "vidlink-focus-status", "vidlink-compat-status", "diag-vidlink-mode", "vidbolt-compat-controls", "vidbolt-autoplay-toggle", "vidbolt-auto-recover", "vidbolt-stop", "vidbolt-native-focus", "diag-vidbolt-mode", "vidbolt-compat-status", "experimental-controls", "experiment-play", "experiment-pause", "experiment-back", "experiment-forward", "experiment-volume", "experiment-unmute", "experiment-focus", "experiment-skip", "player-shell"];
@@ -4157,4 +4157,49 @@ test("anime episode order comes from AniBridge when Watch's list is unavailable"
   app.get("next-episode").click();
   await settle();
   assert.match(app.navigation.at(-1) || "", /episode=81&.*showId=62715/);
+});
+
+test("anime captions default on over KoToTV, stay off over an embed that draws its own, and are saved apart", async () => {
+  const asked = [];
+  const srt = "1\n00:00:01,000 --> 00:00:09,000\nHello";
+  const subtitleFetch = async url => { asked.push(url); return { ok: true, json: async () => (
+    { text: srt, source: "TsukiHime", release: "SubsPlease", ref: url.includes("not=") ? "t2,h2" : "t1,h1" }) }; };
+  const open = async (storage, search = attackOnTitan) => {
+    const app = setup({ search, anime: animeFetch([]), progressStorage: storage, subtitleFetch });
+    await settle();
+    return app;
+  };
+  const storage = keyedStorage();
+  const app = await open(storage);
+  assert.equal(app.get("subtitle-mode").textContent, "EN", "Japanese audio needs captions");
+  assert.match(app.get("independent-subtitle-status").textContent, /TsukiHime · SubsPlease/);
+  app.key("ArrowUp"); app.get("subtitles").focus(); app.key("Enter");
+  await settle();
+  app.get("independent-subtitle-next").click();
+  await settle();
+  assert.match(asked.at(-1), /not=t1%2Ch1/);
+  app.get("independent-subtitle-off").click();
+  assert.deepEqual(JSON.parse(storage.values.horizon_anime_subtitles_v1), { sub: false, dub: false });
+  assert.equal((await open(storage)).get("subtitle-mode").textContent, "OFF");
+
+  const general = await open(storage, "?showId=2190&season=15&episode=7&provider=vidbolt");
+  assert.equal(general.get("subtitle-mode").textContent, "OFF");
+  general.key("ArrowUp"); general.get("subtitles").focus(); general.key("Enter");
+  await settle();
+  general.get("independent-subtitle-english").click();
+  assert.equal(general.get("subtitle-mode").textContent, "EN");
+  assert.equal(JSON.parse(storage.values.horizon_anime_subtitles_v1).sub, false, "general choice leaves anime alone");
+
+  const choice = { getItem: key => key === "horizon_anime_provider_v1" ? JSON.stringify({ "tv:1429": "strm" }) : null,
+    setItem() {}, removeItem() {} };
+  const saved = keyedStorage({ horizon_anime_audio_v1: "en", horizon_anime_subtitles_v1: '{"sub":true,"dub":true}' });
+  const embed = setup({ search: attackOnTitan, anime: animeFetch([]), progressStorage: saved,
+    subtitleFetch, subtitleSessionStorage: choice });
+  await settle();
+  assert.equal(embed.get("subtitle-mode").textContent, "OFF", "embeds draw captions on dubs too");
+  embed.key("ArrowUp"); embed.get("subtitles").focus(); embed.key("Enter");
+  await settle();
+  embed.get("independent-subtitle-off").click();
+  assert.equal(saved.values.horizon_anime_subtitles_v1, '{"sub":true,"dub":true}');
+  assert.match(embed.get("independent-subtitle-status").textContent, /strm\.cx shows its own English captions/);
 });

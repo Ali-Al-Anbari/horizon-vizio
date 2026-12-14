@@ -14,12 +14,12 @@
     <script src="episode-menu.js?v=1" defer></script>
     <script src="playback-providers.js?v=vl-2" defer></script>
     <script src="player-diagnostics.js" defer></script>
-    <script src="independent-subtitles.js?v=4" defer></script>
+    <script src="independent-subtitles.js?v=5" defer></script>
     <script src="checkpoint-sync.js?v=3" defer></script>
     <script src="anime-mapping.js?v=2" defer></script>
     <script src="anime-index.js?v=1" defer></script>
-    <script src="anime-player.js?v=2" defer></script>
-    <script src="player-overlay.js?v=vl-22" defer></script>
+    <script src="anime-player.js?v=3" defer></script>
+    <script src="player-overlay.js?v=vl-23" defer></script>
   </head>
   <body>
     <main id="player-shell" class="player-shell">
@@ -96,6 +96,7 @@
             <button id="independent-subtitle-off" type="button" tabindex="-1">Off</button>
             <button id="independent-subtitle-english" type="button" tabindex="-1">English</button>
             <button id="independent-subtitle-offset" type="button" tabindex="-1">Timing: 0.0s · Left earlier / Right later · OK resets</button>
+            <button id="independent-subtitle-next" type="button" tabindex="-1" hidden>Out of sync? Try another subtitle</button>
             <button id="independent-subtitle-setup" type="button" tabindex="-1" hidden>Connect Video Lab</button>
           </section>
           <section id="audio-language-menu" class="independent-subtitle-menu audio-language-menu" aria-label="Audio language settings" hidden>

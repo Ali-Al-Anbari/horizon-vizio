@@ -170,7 +170,7 @@
   };
 
   // env: clock, doc, surface, target {type, tmdbId, season, episode}, title, and the callbacks
-  // update(kind), provider(id, notice), notice(text), subtitles(url, variant), unmapped(), fail().
+  // update(kind), provider(id, notice), notice(text), subtitles(url, variant, track), unmapped(), fail().
   function create(env) {
     var clock = env.clock;
     var ids = null, adapter = null, source = null, generation = 0;
@@ -344,7 +344,7 @@
           if (mine !== generation) return;
           source = result;
           var english = (result.subtitles || []).filter(function (row) { return /^english/i.test(row.label); })[0];
-          env.subtitles(english ? english.url : null, english ? provider + "-" + request.track : "");
+          env.subtitles(english ? english.url : null, english ? provider + "-" + request.track : "", request.track);
           adapter = adapters[provider](env, result, request.startAt, handlers(mine));
         });
       }).catch(function (error) {
@@ -458,12 +458,14 @@
   function subtitleFetch(clock, subdl, track) {
     return function (url, init) {
       var own = track();
-      if (!own || url.indexOf("api/subtitles?") !== 0) return subdl(url, init);
+      // "Another subtitle" lists what was already shown; once that includes this track, ask the server.
+      if (!own || url.indexOf("api/subtitles?") !== 0 || /[?&]not=(?:[^&]*%2C)?own(?:%2C|&|$)/i.test(url))
+        return subdl(url, init);
       return clock.fetch(own).then(function (response) {
         if (!response.ok) throw Error("subtitle_unavailable");
         return response.text();
       }).then(function (text) {
-        return { ok: true, json: function () { return Promise.resolve({ text: text, release: "KoToTV English" }); } };
+        return { ok: true, json: function () { return Promise.resolve({ text: text, release: "English", source: "KoToTV", ref: "own" }); } };
       }).catch(function () { return subdl(url, init); });
     };
   }

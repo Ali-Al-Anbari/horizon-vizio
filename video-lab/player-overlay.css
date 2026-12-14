@@ -7,6 +7,10 @@ html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 @media (hover: hover) and (pointer: fine) {
   .player-shell.lab-playback #player-frame { pointer-events: auto; }
 }
+#player-frame[hidden], .anime-surface[hidden] { display: none; }
+.anime-surface { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; background: #000; pointer-events: none; }
+.anime-surface > * { display: block; width: 100%; height: 100%; border: 0; pointer-events: none; }
+.provider-section { margin: .75rem 0 0; font-size: .75em; letter-spacing: .08em; text-transform: uppercase; opacity: .7; }
 .control-mask {
   position: absolute;
   left: 0;

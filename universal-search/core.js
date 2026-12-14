@@ -39,7 +39,7 @@
     if (!Number.isFinite(position) || position <= 0 || !Number.isFinite(duration) || duration <= 0 || duration > 10000000
         || position > duration + 2 || !Number.isFinite(updatedAt) || updatedAt <= 0
         || updatedAt > 8640000000000000
-        || ["vidbolt", "vidy", "stellar", "vidzen", "roya_tv", "youtube_official", "archive_pd", "akwam_relay"].indexOf(value.provider) < 0
+        || ["vidbolt", "vidy", "stellar", "vidzen", "kototv", "strm", "megaplay", "roya_tv", "youtube_official", "archive_pd", "akwam_relay"].indexOf(value.provider) < 0
         || ["vidbolt", "roya_tv", "youtube_official", "archive_pd", "akwam_relay"].indexOf(value.provider) < 0 && duration < 600) return null;
     return { position: Math.min(position, duration), duration: duration, updatedAt: updatedAt,
       provider: value.provider, completed: value.completed === true };
@@ -175,7 +175,7 @@
   }
   function mergeEnglishCheckpoint(storage, launch, sample) {
     var progress = progressRecord(sample);
-    if (!progress || !["vidbolt", "vidy", "stellar", "vidzen"].includes(progress.provider)
+    if (!progress || !["vidbolt", "vidy", "stellar", "vidzen", "kototv", "strm", "megaplay"].includes(progress.provider)
         || progress.updatedAt < launch.at || typeof sample.identity !== "string") return false;
     var parts = sample.identity.split(":");
     if (parts.slice(0, 2).join(":") !== launch.asset
@@ -332,7 +332,7 @@
   function lastWatchedEpisode(rows, showId) {
     var episodes = rows.filter(function (row) { return row.type === "tv" && row.id === showId; });
     var confirmed = episodes.filter(function (row) { return row.progress
-      && ["vidbolt", "vidy", "stellar", "vidzen", "roya_tv", "youtube_official", "archive_pd", "akwam_relay"].indexOf(row.progress.provider) >= 0; });
+      && ["vidbolt", "vidy", "stellar", "vidzen", "kototv", "strm", "megaplay", "roya_tv", "youtube_official", "archive_pd", "akwam_relay"].indexOf(row.progress.provider) >= 0; });
     var candidates = confirmed.length ? confirmed : episodes;
     return candidates.sort(function (a, b) { return (b.progress ? b.progress.updatedAt : b.at)
       - (a.progress ? a.progress.updatedAt : a.at) || b.at - a.at; })[0] || null;

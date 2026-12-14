@@ -40,6 +40,10 @@
   var LAB_POSITION_FRESH_MS = 15000;
   var LAB_RELOAD_TIMEOUT_MS = 25000;
   var LAB_POSITION_TOLERANCE = 12;
+  var PROGRESS_PROVIDERS = ["vidbolt", "vidy", "stellar", "vidzen", "kototv", "strm", "megaplay"];
+  var ANIME_CHOICE_KEY = "horizon_anime_provider_v1";
+  var ANIME_AUDIO_KEY = "horizon_anime_audio_v1";
+  var ANIME_NOTICE_MS = 8000;
 
   function keyName(event) {
     var key = event && event.key;
@@ -89,11 +93,19 @@
       } catch (_e) {}
     }
     var currentAudioLanguage = readAudioLanguagePref();
+    // What is playing for anime (a missing dub falls back to Japanese), else the saved preference.
+    function shownAudioLanguage() {
+      if (!isAnimeProvider()) return currentAudioLanguage;
+      var a = animeState();
+      return a ? a.track === "dub" ? "en" : "ja" : readAnimeAudio();
+    }
     function updateAudioLanguageUI() {
-      var mode = get("audio-language-mode");
-      if (mode) mode.textContent = audioLabels[currentAudioLanguage] || "Default";
+      var mode = get("audio-language-mode"), shown = shownAudioLanguage(), forAnime = isAnimeProvider();
+      if (mode) mode.textContent = audioLabels[shown] || "Default";
       audioMenuButtons.forEach(function (btn, idx) {
-        if (btn) btn.setAttribute("aria-pressed", audioLanguages[idx] === currentAudioLanguage ? "true" : "false");
+        if (!btn) return;
+        btn.hidden = forAnime && audioLanguages[idx] !== "en" && audioLanguages[idx] !== "ja";
+        btn.setAttribute("aria-pressed", audioLanguages[idx] === shown ? "true" : "false");
       });
     }
     var upNextButtons = [get("up-next-play")];
@@ -135,6 +147,44 @@
       capture.tabIndex = -1;
     }
     var provider = providers.select(route.provider);
+    var animeKit = root.HorizonAnime || null;
+    var anime = null, animeNoticeTimer = null, animePositionAt = 0, animeSubtitleUrl = null, subtitleVariant = "";
+    var animeAsset = route.mediaType === "movie" ? "movie:" + (route.current || {}).movieId
+      : "tv:" + (route.current || {}).showId;
+    var animeTitle = !!animeKit && !route.invalid && !!route.current && animeKit.isAnime(route.mediaType === "movie",
+      route.current.movieId || route.current.showId, route.current.season);
+    // Anime starts on its primary provider; a manual choice for this title is kept for the session.
+    if (animeTitle) {
+      var animeChoice = readAnimeChoices()[animeAsset];
+      provider = animeKit.isProvider(animeChoice) || providers.compatible(route.current).indexOf(animeChoice) >= 0
+        ? animeChoice : animeKit.PROVIDERS[0];
+    }
+    function readAnimeChoices() {
+      try { return JSON.parse(clock.sessionStorage && clock.sessionStorage.getItem(ANIME_CHOICE_KEY) || "{}") || {}; }
+      catch (_error) { return {}; }
+    }
+    function writeAnimeChoice(value) {
+      var choices = readAnimeChoices();
+      choices[animeAsset] = value;
+      try { if (clock.sessionStorage) clock.sessionStorage.setItem(ANIME_CHOICE_KEY, JSON.stringify(choices)); }
+      catch (_error) {}
+    }
+    // Anime audio is remembered on its own, apart from the general audio preference.
+    var animeStorage = null;
+    try { animeStorage = options && options.progressStorage || root.localStorage; } catch (_error) {}
+    function readAnimeAudio() {
+      try { return animeStorage && animeStorage.getItem(ANIME_AUDIO_KEY) === "en" ? "en" : "ja"; }
+      catch (_error) { return "ja"; }
+    }
+    function writeAnimeAudio(value) {
+      try { if (animeStorage) animeStorage.setItem(ANIME_AUDIO_KEY, value); } catch (_error) {}
+    }
+    function isAnimeProvider(value) { return !!animeKit && animeKit.isProvider(value === undefined ? provider : value); }
+    function animeState() { return isAnimeProvider() && anime ? anime.state() : null; }
+    function availableProviders() {
+      var general = providers.compatible(currentEpisode);
+      return animeTitle ? animeKit.PROVIDERS.concat(general) : general;
+    }
     var compatibilityMode = providers.BASELINE;
     var vidFastMode = providers.BASELINE;
     var vidLinkMode = "defaultOff";
@@ -227,7 +277,7 @@
         if (!record || !Number.isFinite(record.position) || record.position <= 0
             || !Number.isFinite(record.duration) || record.duration <= 0 || record.duration > 10000000
             || record.position > record.duration + 2
-            || !Number.isFinite(record.updatedAt) || ["vidbolt", "vidy", "stellar", "vidzen"].indexOf(record.provider) < 0
+            || !Number.isFinite(record.updatedAt) || PROGRESS_PROVIDERS.indexOf(record.provider) < 0
             || record.provider !== "vidbolt" && record.duration < (isMovie ? 1200 : 600)) return null;
         return { position: Math.min(record.position, record.duration), duration: record.duration,
           updatedAt: record.updatedAt, provider: record.provider, completed: record.completed === true };
@@ -243,7 +293,7 @@
       } catch (_error) {}
     }
     function storePlayerProgress(position, duration, completed, force, allowRegression) {
-      if ([providers.VIDBOLT, "vidy", "stellar", "vidzen"].indexOf(provider) < 0 || !playerProgressStorage || !Number.isFinite(position)
+      if (PROGRESS_PROVIDERS.indexOf(provider) < 0 || !playerProgressStorage || !Number.isFinite(position)
           || !Number.isFinite(duration) || duration <= 0 || duration > 10000000
           || position <= 0 || position > duration + 2) return null;
       // Watch bookmarks require a credible feature/episode timeline. VidBolt
@@ -287,6 +337,13 @@
       } catch (_error) { return null; }
     }
     function confirmedProgressRecord() {
+      if (isAnimeProvider()) {
+        var a = animeState();
+        if (!a || !a.started || a.seekTarget !== null || !(a.duration > 0) || !(a.position > 0)
+            || a.position > a.duration + 2) return null;
+        return { position: Math.min(a.position, a.duration), duration: a.duration, updatedAt: Date.now(),
+          provider: provider, completed: a.ended || a.position / a.duration >= 0.95 };
+      }
       if (provider === providers.VIDBOLT) {
         if (!boltSession || boltSession.identity !== boltIdentity() || boltSession.seekTarget !== null
             || boltSession.seekUnconfirmed) return null;
@@ -379,9 +436,27 @@
     if (!adapter && root.HorizonPlayerBridge) adapter = root.HorizonPlayerBridge.create(clock);
     var subtitleMode = route.subtitle;
     var independentMenuIndex = 0;
+    var providerButtons = [];
     var independentTimelineEnded = false;
-    var subtitleAsset = isMovie ? "movie:" + currentEpisode.movieId
+    var subtitleIdentity = isMovie ? "movie:" + currentEpisode.movieId
       : "tv:" + currentEpisode.showId + ":" + currentEpisode.season + ":" + currentEpisode.episode;
+    var subtitleAsset = subtitleIdentity;
+    var subtitleTarget = isMovie ? { type: "movie", id: currentEpisode.movieId }
+      : { type: "tv", id: currentEpisode.showId, season: currentEpisode.season, episode: currentEpisode.episode };
+    var subtitleFetch = options && options.subtitleFetch || clock.fetch.bind(clock);
+    var fetchSubtitles = animeKit ? animeKit.subtitleFetch(clock, subtitleFetch,
+      function () { return animeSubtitleUrl; }) : subtitleFetch;
+    function retargetSubtitles(url, variant) {
+      animeSubtitleUrl = url;
+      if (variant === subtitleVariant) return;
+      var enabled = independentSubtitles.state().enabled;
+      subtitleVariant = variant;
+      subtitleAsset = subtitleIdentity + (variant ? ":" + variant : "");
+      independentSubtitles.setTarget(variant ? Object.assign({ variant: variant }, subtitleTarget) : subtitleTarget, false);
+      var saved = subtitleOffsets.find(function (entry) { return entry && entry.asset === subtitleAsset; });
+      independentSubtitles.restore({ offset: saved && saved.offset, enabled: enabled });
+      if (enabled) independentSubtitles.load();
+    }
     var subtitleOffsetsKey = "horizon_subtitle_offsets_v1";
     var subtitleOffsets = [];
     try {
@@ -397,7 +472,7 @@
       } catch (_error) {}
     }
     var independentSubtitles = root.HorizonIndependentSubtitles.create({
-      caption: get("horizon-caption-text"), fetch: options && options.subtitleFetch || clock.fetch.bind(clock),
+      caption: get("horizon-caption-text"), fetch: fetchSubtitles,
       pairFetch: options && options.sessionFetch || (typeof clock.fetch === "function" ? clock.fetch.bind(clock) : null),
       status: function (value) {
         var status = get("independent-subtitle-status");
@@ -431,8 +506,7 @@
           ? value.enabled ? "EN" : "OFF" : subtitleMode.toUpperCase();
       },
     });
-    independentSubtitles.setTarget(isMovie ? { type: "movie", id: currentEpisode.movieId }
-      : { type: "tv", id: currentEpisode.showId, season: currentEpisode.season, episode: currentEpisode.episode }, false);
+    independentSubtitles.setTarget(subtitleTarget, false);
     var savedOffset = subtitleOffsets.find(function (entry) { return entry && entry.asset === subtitleAsset; });
     independentSubtitles.restore({ offset: savedOffset && savedOffset.offset, enabled: false });
     try {
@@ -508,16 +582,17 @@
     var lastPauseTiming = null;
 
     function providerLabel(value) {
-      return providers.label(value || provider);
+      return isAnimeProvider(value || provider) ? animeKit.label(value || provider) : providers.label(value || provider);
     }
     function playbackOnly() { return providers.isPlaybackOnly(provider); }
     function usesHorizonSubtitles() {
       return provider === providers.VIDBOLT || provider === "vidy"
-        || provider === "vidzen" || provider === providers.YAPGRID;
+        || provider === "vidzen" || provider === providers.YAPGRID || isAnimeProvider();
     }
     function isCommandProvider() { return provider === providers.VIDRIFT || provider === providers.VIDBOLT
       || provider === "vidzen"; }
     function transportMode() {
+      if (isAnimeProvider()) return "anime";
       if (provider === "vidzen") return "direct";
       if (provider === "vidy" || provider === "stellar") return "virtual";
       if (provider === providers.VIDBOLT || provider === providers.YAPGRID) return "direct";
@@ -543,7 +618,7 @@
       get("playback-timeline").hidden = true;
       var unloadBtn = get("unload-provider");
       if (unloadBtn) {
-        unloadBtn.hidden = provider === providers.PRIMARY || provider === providers.VIDBOLT;
+        unloadBtn.hidden = provider === providers.PRIMARY || provider === providers.VIDBOLT || isAnimeProvider();
       }
       var recoverBtn = get("recover-provider");
       recoverBtn.hidden = false;
@@ -575,7 +650,9 @@
         : provider === providers.YAPGRID ? "Horizon subtitles (sync unavailable on YapGrid)" : "Horizon subtitles";
       var audioLangBtn = get("audio-language");
       if (audioLangBtn) audioLangBtn.hidden = false;
-      get("audio-language-status").textContent = provider === providers.VIDBOLT
+      get("audio-language-status").textContent = isAnimeProvider()
+        ? "Japanese is the original audio. Switching reloads and keeps your place."
+        : provider === providers.VIDBOLT
         ? "Spoken audio preference for VidBolt. Actual track availability depends on provider."
         : "Horizon language preference only. Select audio tracks inside this provider's player when available.";
       updateAudioLanguageUI();
@@ -607,6 +684,15 @@
     }
     function renderBoltPlayPause() {
       var button = get("play-pause");
+      if (isAnimeProvider()) {
+        var a = animeState();
+        var text = a && a.started ? a.paused ? "Play" : "Pause" : "Play / Pause";
+        get("play-pause-label").textContent = text;
+        button.setAttribute("aria-label", providerLabel() + " " + text);
+        button.setAttribute("data-playback", a && a.started ? a.paused ? "paused" : "playing" : "unknown");
+        button.title = text;
+        return;
+      }
       if (provider !== providers.VIDBOLT) {
         var pending = (labPending && !labPending.playable) || vidzenPending;
         var label = pending ? "Awaiting player" : virtualPaused ? "Resume"
@@ -1072,6 +1158,13 @@
         : "Rewind " + get("rewind-label").textContent;
       var arrows = id === "forward" ? "Right more · Left less" : "Left more · Right less";
       var instructions = " · " + arrows + " · OK seeks";
+      if (isAnimeProvider()) {
+        var a = animeState();
+        var step = SEEK_COUNTS[seekLevels[id]] * 10 * (id === "forward" ? 1 : -1);
+        return label + " · target " + (a && a.started
+          ? boltClock(Math.max(0, Math.min(a.duration || Infinity, a.position + step)))
+          : "unavailable until playback starts") + instructions;
+      }
       if (provider === providers.VIDBOLT) {
         var delta = SEEK_COUNTS[seekLevels[id]] * 10 * (id === "forward" ? 1 : -1);
         var target = boltPosition !== null && now() - boltPositionAt <= 15000
@@ -1150,6 +1243,10 @@
       if (connectionTimer !== null) { clock.clearTimeout(connectionTimer); connectionTimer = null; }
     }
     function isPlaybackPausedOrEnded() {
+      if (isAnimeProvider()) {
+        var a = animeState();
+        return !!a && (a.failed || a.started && a.paused);
+      }
       if (virtualPaused) return true;
       if (provider === providers.VIDBOLT) {
         return !!(boltSession && (boltSession.paused === true || boltSession.pauseIntent || boltSession.endedAt !== null));
@@ -1203,7 +1300,7 @@
       focusControl(selected);
       markPause("overlayAt");
       get("command-status").textContent = "";
-      if (!isCommandProvider() && !playbackOnly() && adapter && typeof adapter.open === "function") {
+      if (!isCommandProvider() && !playbackOnly() && !isAnimeProvider() && adapter && typeof adapter.open === "function") {
         clearConnectionTimer();
         connectionTimer = clock.setTimeout(function () {
           connectionTimer = null;
@@ -1299,7 +1396,7 @@
         + " seconds. Horizon will restore its controls automatically.";
     }
     function navigate(key) {
-      if ((provider === providers.YAPGRID || provider === providers.VIDBOLT || playbackOnly())
+      if ((provider === providers.YAPGRID || provider === providers.VIDBOLT || playbackOnly() || isAnimeProvider())
           && navigateSharedControls(key)) return;
       if (desktopWatch && selected === 21) {
         if (key === "ArrowLeft" || key === "ArrowUp") focusControl(11);
@@ -1573,7 +1670,8 @@
       state = STATES.SUBMENU_OPEN;
       audioLanguageMenuOpen = true;
       playerShell.classList.add("subtitle-settings-open");
-      var idx = audioLanguages.indexOf(currentAudioLanguage);
+      updateAudioLanguageUI();
+      var idx = audioLanguages.indexOf(shownAudioLanguage());
       audioLanguageSelected = idx >= 0 ? idx : 0;
       get("audio-language-menu").hidden = false;
       audioMenuButtons.forEach(function (button) {
@@ -1584,7 +1682,7 @@
     function openProviderMenu() {
       if (state !== STATES.CONTROLS_VISIBLE) return;
       clearIdle();
-      providerOptions = providers.compatible(currentEpisode);
+      providerOptions = availableProviders();
       providerMenuSelected = Math.max(0, providerOptions.indexOf(provider));
       var list = get("provider-options");
       if (list && typeof doc.createElement === "function") {
@@ -1596,10 +1694,22 @@
           button.addEventListener("click", function () { providerMenuSelected = index; chooseProvider(); });
           return button;
         });
-        if (typeof list.replaceChildren === "function") list.replaceChildren.apply(list, buttons);
+        providerButtons = buttons;
+        var rows = buttons;
+        if (animeTitle) {
+          var heading = function (text) {
+            var node = doc.createElement("p");
+            node.className = "provider-section";
+            node.textContent = text;
+            return node;
+          };
+          rows = [heading("Anime providers")].concat(buttons.slice(0, animeKit.PROVIDERS.length),
+            [heading("General providers")], buttons.slice(animeKit.PROVIDERS.length));
+        }
+        if (typeof list.replaceChildren === "function") list.replaceChildren.apply(list, rows);
         else {
           while (list.firstChild) list.removeChild(list.firstChild);
-          buttons.forEach(function (button) { list.appendChild(button); });
+          rows.forEach(function (row) { list.appendChild(row); });
         }
       }
       get("provider-menu").hidden = false;
@@ -1608,8 +1718,7 @@
       focusProviderOption();
     }
     function focusProviderOption() {
-      var list = get("provider-options");
-      var button = list && list.children && list.children[providerMenuSelected];
+      var button = providerButtons[providerMenuSelected];
       if (button) focus(button);
     }
     function closeProviderMenu() {
@@ -1693,8 +1802,9 @@
     function audioLanguageMenuKey(key) {
       if (key === "Back") { closeAudioLanguageMenu(); return; }
       if (key === "ArrowUp" || key === "ArrowDown") {
-        audioLanguageSelected = Math.max(0, Math.min(audioMenuButtons.length - 1,
-          audioLanguageSelected + (key === "ArrowDown" ? 1 : -1)));
+        var step = key === "ArrowDown" ? 1 : -1, next = audioLanguageSelected + step;
+        while (audioMenuButtons[next] && audioMenuButtons[next].hidden) next += step;
+        if (audioMenuButtons[next]) audioLanguageSelected = next;
         focus(audioMenuButtons[audioLanguageSelected]);
       } else if (key === "OK") {
         chooseAudioLanguage(audioLanguages[audioLanguageSelected]);
@@ -1702,6 +1812,15 @@
     }
     function chooseAudioLanguage(lang) {
       if (audioLanguages.indexOf(lang) === -1) return;
+      if (isAnimeProvider()) {
+        if (lang !== "en" && lang !== "ja") return;
+        var changed = lang !== shownAudioLanguage();
+        writeAnimeAudio(lang);
+        if (changed && anime) { checkpointCurrent(); anime.setTrack(lang === "en" ? "dub" : "sub"); }
+        updateAudioLanguageUI();
+        closeAudioLanguageMenu();
+        return;
+      }
       if (currentAudioLanguage === lang) { closeAudioLanguageMenu(); return; }
       currentAudioLanguage = lang;
       writeAudioLanguagePref(lang);
@@ -2033,7 +2152,7 @@
       if (route.fromSearch && !isMovie && !route.invalid) {
         return watchReturnUrl(true);
       }
-      return catalog.pageUrl(currentEpisode, subtitleMode, manualEndEnabled, "list", route.fromSearch, route.showTitle, route.tvdbId, provider);
+      return catalog.pageUrl(currentEpisode, subtitleMode, manualEndEnabled, "list", route.fromSearch, route.showTitle, route.tvdbId, urlProvider());
     }
     // Under Watch's same-origin /lab route, return to that same host (keeps the installed app in scope).
     function watchHome() {
@@ -2054,7 +2173,7 @@
         ? storePlayerProgress(confirmed.position, confirmed.duration,
           confirmed.completed || !!(prior && prior.completed), true, !(prior && prior.completed)) : null;
       var saved = flushed || readPlayerProgress(boltIdentity()) || confirmed;
-      if (saved && ["vidbolt", "vidy", "stellar", "vidzen"].indexOf(saved.provider) >= 0)
+      if (saved && PROGRESS_PROVIDERS.indexOf(saved.provider) >= 0)
         query += "&position=" + encodeURIComponent(saved.position)
         + "&duration=" + encodeURIComponent(saved.duration) + "&updated=" + encodeURIComponent(saved.updatedAt)
         + "&progressProvider=" + encodeURIComponent(saved.provider) + (saved.completed ? "&completed=1" : "");
@@ -2066,7 +2185,7 @@
           var batch = store && store.version === 1 && Array.isArray(store.items) ? store.items
             .filter(function (entry) { return entry && typeof entry.identity === "string"
               && entry.identity.indexOf(prefix) === 0
-              && ["vidbolt", "vidy", "stellar", "vidzen"].indexOf(entry.provider) >= 0
+              && PROGRESS_PROVIDERS.indexOf(entry.provider) >= 0
               && route.handoffAt > 0 && entry.updatedAt >= route.handoffAt; })
             .slice(0, 16).map(function (entry) { var parts = entry.identity.slice(prefix.length).split(":");
               return { season: Number(parts[0]), episode: Number(parts[1]), progress: {
@@ -2084,9 +2203,11 @@
       var trailItems = trail.split(",");
       if (trailItems.length > 16) trail = [trailItems[0]].concat(trailItems.slice(-15)).join(",");
       var url = appendHandoff(catalog.pageUrl(target, subtitleMode, manualEndEnabled, null,
-        route.fromSearch, route.showTitle, route.tvdbId, provider, route.shading));
+        route.fromSearch, route.showTitle, route.tvdbId, urlProvider(), route.shading));
       transitionTo(url ? url + "&episodeTrail=" + encodeURIComponent(trail) : null);
     }
+    // Anime providers are never carried in URLs: each anime title picks its own from the saved choice.
+    function urlProvider() { return isAnimeProvider() ? providers.VIDBOLT : provider; }
     function appendHandoff(url) {
       return url && route.handoff ? url + (url.indexOf("?") >= 0 ? "&" : "?")
         + "handoff=" + encodeURIComponent(route.handoff)
@@ -2138,7 +2259,8 @@
         upNextLookupPending = false;
         if (disposed || provider !== activeProvider || isMovie || identity !== boltIdentity()) return;
         if (activeProvider === providers.VIDBOLT && (!boltSession || boltSession.generation !== generation)) return;
-        if (activeProvider !== providers.VIDBOLT && playbackOnly() && labGeneration !== generation) return;
+        if (activeProvider !== providers.VIDBOLT && (playbackOnly() || isAnimeProvider())
+            && labGeneration !== generation) return;
         if (!result || result.kind !== "catalogued") return;
         beginUpNext(result.target);
       }, function () { if (lookup === upNextLookup) upNextLookupPending = false; });
@@ -2212,8 +2334,9 @@
     // Pointer scrubbing: preview while held, one seek on release through the provider's existing path.
     var scrub = null;
     function canScrub() {
-      if (!desktopWatch || disposed || state !== STATES.CONTROLS_VISIBLE || get("playback-timeline").hidden
-          || frame.src === "about:blank" && !virtualPaused) return false;
+      if (!desktopWatch || disposed || state !== STATES.CONTROLS_VISIBLE || get("playback-timeline").hidden) return false;
+      if (isAnimeProvider()) { var a = animeState(); return !!a && a.started && a.duration > 0; }
+      if (frame.src === "about:blank" && !virtualPaused) return false;
       if (provider === providers.VIDBOLT) return !!boltSession && frameLoaded && !boltSeekPending
         && (providerReady || providerPlaying || boltSession.paused === true);
       if (transportMode() === "virtual") return !labPending && !!(virtualPaused || labPositionUsable());
@@ -2240,7 +2363,8 @@
     }
     function startScrub(event) {
       if (scrub || event.button > 0 || !canScrub()) return;
-      var duration = provider === providers.VIDBOLT ? boltDuration
+      var duration = isAnimeProvider() ? anime.state().duration
+        : provider === providers.VIDBOLT ? boltDuration
         : virtualPaused ? virtualPaused.duration : labDuration;
       if (!(duration > 0) || !isFinite(duration)) return;
       event.preventDefault();
@@ -2254,7 +2378,8 @@
       if (!done) return;
       scrub = null;
       if (commit && done.target !== null && done.provider === provider && done.identity === boltIdentity() && canScrub()) {
-        if (provider === providers.VIDBOLT) sendBoltSeek(done.target - boltPosition, true);
+        if (isAnimeProvider()) anime.seek(done.target);
+        else if (provider === providers.VIDBOLT) sendBoltSeek(done.target - boltPosition, true);
         else if (transportMode() === "virtual")
           virtualSeek(done.target - (virtualPaused ? virtualPaused.position : labPosition));
         else sendVidzenControl("seek", done.target - labPosition);
@@ -2265,6 +2390,14 @@
     function renderTimeline() {
       renderContextSkip();
       var timeline = get("playback-timeline");
+      if (isAnimeProvider()) {
+        var a = animeState(), ready = !!a && a.started && a.duration > 0;
+        timeline.hidden = !ready;
+        if (scrub && ready) return drawTimeline(scrub.target, scrub.duration);
+        scrub = null;
+        if (ready) drawTimeline(a.position, a.duration);
+        return;
+      }
       var labUsable = (provider === "vidy" || provider === "stellar" || provider === "vidzen")
         && labPosition !== null && labDuration !== null && labDuration > 0
         && (labPaused || now() - labPositionAt <= 15000);
@@ -2304,7 +2437,9 @@
       button.hidden = !segment;
       button.tabIndex = segment && state === STATES.CONTROLS_VISIBLE ? 0 : -1;
       if (segment) {
-        button.textContent = segment.kind === "intro" ? "Skip Intro" : "Skip Recap";
+        button.textContent = segment.kind === "intro" ? "Skip Intro"
+          : segment.kind === "outro" ? "Skip Outro" : "Skip Recap";
+        button.title = "Timestamps from " + (segment.source || "SkipDB");
         if (timeLeft > 0) skipBoundary = clock.setTimeout(function () { showContextSkip(null); }, timeLeft);
       } else if (doc.activeElement === button && state === STATES.CONTROLS_VISIBLE) focusControl(2);
     }
@@ -2314,17 +2449,19 @@
       showContextSkip(null);
     }
     function renderContextSkip() {
-      if (!get("skip-segment") || !catalog.fetchSkipSegments || !route.fromSearch || !frameLoaded || providerFailed || disposed
+      var a = animeState();
+      if (!get("skip-segment") || !catalog.fetchSkipSegments || !route.fromSearch || !a && !frameLoaded || providerFailed || disposed
           || activeBatch || virtualPaused || typeof clock.fetch !== "function"
           || typeof root.AbortController !== "function") return showContextSkip(null);
       var bolt = provider === providers.VIDBOLT;
-      var usable = bolt ? boltSession && boltSession.identity === boltIdentity()
+      var usable = a ? a.started && a.seekTarget === null && !a.ended
+        : bolt ? boltSession && boltSession.identity === boltIdentity()
         && boltSession.advancedAt !== null && boltSession.seekTarget === null && !boltSession.seekUnconfirmed
         && !boltSeekPending && boltSession.endedAt === null
         && (boltSession.paused === true || now() - boltPositionAt <= LAB_POSITION_FRESH_MS)
         : provider === "vidzen" && labPositionUsable() && !labPending && !vidzenPending && !independentTimelineEnded;
-      var position = bolt ? boltPosition : labPosition;
-      var duration = bolt ? boltDuration : labDuration;
+      var position = a ? a.position : bolt ? boltPosition : labPosition;
+      var duration = a ? a.duration : bolt ? boltDuration : labDuration;
       if (!usable || !Number.isFinite(position) || !Number.isFinite(duration)
           || duration < (isMovie ? 1200 : 600) || duration > 43200) return showContextSkip(null);
       var path = isMovie ? "movie/" + currentEpisode.movieId
@@ -2340,10 +2477,14 @@
           renderContextSkip();
         }).catch(function () {});
       }
-      var hit = skipRequest.segments.find(function (segment) {
+      var known = skipRequest.segments;
+      var extra = a ? a.segments.filter(function (row) {
+        return !known.some(function (other) { return row.start < other.end && other.start < row.end; });
+      }) : [];
+      var hit = known.concat(extra).find(function (segment) {
         return position >= segment.start && position < segment.end;
       });
-      var elapsed = isPlaybackPausedOrEnded() ? 0 : now() - (bolt ? boltPositionAt : labPositionAt);
+      var elapsed = isPlaybackPausedOrEnded() ? 0 : now() - (a ? animePositionAt : bolt ? boltPositionAt : labPositionAt);
       var left = hit ? (hit.end - position) * 1000 - elapsed : 0;
       showContextSkip(left > 0 ? hit : null, !isPlaybackPausedOrEnded() && Math.min(left, LAB_POSITION_FRESH_MS - elapsed));
     }
@@ -2477,7 +2618,8 @@
       if (id === "skip-segment") {
         renderContextSkip();
         if (!currentSkip) return;
-        if (provider === providers.VIDBOLT) sendBoltSeek(currentSkip.end - boltPosition, true);
+        if (isAnimeProvider()) anime.seek(currentSkip.end);
+        else if (provider === providers.VIDBOLT) sendBoltSeek(currentSkip.end - boltPosition, true);
         else if (provider === "vidzen") {
           sendVidzenControl("seek", currentSkip.end - labPosition);
           if (vidzenPending) showContextSkip(null);
@@ -2486,6 +2628,13 @@
       }
       if (id.indexOf("experiment-") === 0) { activateExperimental(id); return; }
       if (usesExperimentalRow() && selected <= 2) return;
+      if (selected <= 2 && isAnimeProvider()) {
+        if (!anime) return;
+        if (selected === 1) anime.toggle();
+        else anime.seek(anime.state().position + (selected === 2 ? 1 : -1) * 10
+          * SEEK_COUNTS[seekLevels[selected === 2 ? "forward" : "rewind"]]);
+        return;
+      }
       if (provider === providers.VIDBOLT && selected <= 2) {
         if (selected === 1) {
           if (frameLoaded && (route.fromSearch || providerReady || providerPlaying
@@ -2513,7 +2662,8 @@
       if (id === "vidzen-server") { openVidzenServerMenu(); return; }
       if (id === "unload-provider") { stopAndUnloadProvider(); return; }
       if (id === "recover-provider") {
-        if (provider === providers.YAPGRID) reloadYapGrid();
+        if (isAnimeProvider()) { if (anime) anime.reload(); }
+        else if (provider === providers.YAPGRID) reloadYapGrid();
         else if (provider === providers.VIDBOLT) recoverBolt("manual");
         else reloadProvider();
         return;
@@ -2546,7 +2696,7 @@
         return;
       }
       var key = keyName(event);
-      if (route.fromSearch && provider === providers.VIDBOLT && event.key === " "
+      if (route.fromSearch && (provider === providers.VIDBOLT || isAnimeProvider()) && event.key === " "
           && state === STATES.PLAYBACK_HIDDEN) {
         event.preventDefault(); showControls(); activateControl(); return;
       }
@@ -2914,6 +3064,7 @@
       clearConnectionTimer();
       independentSubtitles.clear();
       checkpointCurrent();
+      if (anime) { anime.destroy(); anime = null; }
       activitySample = null;
       resetContextSkip();
       labPosition = null;
@@ -2986,6 +3137,8 @@
       independentTimelineEnded = false;
       if (movieLoadTimer !== null) { clock.clearTimeout(movieLoadTimer); movieLoadTimer = null; }
       clearBoltWatchdog();
+      if (isAnimeProvider()) { loadAnime(resumeAt); return; }
+      showAnimeSurface(false);
       if (frame.src === "about:blank" && frame.parentNode && typeof frame.cloneNode === "function") {
         var nextFrame = frame.cloneNode(false);
         if (typeof nextFrame.removeAttribute === "function") nextFrame.removeAttribute("src");
@@ -2993,6 +3146,7 @@
         frame = nextFrame;
         bindFrameEvents(frame);
         diagnostics = root.HorizonPlayerDiagnostics.create(root, doc, frame, clock);
+        frame.hidden = false;
       }
       diagnostics.reset(provider);
       boltPosition = null;
@@ -3095,6 +3249,103 @@
           }
         }, 12000);
       }
+    }
+    function showAnimeSurface(visible) {
+      var surface = get("anime-surface");
+      if (surface) surface.hidden = !visible;
+      if (visible || frame.hidden) frame.hidden = visible;
+      if (!visible && subtitleVariant) retargetSubtitles(null, "");
+    }
+    function animeNotice(text) {
+      if (animeNoticeTimer !== null) clock.clearTimeout(animeNoticeTimer);
+      get("player-loading").classList.remove("is-warning");
+      loading(text);
+      animeNoticeTimer = clock.setTimeout(function () {
+        animeNoticeTimer = null;
+        var a = animeState();
+        if (a && a.started) get("player-loading").hidden = true;
+      }, ANIME_NOTICE_MS);
+    }
+    function animeStartPosition() {
+      if (!initialRestoreConsumed && initialRestoreTarget !== null) return initialRestoreTarget;
+      var saved = !route.startOver && readPlayerProgress(boltIdentity());
+      return saved && !saved.completed ? saved.position : 0;
+    }
+    function loadAnime(resumeAt) {
+      var startAt = resumeAt !== undefined && resumeAt !== null ? resumeAt : animeStartPosition();
+      initialRestoreConsumed = true;
+      if (anime) anime.destroy();
+      frameLoaded = false;
+      providerReady = false;
+      providerPlaying = false;
+      providerFailed = false;
+      boltSession = null;
+      try { if (frame.src !== "about:blank") frame.src = "about:blank"; } catch (_error) {}
+      showAnimeSurface(true);
+      get("player-loading").classList.remove("is-warning");
+      loading("Opening " + providerLabel() + "…");
+      var target = isMovie ? { type: "movie", tmdbId: currentEpisode.movieId }
+        : { type: "tv", tmdbId: currentEpisode.showId, season: currentEpisode.season, episode: currentEpisode.episode };
+      var session = anime = animeKit.create({ clock: clock, doc: doc, surface: get("anime-surface"), target: target,
+        title: route.showTitle,
+        update: function (kind) { if (anime === session && !disposed) animeUpdate(kind); },
+        subtitles: function (url, variant) { if (anime === session) retargetSubtitles(url, variant); },
+        notice: function (text) { if (anime === session) animeNotice(text); },
+        provider: function (next, notice) {
+          if (anime !== session) return;
+          checkpointCurrent();
+          provider = next;
+          renderProviderChoice();
+          animeNotice(notice);
+        },
+        unmapped: function (position) {
+          if (anime !== session) return;
+          // No anime source can address this episode, so say so and use the usual general player.
+          animeTitle = false;
+          unloadFrame();
+          provider = providers.VIDBOLT;
+          if (position > 0) boltRestoreRequest = { identity: boltIdentity(), target: position, kind: "resume" };
+          renderProviderChoice();
+          loadProviderFrame(position || null);
+          animeNotice("No anime source covers this episode yet. Playing with VidBolt.");
+        },
+        fail: function () {
+          if (anime !== session) return;
+          get("player-loading").classList.add("is-warning");
+          loading("No anime provider could play this. Use Reload to retry, or Provider to choose another source.");
+          renderBoltPlayPause();
+          renderTimeline();
+          if (state === STATES.PLAYBACK_HIDDEN) showControls();
+          if (state === STATES.CONTROLS_VISIBLE) focusControl(8);
+          clearIdle();
+        } });
+      renderProviderChoice();
+      session.open(provider, readAnimeAudio() === "en" ? "dub" : "sub", startAt);
+    }
+    function animeUpdate(kind) {
+      var a = animeState();
+      if (!a) return;
+      providerPlaying = a.started && !a.paused;
+      animePositionAt = now();
+      if (kind === "loading") {
+        independentTimelineEnded = false;
+        independentSubtitles.clear();
+        updateAudioLanguageUI();
+      }
+      if (kind === "started") {
+        if (animeNoticeTimer === null) get("player-loading").hidden = true;
+        updateAudioLanguageUI();
+        get("screen-reader-status").textContent = providerLabel() + " is playing.";
+      }
+      if (kind === "seek") independentSubtitles.clear();
+      else if (a.started && a.seekTarget === null) independentSubtitles.update(a.position, !a.ended);
+      var record = confirmedProgressRecord();
+      if (record && kind !== "started") storePlayerProgress(record.position, record.duration, record.completed,
+        kind !== "time", kind === "seeked");
+      if (!isMovie && a.started && (kind === "ended" || a.duration > 0 && a.position / a.duration >= 0.95)) startUpNext();
+      renderBoltPlayPause();
+      renderTimeline();
+      if (kind === "state" || kind === "started") resetIdle();
     }
     function onProviderMessage(event) {
       if (disposed || frame.src === "about:blank") return;
@@ -3469,7 +3720,8 @@
     }
     function switchProvider(chosen) {
       if (disposed || state !== STATES.CONTROLS_VISIBLE || activeBatch || route.invalid) return;
-      if (providers.compatible(currentEpisode).indexOf(chosen) < 0 || chosen === provider) return;
+      if (availableProviders().indexOf(chosen) < 0 || chosen === provider) return;
+      if (animeTitle) writeAnimeChoice(chosen);
       clearIdle();
       unloadFrame();
       clearLabPending(); clearVidzenPending();
@@ -3755,6 +4007,14 @@
               && event.target.classList.contains("overlay-content"))) {
         if (state === STATES.PLAYBACK_HIDDEN) showControls();
         if (state === STATES.CONTROLS_VISIBLE) toggleBoltPlayPause();
+        return;
+      }
+      if (desktopWatch && animeState() && animeState().started
+          && (event.target === playerShell || event.target === overlay
+            || event.target && event.target.classList
+              && event.target.classList.contains("overlay-content"))) {
+        if (state === STATES.PLAYBACK_HIDDEN) showControls();
+        if (state === STATES.CONTROLS_VISIBLE) anime.toggle();
         return;
       }
       if (route.fromSearch && state === STATES.PLAYBACK_HIDDEN

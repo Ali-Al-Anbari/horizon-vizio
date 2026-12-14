@@ -1,0 +1,450 @@
+// Anime playback for the Horizon player: identification, the three anime providers, failover between
+// them, AniSkip timestamps and scene alignment across audio tracks. The player owns all controls and
+// progress; this only reports what the active provider is doing.
+(function (root) {
+  "use strict";
+
+  var PROVIDERS = ["kototv", "strm", "megaplay"];
+  var LABELS = { kototv: "KoToTV", strm: "strm.cx", megaplay: "MegaPlay" };
+  var STRM = "https://strm.cx";
+  var MEGAPLAY = "https://megaplay.buzz";
+  var SANDBOX = "allow-scripts allow-same-origin allow-presentation"; // no popups, no top navigation
+  var HLS_SRC = "vendor/hls.light.1.5.20.min.js";
+  var SHARDS = 32; // maintenance/build-anime-mappings.mjs
+  // strm.cx intermittently never attaches its video; reloading it usually clears that.
+  var START = { kototv: { ms: 25000, tries: 1 }, strm: { ms: 12000, tries: 3 }, megaplay: { ms: 25000, tries: 1 } };
+  var STALL_MS = 30000;
+  var SEEK_MS = 10000;
+  var SEEK_TOLERANCE = 2;
+
+  function isProvider(value) { return PROVIDERS.indexOf(value) >= 0; }
+  function isAnime(isMovie, tmdbId, season) {
+    var index = root.HorizonAnimeIndex;
+    if (!index) return false;
+    if (isMovie) return index.movie.indexOf(tmdbId) >= 0;
+    var seasons = Object.prototype.hasOwnProperty.call(index.tv, tmdbId) && index.tv[tmdbId];
+    return !!seasons && seasons.indexOf(season) >= 0;
+  }
+
+  // AniSkip timings are tied to a file length, so entries made for a different cut are dropped.
+  function skipTimes(clock, ids, duration) {
+    if (!ids.malId || !(duration > 0)) return Promise.resolve([]);
+    var url = "https://api.aniskip.com/v2/skip-times/" + ids.malId + "/" + ids.malEpisode
+      + "?types%5B%5D=op&types%5B%5D=ed&types%5B%5D=recap&episodeLength=" + duration.toFixed(2);
+    var kinds = { op: "intro", ed: "outro", recap: "recap" };
+    return clock.fetch(url, { credentials: "omit" }).then(function (response) {
+      return response.ok ? response.json() : null;
+    }).then(function (body) {
+      return (body && Array.isArray(body.results) ? body.results : []).reduce(function (list, row) {
+        var at = row && row.interval, kind = row && kinds[row.skipType];
+        if (kind && at && at.startTime >= 0 && at.endTime - at.startTime >= 5 && at.endTime - at.startTime <= 300
+            && at.endTime <= duration + 2 && Math.abs(row.episodeLength - duration) <= 3)
+          list.push({ kind: kind, start: at.startTime, end: at.endTime, source: "AniSkip" });
+        return list;
+      }, []);
+    }).catch(function () { return []; });
+  }
+
+  var hlsLoading = null;
+  function loadHls(doc) {
+    if (root.Hls || !doc.head) return Promise.resolve();
+    if (!hlsLoading) hlsLoading = new Promise(function (resolve) {
+      var script = doc.createElement("script");
+      script.src = HLS_SRC;
+      script.onload = resolve;
+      script.onerror = function () { hlsLoading = null; resolve(); }; // native HLS may still work
+      doc.head.appendChild(script);
+    });
+    return hlsLoading;
+  }
+
+  function embed(doc, src, referrerPolicy, sandbox) {
+    var frame = doc.createElement("iframe");
+    frame.title = "Anime video player";
+    frame.tabIndex = -1;
+    frame.setAttribute("referrerpolicy", referrerPolicy);
+    frame.setAttribute("allow", "autoplay; encrypted-media; fullscreen");
+    if (sandbox) frame.setAttribute("sandbox", sandbox);
+    frame.src = src;
+    return frame;
+  }
+
+  // Each adapter returns { play, pause, seek, destroy } and reports through `on`.
+  var adapters = {
+    kototv: function (env, source, startAt, on) {
+      var video = env.doc.createElement("video"), hls = null, recovered = false;
+      video.playsInline = true;
+      video.crossOrigin = "anonymous";
+      env.surface.appendChild(video);
+      function play() {
+        var started = video.play();
+        if (started) started.catch(function (error) { if (error.name === "NotAllowedError") on.blocked(); });
+      }
+      video.addEventListener("timeupdate", function () { on.time(video.currentTime, video.duration); });
+      video.addEventListener("playing", function () { on.playing(true); });
+      video.addEventListener("pause", function () { if (!video.ended) on.playing(false); });
+      video.addEventListener("ended", function () { on.ended(); });
+      video.addEventListener("error", function () { on.error(); });
+      if (root.Hls && root.Hls.isSupported()) {
+        hls = new root.Hls({ startPosition: startAt > 0 ? startAt : -1, maxBufferLength: 30 });
+        hls.on(root.Hls.Events.ERROR, function (_event, detail) {
+          if (!detail.fatal) return;
+          if (detail.type === root.Hls.ErrorTypes.MEDIA_ERROR && !recovered) {
+            recovered = true;
+            hls.recoverMediaError();
+          } else on.error();
+        });
+        hls.on(root.Hls.Events.MANIFEST_PARSED, play);
+        hls.loadSource(source.url);
+        hls.attachMedia(video);
+      } else {
+        video.addEventListener("loadedmetadata", function () { if (startAt > 0) video.currentTime = startAt; play(); });
+        video.src = source.url;
+      }
+      return { play: play, pause: function () { video.pause(); },
+        seek: function (t) { video.currentTime = t; },
+        destroy: function () {
+          if (hls) hls.destroy();
+          video.removeAttribute("src");
+          video.load();
+          video.remove();
+        } };
+    },
+    // strm.cx "strmcx/v1": commands and events travel over a MessageChannel handed to the frame.
+    strm: function (env, source, _startAt, on) {
+      var frame = embed(env.doc, source.url, "no-referrer", SANDBOX), port = null;
+      function send(command, payload) {
+        if (port) port.postMessage({ protocol: "strmcx/v1", type: "command", command: command, payload: payload });
+      }
+      frame.addEventListener("load", function () {
+        if (port) port.close();
+        var channel = new env.clock.MessageChannel();
+        port = channel.port1;
+        port.onmessage = function (event) {
+          var message = event.data;
+          if (!message || message.protocol !== "strmcx/v1" || message.type !== "event") return;
+          var payload = message.payload || {};
+          if (message.event === "strmcx-time-update") on.time(payload.currentTime, payload.duration);
+          else if (message.event === "strmcx-state-change") {
+            if (payload.state === "playing" || payload.state === "paused") on.playing(payload.state === "playing");
+          } else if (message.event === "strmcx-ended") on.ended();
+          else if (message.event === "strmcx-error") on.error();
+        };
+        frame.contentWindow.postMessage({ protocol: "strmcx/v1", type: "connect" }, STRM, [channel.port2]);
+      });
+      env.surface.appendChild(frame);
+      return { play: function () { send("play"); }, pause: function () { send("pause"); },
+        seek: function (t) { send("seek", { time: t }); },
+        destroy: function () { if (port) port.close(); frame.remove(); } };
+    },
+    // MegaPlay documents time events only; PLAY_TOGGLE and the seek message are undocumented.
+    // It refuses any sandbox and its server needs a referrer, so its ad script is held back only by
+    // the frame never receiving a click or focus.
+    megaplay: function (env, source, startAt, on) {
+      var frame = embed(env.doc, source.url, "strict-origin", null);
+      var paused = false, heard = false, pendingSeek = startAt > 0 ? startAt : null;
+      function send(message) { frame.contentWindow.postMessage(message, MEGAPLAY); }
+      function toggle(next) { paused = next; send({ cmd: "PLAY_TOGGLE" }); on.playing(!next); }
+      function receive(event) {
+        if (event.origin !== MEGAPLAY || event.source !== frame.contentWindow) return;
+        var message = event.data;
+        try { if (typeof message === "string") message = JSON.parse(message); } catch (_error) { return; }
+        if (!message || message.channel !== "megacloud") return;
+        if (message.event === "error") return on.error();
+        if (message.event === "complete") return on.ended();
+        if (message.event !== "time" || !isFinite(message.time)) return;
+        heard = true;
+        if (pendingSeek !== null) { send({ event: "seek", time: pendingSeek }); pendingSeek = null; return; }
+        on.time(message.time, message.duration);
+      }
+      env.clock.addEventListener("message", receive);
+      env.surface.appendChild(frame);
+      return { play: function () { if (paused || !heard) toggle(false); },
+        pause: function () { if (!paused) toggle(true); },
+        seek: function (t) { send({ event: "seek", time: t }); },
+        destroy: function () {
+          env.clock.removeEventListener("message", receive);
+          frame.remove();
+        } };
+    }
+  };
+
+  // env: clock, doc, surface, target {type, tmdbId, season, episode}, title, and the callbacks
+  // update(kind), provider(id, notice), notice(text), subtitles(url, variant), unmapped(), fail().
+  function create(env) {
+    var clock = env.clock;
+    var ids = null, adapter = null, source = null, generation = 0;
+    var request = null, tried = {}, trackMissing = false;
+    var startTimer = null, seekTimer = null, watchTimer = null;
+    var progressAt = 0, lastTime = null;
+    var state = blank();
+
+    function blank() {
+      return { track: "sub", position: 0, duration: NaN, paused: false, started: false, ended: false,
+        failed: false, seekTarget: null, segments: [] };
+    }
+    function teardown() {
+      generation += 1;
+      [startTimer, seekTimer, watchTimer].forEach(function (timer) { if (timer !== null) clock.clearTimeout(timer); });
+      startTimer = seekTimer = watchTimer = null;
+      if (adapter) adapter.destroy();
+      adapter = null;
+    }
+    function mapping() {
+      if (ids) return Promise.resolve(ids);
+      return clock.fetch("anime-map/" + env.target.tmdbId % SHARDS + ".json").then(function (response) {
+        if (!response.ok) throw Error("mapping_unavailable");
+        return response.json();
+      }).then(function (mappings) { ids = root.HorizonAnimeMapping.resolve(mappings, env.target); return ids; });
+    }
+
+    // Turns mapped ids into what one provider plays.
+    function lookup(provider, track, startAt) {
+      var mal = ids.malId, episode = ids.malEpisode;
+      if (provider === "megaplay") return Promise.resolve({ url: MEGAPLAY + "/stream/" + (mal
+        ? "mal/" + mal + "/" + episode : "ani/" + ids.anilistId + "/" + ids.anilistEpisode) + "/" + track });
+      var strmUrl = STRM + "/stream/" + (mal ? "mal/" + mal + "/" + episode
+        : "anilist/" + ids.anilistId + "/" + ids.anilistEpisode) + "/" + track
+        + "?autoplay=1" + (startAt > 0 ? "&start=" + Math.floor(startAt) : "");
+      if (!mal) return provider === "strm" ? Promise.resolve({ url: strmUrl })
+        : Promise.reject(Error("no_mal_mapping"));
+      var answer = clock.fetch("api/anime-source?provider=" + provider + "&mal=" + mal + "&episode=" + episode
+        + "&track=" + track + "&title=" + encodeURIComponent(String(env.title || "").slice(0, 120)),
+      { credentials: "same-origin" }).then(function (response) {
+        return response.json().then(function (body) {
+          if (!response.ok) throw Error(body.code || "lookup_failed");
+          return body;
+        });
+      });
+      // strm.cx plays without our lookup; it only spares a wait for a track that does not exist.
+      if (provider === "strm") return answer.then(function () { return { url: strmUrl }; }, function (error) {
+        if (error.message === "track_unavailable") throw error;
+        return { url: strmUrl };
+      });
+      return Promise.all([answer, loadHls(env.doc)]).then(function (both) { return both[0]; });
+    }
+
+    function handlers(mine) {
+      var first = null;
+      var live = function () { return mine === generation; };
+      return {
+        time: function (position, duration) {
+          if (!live() || !isFinite(position)) return;
+          if (duration > 0) state.duration = duration;
+          if (position !== lastTime) { lastTime = position; progressAt = Date.now(); }
+          if (!state.started) {
+            if (first === null) first = position;
+            else if (position > first) { state.position = position; begin(); }
+            return;
+          }
+          if (state.seekTarget !== null) {
+            if (Math.abs(position - state.seekTarget) > SEEK_TOLERANCE) return; // keep showing the target
+            clock.clearTimeout(seekTimer);
+            state.seekTarget = seekTimer = null;
+            state.position = position;
+            return env.update("seeked");
+          }
+          state.position = position;
+          env.update("time");
+        },
+        playing: function (value) {
+          if (!live()) return;
+          if (value) state.ended = false;
+          progressAt = Date.now();
+          if (state.paused === !value) return;
+          state.paused = !value;
+          env.update("state");
+        },
+        ended: function () {
+          if (!live() || !state.started) return;
+          state.ended = state.paused = true;
+          env.update("ended");
+        },
+        error: function () { if (live()) failover(); },
+        blocked: function () {
+          if (!live()) return;
+          clock.clearTimeout(startTimer);
+          state.started = state.paused = true;
+          env.notice("Press Play to start.");
+          env.update("state");
+        }
+      };
+    }
+
+    function begin() {
+      var mine = generation, previous = request.previous;
+      clock.clearTimeout(startTimer);
+      startTimer = null;
+      state.started = true;
+      request.previous = null;
+      env.update("started");
+      if (mine !== generation) return;
+      if (request.paused) { adapter.pause(); state.paused = true; env.update("state"); }
+      watch(mine);
+      if (!(state.duration > 0)) return;
+      var duration = state.duration, marker = source.intro;
+      skipTimes(clock, ids, duration).then(function (segments) {
+        if (mine !== generation) return;
+        state.segments = segments;
+        if (previous) align(mine, previous, marker, duration, segments);
+      });
+    }
+
+    // Sub and dub can be different cuts. Move only when the opening moved by the whole length
+    // difference, which places the extra time before it.
+    function align(mine, previous, marker, duration, segments) {
+      var change = duration - previous.duration;
+      if (!(Math.abs(change) > 3)) return;
+      var opening = function (list) {
+        var intro = list.filter(function (row) { return row.kind === "intro"; })[0];
+        return intro ? intro.start : null;
+      };
+      (previous.intro !== null ? Promise.resolve(previous.intro)
+        : skipTimes(clock, ids, previous.duration).then(opening)).then(function (before) {
+        if (mine !== generation) return;
+        var after = marker ? marker.start : opening(segments);
+        if (before !== null && after !== null && Math.abs(after - before - change) <= 1.5) {
+          seek(state.position + after - before);
+          env.notice("Position adjusted for this audio track.");
+        } else env.notice("This audio track is " + Math.round(Math.abs(change)) + " s "
+          + (change > 0 ? "longer" : "shorter") + ", so the scene may have moved.");
+      });
+    }
+
+    function watch(mine) {
+      progressAt = Date.now();
+      watchTimer = clock.setTimeout(function tick() {
+        if (mine !== generation) return;
+        if (!state.paused && !state.ended && state.seekTarget === null && !env.doc.hidden
+            && Date.now() - progressAt > STALL_MS) return failover();
+        if (state.paused || env.doc.hidden) progressAt = Date.now();
+        watchTimer = clock.setTimeout(tick, 5000);
+      }, 5000);
+    }
+
+    function start(attempt) {
+      teardown();
+      var mine = generation, provider = request.provider;
+      state = blank();
+      state.track = request.track;
+      state.position = request.startAt;
+      lastTime = null;
+      env.update("loading");
+      startTimer = clock.setTimeout(function () {
+        if (mine !== generation || state.started) return;
+        if (attempt < START[provider].tries) {
+          env.notice("Retrying " + LABELS[provider] + "…");
+          start(attempt + 1);
+        } else failover();
+      }, START[provider].ms);
+      mapping().then(function (found) {
+        if (mine !== generation) return;
+        if (!found) return env.unmapped(request.startAt);
+        return lookup(provider, request.track, request.startAt).then(function (result) {
+          if (mine !== generation) return;
+          source = result;
+          var english = (result.subtitles || []).filter(function (row) { return /^english/i.test(row.label); })[0];
+          env.subtitles(english ? english.url : null, english ? provider + "-" + request.track : "");
+          adapter = adapters[provider](env, result, request.startAt, handlers(mine));
+        });
+      }).catch(function (error) {
+        if (mine !== generation) return;
+        if (!ids) { teardown(); state.failed = true; return env.fail(); } // no mapping, no provider can help
+        failover(error && error.message);
+      });
+    }
+
+    function failover(reason) {
+      if (state.started) {
+        request.startAt = state.position;
+        request.paused = state.paused && !state.ended;
+      }
+      if (reason === "track_unavailable") trackMissing = true;
+      var from = request.provider;
+      tried[from] = true;
+      var next = PROVIDERS.filter(function (id) { return !tried[id]; })[0];
+      if (next) {
+        request.provider = next;
+        env.provider(next, (reason === "not_authorized" ? "Pair this screen to use " + LABELS[from] + "."
+          : LABELS[from] + " could not play this.") + " Trying " + LABELS[next] + "…");
+        return start(1);
+      }
+      if (request.track === "dub" && trackMissing) {
+        tried = {};
+        trackMissing = false;
+        request.track = "sub";
+        request.provider = PROVIDERS[0];
+        env.provider(PROVIDERS[0], "English audio is not available for this. Playing Japanese.");
+        return start(1);
+      }
+      teardown();
+      state.failed = true;
+      env.fail();
+    }
+
+    function open(next) {
+      tried = {};
+      trackMissing = false;
+      request = next;
+      start(1);
+    }
+    function seek(to) {
+      if (!adapter || !state.started || !isFinite(to)) return;
+      to = Math.max(0, state.duration > 1 ? Math.min(to, state.duration - 1) : to);
+      state.seekTarget = state.position = to;
+      state.ended = false;
+      if (seekTimer !== null) clock.clearTimeout(seekTimer);
+      seekTimer = clock.setTimeout(function () {
+        seekTimer = state.seekTarget = null;
+        env.update("time");
+      }, SEEK_MS);
+      adapter.seek(to);
+      env.update("seek");
+    }
+    function setPaused(paused) {
+      if (!adapter) return;
+      if (paused) adapter.pause(); else adapter.play();
+      if (!state.started) return;
+      state.paused = paused;
+      env.update("state");
+    }
+    function position() { return state.started ? state.position : request.startAt; }
+
+    return {
+      open: function (provider, track, startAt) {
+        open({ provider: provider, track: track, startAt: startAt > 0 ? startAt : 0, paused: false, previous: null });
+      },
+      setTrack: function (track) {
+        var paused = state.started && state.paused && !state.ended;
+        open({ provider: request.provider, track: track, startAt: position(), paused: paused,
+          previous: state.started && state.duration > 0
+            ? { duration: state.duration, intro: source.intro ? source.intro.start : null } : null });
+      },
+      reload: function () {
+        open({ provider: request.provider, track: request.track, startAt: position(), paused: false, previous: null });
+      },
+      toggle: function () { if (state.started) setPaused(!state.paused); else if (adapter) adapter.play(); },
+      seek: seek,
+      state: function () { return state; },
+      destroy: teardown
+    };
+  }
+
+  // A provider's own subtitle track stands in for the SubDL lookup when there is one; SubDL remains
+  // the fallback and is otherwise untouched.
+  function subtitleFetch(clock, subdl, track) {
+    return function (url, init) {
+      var own = track();
+      if (!own || url.indexOf("api/subtitles?") !== 0) return subdl(url, init);
+      return clock.fetch(own).then(function (response) {
+        if (!response.ok) throw Error("subtitle_unavailable");
+        return response.text();
+      }).then(function (text) {
+        return { ok: true, json: function () { return Promise.resolve({ text: text, release: "KoToTV English" }); } };
+      }).catch(function () { return subdl(url, init); });
+    };
+  }
+
+  root.HorizonAnime = { subtitleFetch: subtitleFetch, PROVIDERS: PROVIDERS, label: function (id) { return LABELS[id]; },
+    isProvider: isProvider, isAnime: isAnime, skipTimes: skipTimes, create: create };
+})(typeof window !== "undefined" ? window : globalThis);

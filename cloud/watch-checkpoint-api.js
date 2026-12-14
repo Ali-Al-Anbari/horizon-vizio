@@ -13,7 +13,7 @@ function scope(value) {
 
 function checkpoint(value, asset, now) {
   if (!value || typeof value !== "object"
-    || !["vidbolt", "vidy", "vidzen", "stellar"].includes(value.provider)
+    || !["vidbolt", "vidy", "vidzen", "stellar", "kototv", "strm", "megaplay"].includes(value.provider)
     || !Number.isFinite(value.position) || value.position <= 0 || value.position > value.duration
     || !Number.isFinite(value.duration) || value.duration < (asset.startsWith("tv:") ? 600 : 1200)
     || value.duration > 10000000 || !Number.isSafeInteger(value.updatedAt)

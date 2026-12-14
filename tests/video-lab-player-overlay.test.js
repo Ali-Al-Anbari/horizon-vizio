@@ -13,6 +13,8 @@ const independentScript = readFileSync(new URL("../video-lab/independent-subtitl
 const listHtml = readFileSync(new URL("../video-lab/episode-list-placeholder.html", import.meta.url), "utf8");
 const listScript = readFileSync(new URL("../video-lab/episode-list-placeholder.js", import.meta.url), "utf8");
 const playerScript = readFileSync(new URL("../video-lab/player-overlay.js", import.meta.url), "utf8");
+const animeScripts = ["anime-mapping.js", "anime-index.js", "anime-player.js"]
+  .map(name => readFileSync(new URL("../video-lab/" + name, import.meta.url), "utf8"));
 const ids = ["player-frame", "player-loading", "remote-capture", "overlay", "seek-preview", "playback-timeline", "timeline-current", "timeline-duration", "timeline-fill", "timeline-playhead", "timeline-track", "provider-indicator", "rewind", "rewind-label", "play-pause", "play-pause-label", "forward", "forward-label", "subtitles", "vidzen-server", "vidzen-server-label", "vidzen-server-menu", "vidzen-server-options",
   "episodes", "previous-episode", "next-episode", "manual-end", "show-title", "metadata-credit", "metadata-provider-credit", "episode-caption", "up-next", "up-next-title", "up-next-identity", "up-next-separator", "up-next-name-viewport", "up-next-name", "up-next-play",
   "subtitle-menu", "subtitle-mode", "menu-title", "menu-description", "menu-cancel", "menu-change",
@@ -110,7 +112,8 @@ function fixtureResolver() {
 
 function setup({ search = "?sub=on", adapter = null, animationFrame = true, episodeResolver = fixtureResolver(),
   desktop = false, fullscreenOutcome = "allow", progressStorage = null, subtitleFetch = null, sessionFetch = null,
-  subtitleSessionStorage = null, referrer = "", audioSession = null, userAgent = "iPhone", coarse = false } = {}) {
+  subtitleSessionStorage = null, referrer = "", audioSession = null, userAgent = "iPhone", coarse = false,
+  anime = null } = {}) {
   const nodes = new Map();
   const documentEvents = {};
   const windowEvents = {};
@@ -124,7 +127,16 @@ function setup({ search = "?sub=on", adapter = null, animationFrame = true, epis
     getElementById(id) { return nodes.get(id); },
     addEventListener(name, handler) { (documentEvents[name] ||= []).push(handler); },
     fire(name, event = {}) { emit(documentEvents, name, event); },
-    createElement(tag) { return tag === "button" ? node("provider-option") : { canPlayType() { return "maybe"; } }; },
+    createElement(tag) {
+      if (tag === "button") return node("provider-option");
+      if (!anime || tag === "p") return tag === "p" ? node("provider-heading") : { canPlayType() { return "maybe"; } };
+      const made = node("anime-" + tag);
+      made.canPlayType = () => "maybe";
+      made.play = () => Promise.resolve();
+      made.pause = made.load = () => {};
+      made.contentWindow = { postMessage(data, origin) { posted.push({ data, origin }); } };
+      return made;
+    },
     fullscreenEnabled: fullscreenOutcome !== "unsupported",
     fullscreenElement: null,
     exitFullscreen() { this.fullscreenElement = null; this.fire("fullscreenchange"); return Promise.resolve(); },
@@ -184,6 +196,7 @@ function setup({ search = "?sub=on", adapter = null, animationFrame = true, epis
     getComputedStyle() { return { pointerEvents: "none" }; },
     performance: { now() { return time; } },
     addEventListener(name, handler) { (windowEvents[name] ||= []).push(handler); },
+    removeEventListener(name, handler) { windowEvents[name] = (windowEvents[name] || []).filter(one => one !== handler); },
     setTimeout(handler, delay) {
       const id = nextTimer++;
       timers.set(id, { handler, due: time + delay });
@@ -206,6 +219,17 @@ function setup({ search = "?sub=on", adapter = null, animationFrame = true, epis
   runInNewContext(providerScript, { window });
   runInNewContext(diagnosticsScript, { window });
   runInNewContext(independentScript, { window, URLSearchParams });
+  if (anime) {
+    window.fetch = anime;
+    window.MessageChannel = class { constructor() { this.port1 = { postMessage() {}, close() {} }; this.port2 = {}; } };
+    for (const script of animeScripts) runInNewContext(script, { window });
+    const surface = node("anime-surface");
+    surface.appendChild = child => {
+      surface.children.push(child);
+      child.remove = () => { surface.children = surface.children.filter(other => other !== child); };
+    };
+    nodes.set("anime-surface", surface);
+  }
   runInNewContext(playerScript, { window, URL });
   const player = window.HorizonPlayerOverlay.createPlayer(document, location, window,
     { commandAdapter: adapter, episodeResolver, progressStorage,
@@ -3995,4 +4019,118 @@ test("touch VidBolt that stops advancing after the app returns shows a Reload pr
   app.advance(9000);
   assert.match(app.get("player-loading").textContent, /Tap Reload/);
   assert.equal(app.document.activeElement.id, "recover-provider");
+});
+
+const settle = async () => { for (let turn = 0; turn < 20; turn++) await new Promise(setImmediate); };
+const shard = number => JSON.parse(readFileSync(new URL(`../video-lab/anime-map/${number}.json`, import.meta.url), "utf8"));
+function animeFetch(lookups, failing = []) {
+  return async url => {
+    const json = (status, body) => ({ ok: status === 200, status, json: async () => body, text: async () => "" });
+    if (url.startsWith("anime-map/")) return json(200, shard(Number(url.slice(10).split(".")[0])));
+    if (!url.startsWith("api/anime-source")) return json(404, {});
+    const query = new URL(url, previewOrigin).searchParams;
+    lookups.push(Object.fromEntries(query));
+    return failing.includes(query.get("provider")) ? json(404, { code: "episode_unavailable" })
+      : json(200, { url: "https://player.kototv.to/m.m3u8", subtitles: [], intro: null });
+  };
+}
+function keyedStorage(values = {}) {
+  return { values, getItem: key => values[key] ?? null, setItem: (key, value) => { values[key] = String(value); } };
+}
+const attackOnTitan = "?showId=1429&season=1&episode=1&from=search&provider=vidbolt&name=Attack%20on%20Titan";
+const surfaceOf = app => app.get("anime-surface").children[0];
+const menuTexts = app => app.get("provider-options").children.map(row => row.textContent);
+
+test("anime titles start on KoToTV and list anime and general providers separately", async () => {
+  const lookups = [];
+  const app = setup({ search: attackOnTitan, anime: animeFetch(lookups), progressStorage: keyedStorage(),
+    desktop: true });
+  await settle();
+  assert.deepEqual(lookups[0], { provider: "kototv", mal: "16498", episode: "1", track: "sub", title: "Attack on Titan" });
+  assert.equal(app.get("player-frame").src, "about:blank");
+  assert.equal(app.get("anime-surface").hidden, false);
+  assert.equal(surfaceOf(app).src, "https://player.kototv.to/m.m3u8");
+  app.get("provider-choice").click();
+  const rows = menuTexts(app);
+  assert.deepEqual(rows.slice(0, 5).map(text => text.replace(/\s*✓/, "")),
+    ["Anime providers", "KoToTV", "strm.cx", "MegaPlay", "General providers"]);
+  assert.match(rows[1], /✓/);
+  assert.ok(rows.slice(5).some(text => text.startsWith("VidBolt")));
+});
+
+test("non-anime titles keep their general provider and menu", async () => {
+  const lookups = [];
+  const app = setup({ search: "?showId=2190&season=13&episode=2&from=search&provider=vidbolt",
+    anime: animeFetch(lookups), desktop: true });
+  await settle();
+  assert.equal(lookups.length, 0);
+  assert.match(app.get("player-frame").src, /vidbolt\.xyz/);
+  app.get("provider-choice").click();
+  assert.equal(menuTexts(app).length, 4);
+  assert.equal(menuTexts(app).some(text => /Anime|KoToTV|MegaPlay/.test(text)), false);
+});
+
+test("a failing anime provider hands over only to other anime providers", async () => {
+  const app = setup({ search: attackOnTitan, anime: animeFetch([], ["kototv"]), progressStorage: keyedStorage() });
+  await settle();
+  assert.match(surfaceOf(app).src, /^https:\/\/strm\.cx\/stream\/mal\/16498\/1\/sub/);
+  assert.equal(surfaceOf(app).attributes.sandbox, "allow-scripts allow-same-origin allow-presentation");
+  for (let attempt = 0; attempt < 3; attempt++) { app.advance(12000); await settle(); }
+  assert.equal(surfaceOf(app).src, "https://megaplay.buzz/stream/mal/16498/1/sub");
+  app.advance(25000);
+  await settle();
+  assert.equal(app.get("anime-surface").children.length, 0);
+  assert.equal(app.get("player-frame").src, "about:blank");
+  assert.match(app.get("player-loading").textContent, /No anime provider could play this/);
+});
+
+test("anime progress is saved, resumed, and audio is remembered apart from the general preference", async () => {
+  const storage = keyedStorage();
+  const lookups = [];
+  const app = setup({ search: attackOnTitan, anime: animeFetch(lookups, ["kototv", "strm"]),
+    progressStorage: storage, desktop: true });
+  await settle();
+  app.advance(36000);
+  await settle();
+  const frame = surfaceOf(app);
+  assert.match(frame.src, /megaplay/);
+  const report = time => app.message({ channel: "megacloud", event: "time", time, duration: 1440 },
+    "https://megaplay.buzz", frame.contentWindow);
+  report(300);
+  app.advance(1000);
+  report(301);
+  await settle();
+  report(302);
+  const saved = JSON.parse(storage.values["horizon-video-lab-progress-v1"]).items[0];
+  assert.equal(saved.identity, "tv:1429:1:1");
+  assert.equal(saved.provider, "megaplay");
+  assert.equal(saved.position, 302);
+
+  app.key("Enter");
+  app.get("audio-language").click();
+  assert.equal(app.get("audio-lang-auto").hidden, true);
+  assert.equal(app.get("audio-lang-de").hidden, true);
+  app.get("audio-lang-en").click();
+  await settle();
+  assert.equal(storage.values.horizon_anime_audio_v1, "en");
+  assert.match(surfaceOf(app).src, /\/dub$/);
+  assert.equal(storage.values.horizon_audio_pref, undefined);
+
+  const again = setup({ search: attackOnTitan, anime: animeFetch(lookups), progressStorage: storage });
+  await settle();
+  assert.equal(lookups.at(-1).track, "dub");
+  assert.equal(surfaceOf(again).src, "https://player.kototv.to/m.m3u8");
+});
+
+test("an episode missing from a mapped season plays on the general provider instead", async () => {
+  const lookups = [];
+  const app = setup({ search: "?showId=1429&season=1&episode=999&from=search&provider=vidbolt",
+    anime: animeFetch(lookups), progressStorage: keyedStorage(), desktop: true });
+  await settle();
+  assert.equal(lookups.length, 0);
+  assert.match(app.get("player-frame").src, /vidbolt\.xyz\/tv\/1429\/1\/999/);
+  assert.equal(app.get("player-frame").hidden, false);
+  assert.equal(app.get("anime-surface").hidden, true);
+  app.get("provider-choice").click();
+  assert.equal(menuTexts(app).some(text => /Anime|KoToTV/.test(text)), false);
 });

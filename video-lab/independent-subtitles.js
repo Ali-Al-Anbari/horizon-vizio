@@ -65,7 +65,7 @@
 
   function cacheKey(target) {
     return target.type + ":" + target.id + (target.type === "tv"
-      ? ":" + target.season + ":" + target.episode : "");
+      ? ":" + target.season + ":" + target.episode : "") + (target.variant ? ":" + target.variant : "");
   }
 
   function create(options) {

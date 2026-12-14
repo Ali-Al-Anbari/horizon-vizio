@@ -1,10 +1,10 @@
 const LAB_ORIGIN = "https://horizon-video-lab-preview.ali-al-anbari.workers.dev";
-const LAB_API = new Set(["/api/subtitles", "/api/pair/start", "/api/pair/status", "/api/pair/session", "/api/pair/rotate"]);
+const LAB_API = new Set(["/api/subtitles", "/api/anime-source", "/api/pair/start", "/api/pair/status", "/api/pair/session", "/api/pair/rotate"]);
 // Video Lab pairing cookies are renamed on this host so they never collide with Watch's own pairing cookies.
 const LAB_COOKIES = [["__Host-horizon_session", "__Host-horizon_lab_session"], ["__Host-horizon_pending", "__Host-horizon_lab_pending"]];
 
 // Same-origin player for the installed phone app: /lab/* is the existing Video Lab worker (service binding),
-// limited to its static player files and the subtitle/pairing endpoints the player calls.
+// limited to its static player files and the subtitle, anime-source and pairing endpoints the player calls.
 export async function labRoute(request, env) {
   const url = new URL(request.url);
   const path = url.pathname.slice(4) || "/";

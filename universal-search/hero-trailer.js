@@ -1,8 +1,7 @@
-// Watch hero trailers, desktop and TV only. The embed is primed muted and hidden, then played after 3 s of focus.
+// Desktop and TV Watch trailers are primed hidden, then played after the selected focus dwell.
 // The viewer has no control over it: no pointer, focus or keys reach the frame.
 (function (root) {
   "use strict";
-  var DWELL_MS = 3000;
   var SETTLE_MS = 300; // no embed while focus is still moving
   // YouTube draws a centre pause glyph for ~4 s after play. 4000 keeps the artwork up until it has gone.
   var REVEAL_MS = 0;
@@ -10,7 +9,7 @@
   var CROP = 100; // px pushed past the top and bottom edges to hide YouTube's title and logo bars
 
   // resolve(row) gives a promise of a YouTube id or null. volume() gives 0..100, or -1 when trailers are off.
-  function create(doc, clock, host, resolve, volume) {
+  function create(doc, clock, host, resolve, volume, delaySeconds) {
     var key = "", frame = null, player = null, timers = [], generation = 0;
 
     function later(fn, ms) { timers.push(clock.setTimeout(fn, ms)); }
@@ -32,6 +31,8 @@
       stop();
       if (!next || doc.hidden || volume() < 0) return;
       key = next;
+      var delay = delaySeconds ? Number(delaySeconds()) : 3;
+      var dwellMs = (Number.isFinite(delay) ? Math.max(3, Math.min(20, Math.round(delay))) : 3) * 1000;
       var current = generation, due = false, primed = false, asked = false, shown = false, resumes = 0;
       function live() { return current === generation; }
 
@@ -111,8 +112,8 @@
       later(function () {
         ready.then(function (found) { if (found && live()) embed(found[0], found[1]); }).catch(function () {});
       }, SETTLE_MS);
-      later(function () { due = true; start(); }, DWELL_MS);
-      later(function () { if (!shown) clear(); }, DWELL_MS + GIVE_UP_MS);
+      later(function () { due = true; start(); }, dwellMs);
+      later(function () { if (!shown) clear(); }, dwellMs + GIVE_UP_MS);
     }
     return { show: show, stop: stop };
   }

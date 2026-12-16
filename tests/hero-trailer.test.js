@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import "../universal-search/hero-trailer.js";
 
-function harness(volume = 15) {
+function harness(volume = 15, delaySeconds = 3) {
   let now = 0, next = 0, player = null;
   const timers = new Map(), calls = [], frames = [];
   const clock = {
@@ -36,7 +36,7 @@ function harness(volume = 15) {
     clock.setTimeout(() => events.onReady(), 100);
   } });
   const trailer = globalThis.HorizonHeroTrailer.create(doc, clock, host,
-    row => Promise.resolve(row.id === 9 ? null : "abcdefghijk"), () => volume);
+    row => Promise.resolve(row.id === 9 ? null : "abcdefghijk"), () => volume, () => delaySeconds);
   return { trailer, tick, calls, frames, shown: () => classes.has("is-playing"), player: () => player };
 }
 const movie = id => ({ type: "movie", id });
@@ -52,6 +52,35 @@ test("primes hidden and muted, then plays with the trailer volume at 3 s", async
   await h.tick(100);
   assert.deepEqual(named(h, "setVolume")[0], ["setVolume", 3000, 15]);
   assert.equal(h.shown(), true);
+});
+
+test("keeps preparing during the selected delay and starts at that delay", async () => {
+  const h = harness(15, 7);
+  h.trailer.show(movie(1));
+  await h.tick(3000);
+  assert.equal(h.frames.length, 1);
+  assert.equal(named(h, "unMute").length, 0);
+  await h.tick(3999);
+  assert.equal(named(h, "unMute").length, 0);
+  await h.tick(101);
+  assert.equal(named(h, "setVolume")[0][1], 7000);
+  assert.equal(h.shown(), true);
+});
+
+test("trailer delay is clamped to the supported 3–20 s range", async () => {
+  const short = harness(15, 1);
+  short.trailer.show(movie(1));
+  await short.tick(2999);
+  assert.equal(named(short, "unMute").length, 0);
+  await short.tick(1);
+  assert.equal(named(short, "setVolume")[0][1], 3000);
+
+  const long = harness(15, 30);
+  long.trailer.show(movie(1));
+  await long.tick(19999);
+  assert.equal(named(long, "unMute").length, 0);
+  await long.tick(1);
+  assert.equal(named(long, "setVolume")[0][1], 20000);
 });
 
 test("moving on before the embed cancels it, and before 3 s removes it", async () => {

@@ -87,7 +87,7 @@ h1 { margin: 0; font-size: clamp(22px, 1.8vw, 34px); line-height: 1.12; }
 .telemetry.is-visible { display: block; margin: 0 0 .4rem; color: #b6c9df; font-size: clamp(11px, .7vw, 14px); }
 .control-row { display: flex; justify-content: center; align-items: center; gap: clamp(6px, .6vw, 10px); }
 .control-row button, .menu-actions button { border: 1px solid rgba(255, 255, 255, .15); border-radius: 12px; background: rgba(25, 28, 31, .76); color: inherit; font: inherit; cursor: pointer; transition: background .14s ease, border-color .14s ease; }
-.control-row button:hover { background: rgba(72, 76, 80, .9); }
+html:not([data-input="keys"]) .control-row button:hover { background: rgba(72, 76, 80, .9); }
 .primary button { display: flex; flex-direction: column; align-items: center; justify-content: center; width: clamp(86px, 7vw, 118px); min-height: clamp(62px, 5.3vw, 82px); gap: .05rem; }
 .primary button[hidden] { display: none; }
 .primary #skip-segment {
@@ -107,7 +107,7 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .test-row { margin-top: .45rem; }
 .player-shell.watch-desktop .test-row { flex-wrap: wrap; }
 .test-row button { min-height: 2rem; padding: .2rem .55rem; font-size: clamp(11px, .72vw, 13px); border-color: transparent; background: transparent; color: #d5d9dd; }
-.test-row button:hover, .test-row button:focus { background: rgba(70, 74, 78, .85); }
+html:not([data-input="keys"]) .test-row button:hover, .test-row button:focus { background: rgba(70, 74, 78, .85); }
 .test-row [hidden], .up-next[hidden] { display: none; }
 .experimental { margin-top: .35rem; gap: .35rem; flex-wrap: wrap; }
 .experimental[hidden], .experimental [hidden] { display: none; }
@@ -171,7 +171,7 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 #timeline-playhead { position: absolute; top: 50%; left: 0; width: 18px; height: 18px; margin-top: -9px; margin-left: -9px; border-radius: 50%; background: #fff; box-shadow: 0 0 4px rgba(0, 0, 0, .5); pointer-events: none; }
 .control-row { gap: clamp(20px, 3.5vw, 66px); }
 .control-row button { border: 0; border-radius: 50%; background: transparent; box-shadow: none; color: #fff; }
-.control-row button:hover, .test-row button:hover { background: rgba(255,255,255,.12); }
+html:not([data-input="keys"]) .control-row button:hover, html:not([data-input="keys"]) .test-row button:hover { background: rgba(255,255,255,.12); }
 .control-row button:focus, .control-row button:focus-visible, .test-row button:focus { outline: 2px solid rgba(255,255,255,.9); outline-offset: 2px; border-color: transparent; background: rgba(255,255,255,.1); }
 .primary button { width: clamp(62px, 5vw, 86px); min-height: clamp(64px, 5.5vw, 90px); padding: 3px; gap: .08rem; }
 .primary button svg { width: clamp(25px, 2vw, 36px); height: clamp(25px, 2vw, 36px); }
@@ -185,7 +185,7 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 .action-row { display: flex; justify-content: center; align-items: center; gap: clamp(14px, 2.2vw, 36px); margin-top: clamp(16px, 2vh, 28px); flex-wrap: nowrap; }
 .action-row .control-row { display: flex; justify-content: center; align-items: center; gap: inherit; margin: 0; flex-wrap: nowrap; }
 .action-row button { position: relative; display: flex; justify-content: center; align-items: center; flex: none; width: clamp(36px, 2.8vw, 48px); min-width: clamp(36px, 2.8vw, 48px); height: clamp(36px, 2.8vw, 48px); min-height: clamp(36px, 2.8vw, 48px); padding: 0; margin: 0; border: 1px solid rgba(255, 255, 255, .15); border-radius: 50%; background: rgba(25, 28, 31, .6); color: #f6f9ff; font-size: 0; line-height: 0; cursor: pointer; overflow: hidden; box-shadow: none; transition: background .14s ease, border-color .14s ease, outline .14s ease; }
-.action-row button:hover { background: rgba(255, 255, 255, .16); border-color: rgba(255, 255, 255, .4); }
+html:not([data-input="keys"]) .action-row button:hover { background: rgba(255, 255, 255, .16); border-color: rgba(255, 255, 255, .4); }
 .action-row button:focus, .action-row button:focus-visible { outline: 2px solid rgba(255, 255, 255, .95); outline-offset: 3px; border-color: #fff; background: rgba(255, 255, 255, .2); }
 .action-row button svg { display: block; width: clamp(18px, 1.4vw, 24px); height: clamp(18px, 1.4vw, 24px); flex: none; pointer-events: none; }
 .action-row button::before { content: none !important; }
@@ -231,7 +231,7 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 }
 .up-next #up-next-play { display: grid; flex: none; align-self: center; place-items: center; width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 0; margin: 0; border: 1px solid rgba(255,255,255,.4); border-radius: 50%; color: #fff; background: rgba(255,255,255,.06); cursor: pointer; }
 .up-next #up-next-play svg { display: block; width: 17px; height: 17px; pointer-events: none; }
-.up-next #up-next-play:hover { background: rgba(255,255,255,.16); }
+html:not([data-input="keys"]) .up-next #up-next-play:hover { background: rgba(255,255,255,.16); }
 .up-next #up-next-play:focus, .up-next #up-next-play:focus-visible { outline: 2px solid rgba(255,255,255,.95); outline-offset: 3px; border-color: #fff; background: rgba(255,255,255,.1); }
 .up-next #up-next-play:focus, .up-next #up-next-play:focus-visible { box-shadow: 0 0 0 1px rgba(255,255,255,.35); }
 @media (prefers-reduced-motion: reduce) {
@@ -354,8 +354,8 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 }
 .watch-player:not(.watch-touch) .action-row button:not(:focus) { text-shadow: 0 2px 4px #000; }
 .watch-player:not(.watch-touch) .action-row button:not(:focus) svg { filter: drop-shadow(0 1px 2px #000); }
-.watch-player:not(.watch-touch) .action-row button:hover:not(:focus),
-.watch-player:not(.watch-touch) .primary button:hover:not(:focus) { background: #343238; }
+html:not([data-input="keys"]) .watch-player:not(.watch-touch) .action-row button:hover:not(:focus),
+html:not([data-input="keys"]) .watch-player:not(.watch-touch) .primary button:hover:not(:focus) { background: #343238; }
 .watch-player:not(.watch-touch) .command-status { color: var(--paper); font-size: clamp(14px,1vw,20px); }
 .watch-player:not(.watch-touch) .independent-subtitle-menu,
 .watch-player:not(.watch-touch) .subtitle-menu {

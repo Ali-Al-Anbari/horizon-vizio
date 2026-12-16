@@ -4197,6 +4197,26 @@
     overlay.addEventListener("pointermove", function () {
       if (route.fromSearch && state === STATES.CONTROLS_VISIBLE) resetIdle();
     });
+    // Desktop English: one highlight at a time. Mouse movement parks keyboard focus; the next navigation key puts it back.
+    if (desktopWatch && !touchWatch && !/Web0S|webOS|SmartTV|NetCast|Tizen/i.test(playerUa) && doc.documentElement) {
+      var parkedFocus = null, pointerAt = "";
+      doc.addEventListener("pointermove", function (event) {
+        var at = event.clientX + "," + event.clientY;
+        if (event.pointerType === "touch" || at === pointerAt || doc.documentElement.lang !== "en") return;
+        pointerAt = at;
+        doc.documentElement.setAttribute("data-input", "mouse");
+        var active = doc.activeElement;
+        if (!event.buttons && active && active.matches
+            && active.matches("button:not(#remote-capture), a[href], input[type=range]")) { parkedFocus = active; active.blur(); }
+      });
+      doc.addEventListener("keydown", function (event) {
+        if (!/^(Arrow|Enter$|Tab$|Escape$|Backspace$| $)/.test(event.key) || doc.documentElement.lang !== "en") return;
+        doc.documentElement.setAttribute("data-input", "keys");
+        if (parkedFocus && parkedFocus.getClientRects().length && (!doc.activeElement || doc.activeElement === doc.body))
+          parkedFocus.focus({ preventScroll: true });
+        parkedFocus = null;
+      }, true);
+    }
     if (touchWatch) overlay.addEventListener("pointerdown", function () {
       if (state === STATES.CONTROLS_VISIBLE) resetIdle();
     }, { passive: true });

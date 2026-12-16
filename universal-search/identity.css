@@ -190,6 +190,9 @@ html:not(.hz-mobile) .filters button.is-current.is-focused, html:not(.hz-mobile)
 html:not(.hz-mobile) .detail-actions .detail-feedback.is-selected.is-focused, html:not(.hz-mobile) .episodes-view .seasons button.is-current.is-focused,
 html:not(.hz-mobile) .settings-entry button.settings-option-btn.is-selected.is-focused {
   background-image: linear-gradient(var(--hz-accent-deep), var(--hz-accent-deep)); }
+/* A chosen rating outranks the focus fill above, which left dark text on the dark shelf. */
+html[lang="en"]:not(.hz-mobile) .detail-actions .detail-feedback.is-selected.is-focused,
+html[lang="en"]:not(.hz-mobile) .detail-actions .detail-feedback.is-selected:focus { color: var(--hz-night); background-color: var(--hz-snow); border-color: var(--hz-snow); }
 /* A primary action is only solid white while it holds focus. */
 html:not(.hz-mobile) .detail-actions .detail-primary:not(.is-focused):not(:focus) {
   color: var(--hz-snow); background: var(--hz-shelf); border-color: rgba(var(--hz-snow-rgb),.7); box-shadow: none; transform: none; outline: none; }
@@ -392,16 +395,22 @@ html[lang="en"]:not(.hz-mobile) .episode-list .episode-play { border-radius: 8px
 html[lang="en"]:not(.hz-mobile) .focused-episode-panel { border-left: 4px solid var(--hz-accent); }
 html[lang="en"]:not(.hz-mobile) .history-empty-icon { display: none; }
 html[lang="en"]:not(.hz-mobile) .settings-categories { gap: 0; }
-html[lang="en"]:not(.hz-mobile) .settings-category-card:not(:focus),
+html[lang="en"]:not(.hz-mobile) .settings-category-card:not(:focus):not(:hover),
 html[lang="en"]:not(.hz-mobile) .settings-entry:not(:focus-within) {
   background: transparent; border-radius: 0; border-bottom: 1px solid #38373d;
 }
+html[lang="en"]:not(.hz-mobile) .settings-category-card:not(:focus):hover { background: transparent; border-bottom-color: transparent; }
 html[lang="en"]:not(.hz-mobile) .settings-cat-info strong { font-family: var(--hz-text); font-weight: 600; }
 html[lang="en"]:not(.hz-mobile) .settings-cat-icon { background: none; }
 html[lang="en"]:not(.hz-mobile) .settings-entry:focus-within { border-color: var(--hz-accent); }
 @media (hover:hover) {
-  html[lang="en"]:not(.hz-mobile) .shell button:not(:disabled):not(:focus):hover {
+  html[lang="en"]:not([data-input="keys"]):not(.hz-mobile) .shell button:not(:disabled):not(:focus):not(.home-card):not(.poster-card):hover {
     outline: 2px solid var(--hz-accent); outline-offset: 2px;
+  }
+  /* Cards ring the rounded artwork, never the button that also holds the title. */
+  html[lang="en"]:not([data-input="keys"]):not(.hz-mobile) body .home-card:not(:focus):hover .poster-art,
+  html[lang="en"]:not([data-input="keys"]):not(.hz-mobile) body .poster-card:not(:focus):hover .poster-art {
+    outline: 2px solid var(--hz-accent); outline-offset: 2px; box-shadow: none;
   }
 }
 @media (prefers-reduced-motion:reduce) {

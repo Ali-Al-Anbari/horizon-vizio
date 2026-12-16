@@ -137,7 +137,7 @@
     var HERO_DELAYS = [0, 110, 150, 250, 300, 400, 500];
     function defaultAppearance() {
       return { delay: 0, fade: false, glide: true, hold: true,
-        scrollAnimations: true, artworkFade: false, carouselMovement: "instant" };
+        scrollAnimations: true, artworkFade: false, carouselMovement: "instant", trailers: true, trailerVolume: 15 };
     }
     function readHeroPreferences() {
       try {
@@ -146,9 +146,11 @@
           var result = defaultAppearance();
           if (HERO_DELAYS.indexOf(saved.delay) >= 0) result.delay = saved.delay;
           if (typeof saved.fade === "boolean") result.fade = saved.fade;
-          if (saved.version === 2) ["glide", "hold", "scrollAnimations", "artworkFade"].forEach(function (key) {
+          if (saved.version === 2) ["glide", "hold", "scrollAnimations", "artworkFade", "trailers"].forEach(function (key) {
             if (typeof saved[key] === "boolean") result[key] = saved[key];
           });
+          if (Number.isInteger(saved.trailerVolume) && saved.trailerVolume >= 0 && saved.trailerVolume <= 100)
+            result.trailerVolume = saved.trailerVolume;
           if (saved.carouselMovement === "instant" || saved.carouselMovement === "glide")
             result.carouselMovement = saved.carouselMovement;
           return result;
@@ -163,10 +165,18 @@
         glide: heroPreferences.glide, hold: heroPreferences.hold,
         scrollAnimations: heroPreferences.scrollAnimations,
         artworkFade: heroPreferences.artworkFade,
-        carouselMovement: heroPreferences.carouselMovement }));
+        carouselMovement: heroPreferences.carouselMovement,
+        trailers: heroPreferences.trailers, trailerVolume: heroPreferences.trailerVolume }));
       doc.body.classList.toggle("watch-artwork-fade", heroPreferences.artworkFade);
     }
     doc.body.classList.toggle("watch-artwork-fade", heroPreferences.artworkFade);
+    // Desktop and TV only; the standard library only.
+    var trailer = !mobileUi && root.HorizonHeroTrailer ? root.HorizonHeroTrailer.create(doc, clock,
+      get("watch-hero-trailer"),
+      function (row) { return homeDetail(row).then(function (detail) { return detail && detail.trailer; }); },
+      function () {
+        return heroPreferences.trailers && contentLibrary === "standard" ? heroPreferences.trailerVolume : -1;
+      }) : null;
     var catalogRequests = Object.create(null);
     var homeRowOrder = ["continue", "top", "because"];
     var recommendationPayload = null, recommendationLoadedSignature = "", recommendationPending = null,
@@ -321,6 +331,10 @@
         keyboardOpen = true;
       }
       state.view = name;
+      if (trailer && changed) {
+        if (name === "watch" && homeHeroEntry) trailer.show(homeHeroEntry.row);
+        else trailer.stop();
+      }
       ["watch", "search", "details", "episodes", "history", "settings"].forEach(function (view) { get(view + "-view").hidden = view !== name; });
       if (name === "details" || name === "episodes") {
         get("details-view").hidden = false;
@@ -1498,6 +1512,8 @@
         detail && detail.poster || row.poster, commit);
     }
     function showHomeHero(entry, force) {
+      // The 3 s dwell starts at focus, not when the artwork arrives.
+      if (trailer && state.view === "watch") trailer.show(entry && entry.row);
       if (!force && entry === homeHeroRequestedEntry && (homeHeroTimer || homeArtPendingImage)) return;
       if (homeHeroTimer) clock.clearTimeout(homeHeroTimer);
       homeHeroTimer = 0;
@@ -2822,6 +2838,14 @@
         movementButton.textContent = localize(isGlide ? "Glide" : "Instant");
         movementButton.setAttribute("aria-pressed", String(isGlide));
       }
+      var trailerEntries = get("settings-trailers-group");
+      if (trailerEntries) {
+        trailerEntries.hidden = mobileUi || contentLibrary !== "standard";
+        get("settings-trailers").textContent = heroPreferences.trailers ? "On" : "Off";
+        get("settings-trailers").setAttribute("aria-pressed", String(heroPreferences.trailers));
+        get("settings-trailer-volume").value = heroPreferences.trailerVolume;
+        get("settings-trailer-volume-value").textContent = heroPreferences.trailerVolume + "%";
+      }
       var delayButton = get("settings-hero-delay"), fadeButton = get("settings-hero-fade");
       if (delayButton) delayButton.textContent = heroPreferences.delay ? heroPreferences.delay + (contentLibrary === "arabic" ? " مللي ثانية" : "ms") : localize("Immediate");
       if (fadeButton) {
@@ -3988,6 +4012,10 @@
             }));
           }
           var subIdx = subButtons.indexOf(current);
+          if (current === get("settings-trailer-volume") && (key === "ArrowLeft" || key === "ArrowRight")) {
+            setTrailerVolume(heroPreferences.trailerVolume + (key === "ArrowRight" ? 5 : -5));
+            return;
+          }
           if (railPosition >= 0 && key === "ArrowRight") {
             focus(subButtons[0]);
           } else if (subIdx >= 0) {
@@ -4627,6 +4655,21 @@
     get("keyboard-toggle").addEventListener("click", toggleKeyboard);
     get("history-toggle").addEventListener("click", showHistory);
     get("settings-toggle").addEventListener("click", showSettings);
+    function setTrailerVolume(value) {
+      heroPreferences.trailerVolume = Math.max(0, Math.min(100, Math.round(value)));
+      saveHeroPreferences();
+      renderSettings();
+      if (root.HorizonHeroTrailer) root.HorizonHeroTrailer.beep(heroPreferences.trailerVolume);
+    }
+    if (get("settings-trailers")) {
+      get("settings-trailers").addEventListener("click", function () {
+        heroPreferences.trailers = !heroPreferences.trailers;
+        saveHeroPreferences();
+        renderSettings();
+        focus(this);
+      });
+      get("settings-trailer-volume").addEventListener("input", function () { setTrailerVolume(Number(this.value)); });
+    }
     get("settings-hero-delay").addEventListener("click", function () {
       var current = HERO_DELAYS.indexOf(heroPreferences.delay);
       heroPreferences.delay = HERO_DELAYS[(current + 1) % HERO_DELAYS.length];
@@ -4939,11 +4982,16 @@
       else if (homeMotion) finishHorizontalMotion();
     });
     doc.addEventListener("visibilitychange", function () {
+      if (trailer) {
+        if (doc.hidden) trailer.stop();
+        else if (state.view === "watch" && homeHeroEntry) trailer.show(homeHeroEntry.row);
+      }
       if (doc.hidden && homeMotion) finishHorizontalMotion();
       if (!doc.hidden) syncPlaybackCheckpoints();
     });
     clock.addEventListener("pageshow", function (event) {
-      if (event.persisted) { disposed = false; lastCheckpointRead = 0; }
+      if (event.persisted) { disposed = false; lastCheckpointRead = 0;
+        if (trailer && state.view === "watch" && homeHeroEntry) trailer.show(homeHeroEntry.row); }
       syncPlaybackCheckpoints();
     });
     if (finePointer && root.history && root.history.replaceState && clock.addEventListener) {
@@ -4960,6 +5008,7 @@
       get("watch-hero-copy").addEventListener("click", function () { if (homeHeroEntry) openHomeEntry(homeHeroEntry); });
     }
     clock.addEventListener("pagehide", function () { if (homeMotion) finishHorizontalMotion();
+      if (trailer) trailer.stop();
       disposed = true; if (searchTimer !== null) clock.clearTimeout(searchTimer);
       if (activeAbort) activeAbort.abort(); });
     try {

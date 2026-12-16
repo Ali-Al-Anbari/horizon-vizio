@@ -98,9 +98,13 @@
         if (!settled) { settled = true; clearTimeout(timer); reject(new Error("Failed to load YouTube IFrame API")); }
       };
       (doc.head || doc.body || doc.documentElement).appendChild(script);
+    }).catch(function (error) {
+      ytApiPromise = null; // a failed load must not stick: playback uses this loader too
+      throw error;
     });
     return ytApiPromise;
   }
+  root.HorizonLoadYouTubeApi = loadYouTubeApi;
 
   var hlsLibPromise = null;
   function loadHlsLibrary(doc) {

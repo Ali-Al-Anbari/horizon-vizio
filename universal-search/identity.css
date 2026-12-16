@@ -327,7 +327,8 @@ html[lang="en"]:not(.hz-mobile) body .watch-rail .rail-action:focus::before { le
 html[lang="en"]:not(.hz-mobile) body:not(.watch-active) .shell { grid-template-columns: max(86px,7.8vw) minmax(0,1fr); }
 
 /* The film fills the right side. Keep text clear of bright artwork. */
-html[lang="en"]:not(.hz-mobile) body.watch-active .watch-hero-art { left: 19%; }
+html[lang="en"]:not(.hz-mobile) body.watch-active .watch-hero-art,
+html[lang="en"]:not(.hz-mobile) body.watch-active .watch-hero-trailer { left: 19%; }
 html[lang="en"]:not(.hz-mobile) body.watch-active .watch-hero-shade {
   background: linear-gradient(90deg,#0c0c10 19%,rgba(12,12,16,.88) 31%,rgba(12,12,16,.52) 49%,transparent 75%),
     linear-gradient(0deg,#0c0c10,rgba(12,12,16,.6) 13%,transparent 44%);

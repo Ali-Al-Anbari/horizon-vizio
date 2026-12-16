@@ -508,6 +508,15 @@ async function discoverSimilarTmdb(fetcher, env, type, id, target, avoids, signa
     ai: aiDiagnostics
   };
 }
+// Best official YouTube trailer: a main "Official Trailer" over numbered cuts, spots and teasers.
+function trailerId(videos) {
+  const score = video => (video.type === "Trailer" ? 2 : 0)
+    + (/official trailer|^(main )?trailer$/i.test(video.name) ? 1 : 0);
+  return (Array.isArray(videos?.results) ? videos.results : [])
+    .filter(video => video?.site === "YouTube" && video.official === true
+      && (video.type === "Trailer" || video.type === "Teaser") && /^[A-Za-z0-9_-]{11}$/.test(video.key))
+    .sort((a, b) => score(b) - score(a))[0]?.key || null;
+}
 function detail(row, type) {
   const base = title(row, type);
   const names = values => Array.isArray(values) ? values.filter(value => value && typeof value.name === "string")
@@ -521,6 +530,7 @@ function detail(row, type) {
     : row.release_dates?.results?.find(value => value.iso_3166_1 === "US")?.release_dates
       ?.find(value => typeof value.certification === "string" && value.certification)?.certification;
   return { ...base,
+    trailer: trailerId(row.videos),
     cast: names(cast), directors, creators,
     networks: type === "tv" ? names(row.networks) : [],
     studios: type === "movie" ? names(row.production_companies) : [],
@@ -1126,7 +1136,7 @@ export async function api(request, env, options = {}) {
     const kind = parts[2], type = parts[3], id = positive(parts[4]);
     if (url.search || !id || !TYPES.has(type) || parts.length !== (kind === "season" ? 6 : 5))
       return json(400, { error: "invalid_route" });
-    if (kind === "title") { path = `/${type}/${id}?language=en-US&append_to_response=${type === "tv" ? "external_ids,credits,content_ratings" : "credits,release_dates"}`; shape = value => detail(value, type); ttl = 1800; }
+    if (kind === "title") { path = `/${type}/${id}?language=en-US&append_to_response=${type === "tv" ? "external_ids,credits,content_ratings,videos" : "credits,release_dates,videos"}`; shape = value => detail(value, type); ttl = 1800; }
     else if (kind === "providers") { path = `/${type}/${id}/watch/providers`; shape = value => providers(value, type, id); ttl = 900; }
     else if (kind === "season" && type === "tv") {
       const number = positive(parts[5], 100);

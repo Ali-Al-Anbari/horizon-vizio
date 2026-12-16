@@ -119,7 +119,15 @@ body.watch-active .shell, body.watch-active .watch-content { height: 100vh; min-
 .watch-home { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 4px 12px 24px; scrollbar-width: thin; }
 .watch-hero { position: relative; min-height: clamp(270px, 36vh, 410px); display: flex; align-items: flex-end;
   isolation: isolate; background: #191a1c; border-radius: 8px; overflow: hidden; }
-.watch-hero-art, .watch-hero-shade { position: absolute; inset: 0; pointer-events: none; }
+.watch-hero-art, .watch-hero-trailer, .watch-hero-shade { position: absolute; inset: 0; pointer-events: none; }
+.watch-hero-trailer { overflow: hidden; opacity: 0; }
+.watch-hero-trailer.is-playing { opacity: 1; transition: opacity 200ms ease-out; }
+.watch-hero-trailer iframe { position: absolute; border: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .watch-hero-trailer.is-playing { transition: none; } }
+.settings-volume { display: flex; align-items: center; gap: 12px; }
+.settings-volume input { width: 240px; max-width: 40vw; accent-color: #fff; }
+.settings-volume input:focus, .settings-volume input.is-focused { outline: 2px solid #fff; outline-offset: 6px; }
+.settings-volume output { min-width: 4ch; text-align: right; }
 .watch-hero-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .watch-hero-art.is-poster img { object-fit: contain; object-position: right center; }
 .watch-hero-shade { background: linear-gradient(90deg, rgba(0,0,0,.96) 0%, rgba(0,0,0,.68) 38%, rgba(0,0,0,.1) 82%),

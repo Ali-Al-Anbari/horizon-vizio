@@ -3,6 +3,7 @@
 /* 1. Chromium 79 lacks `inset:` (Chromium 87+) */
 @supports not (inset: 0) {
   .watch-hero-art,
+  .watch-hero-trailer,
   .watch-hero-shade,
   .search-card .poster-art .art-fallback,
   .search-card .poster-art img,

@@ -173,7 +173,6 @@
     // Desktop and TV only; the standard library only.
     var trailer = !mobileUi && root.HorizonHeroTrailer ? root.HorizonHeroTrailer.create(doc, clock,
       get("watch-hero-trailer"),
-      function (row) { return homeDetail(row).then(function (detail) { return detail && detail.trailer; }); },
       function () {
         return heroPreferences.trailers && contentLibrary === "standard" ? heroPreferences.trailerVolume : -1;
       }) : null;

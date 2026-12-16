@@ -24,6 +24,7 @@ import { createPlaybackProvider } from "./playback-provider.mjs";
 import { createMySeedProvider, MYSEED_MEDIA_HEADERS } from "./myseed-provider.mjs";
 import { createApprovedCatalogSources, createCatalogTransport, createUniversalCatalog, openSecondaryCache } from "./universal-catalog.mjs";
 import { createMp4PlusDelivery, createMp4PlusProvider, MP4PLUS_HEADERS, MP4PLUS_MEDIA_HOST } from "./mp4plus-provider.mjs";
+import { createHeroTrailerRoute, createTrailerResolver } from "./hero-trailer.mjs";
 
 export const DEFAULT_ALLOWLIST = {
   "fakhr-el-delta-s01e01": {
@@ -248,6 +249,7 @@ export function createHardenedRelay(config = {}) {
   const inFlightResolves = new Map();
   const rateBuckets = new Map();
   const ticketRateBuckets = new Map();
+  const trailerRateBuckets = new Map();
   let egressWindowDay = new Date().toISOString().slice(0, 10);
   let dailyBytesStreamed = 0;
 
@@ -279,6 +281,7 @@ export function createHardenedRelay(config = {}) {
     const now = Date.now();
     for (const [k, v] of rateBuckets) if (now > v.resetAt) rateBuckets.delete(k);
     for (const [k, v] of ticketRateBuckets) if (now > v.resetAt) ticketRateBuckets.delete(k);
+    for (const [k, v] of trailerRateBuckets) if (now > v.resetAt) trailerRateBuckets.delete(k);
   }, 60_000);
 
   function getClientIp(req) {
@@ -680,6 +683,15 @@ export function createHardenedRelay(config = {}) {
     upstreamReq.end();
   }
 
+  const trailerPython = config.heroTrailerPython || process.env.HERO_TRAILER_PYTHON;
+  const trailerResolver = config.heroTrailerResolver || (trailerPython ? createTrailerResolver(trailerPython) : null);
+  const trailerAgent = trailerResolver && new https.Agent({ keepAlive: true, maxSockets: 4 });
+  const serveHeroTrailer = trailerResolver && createHeroTrailerRoute({ resolver: trailerResolver, agent: trailerAgent,
+    validRange: validMediaRange, sendJson, recordChunk(bytes) {
+      recordEgress(bytes);
+      return dailyBytesStreamed <= dailyEgressCapBytes;
+    } });
+
   const server = http.createServer(async (req, res) => {
     sampleMemory();
     const reqUrl = new URL(req.url, "http://127.0.0.1");
@@ -701,9 +713,18 @@ export function createHardenedRelay(config = {}) {
     }
 
     const clientIp = getClientIp(req);
-    if (!checkBucket(rateBuckets, clientIp, rateLimitMax)) {
+    const heroTrailerRequest = reqUrl.pathname.startsWith("/hero-trailer/");
+    if (!checkBucket(heroTrailerRequest ? trailerRateBuckets : rateBuckets, clientIp, rateLimitMax)) {
       stats.rateLimitedCount += 1;
       return sendJson(req, res, 429, { ok: false, error: "rate_limited" });
+    }
+
+    if (heroTrailerRequest) {
+      if (!serveHeroTrailer) return sendJson(req, res, 404, { error: "not_found" });
+      const auth = authenticateTicketIssuer(req);
+      if (!auth.ok || auth.subject !== "horizon-worker") return sendJson(req, res, 401, { error: "unauthorized_issuer" });
+      if (reqUrl.search) return sendJson(req, res, 400, { error: "invalid_route" });
+      return serveHeroTrailer(req, res, reqUrl.pathname.slice("/hero-trailer/".length));
     }
 
     if (reqUrl.pathname === "/catalog" && req.method === "GET") {
@@ -894,6 +915,8 @@ export function createHardenedRelay(config = {}) {
     clearInterval(cleanupTimer);
     secondaryCatalog?.close();
     strictTlsAgent.destroy();
+    trailerResolver?.close();
+    trailerAgent?.destroy();
   });
 
   function _seedExpiredCacheForTest(id) {

@@ -1,118 +1,98 @@
-// Watch hero trailers, desktop and TV only. The embed is primed muted and hidden, then played after 3 s of focus.
-// The viewer has no control over it: no pointer, focus or keys reach the frame.
+// Native Watch hero trailers for desktop and TV.
 (function (root) {
   "use strict";
   var DWELL_MS = 3000;
-  var SETTLE_MS = 300; // no embed while focus is still moving
-  // YouTube draws a centre pause glyph for ~4 s after play. 4000 keeps the artwork up until it has gone.
-  var REVEAL_MS = 0;
-  var GIVE_UP_MS = 10000;
-  var CROP = 100; // px pushed past the top and bottom edges to hide YouTube's title and logo bars
+  var SETTLE_MS = 300;
+  var GIVE_UP_MS = 25000;
 
-  // resolve(row) gives a promise of a YouTube id or null. volume() gives 0..100, or -1 when trailers are off.
-  function create(doc, clock, host, resolve, volume) {
-    var key = "", frame = null, player = null, timers = [], generation = 0;
+  // volume() gives 0..100, or -1 when trailers are off.
+  function create(doc, clock, host, volume) {
+    var key = "", video = null, timers = [], generation = 0;
 
-    function later(fn, ms) { timers.push(clock.setTimeout(fn, ms)); }
-    // Removing the frame also cancels its network requests. The key stays, so an ended trailer does not loop.
+    function later(fn, ms) {
+      var timer = clock.setTimeout(fn, ms);
+      timers.push(timer);
+      return timer;
+    }
     function clear() {
       generation += 1;
       timers.forEach(function (timer) { clock.clearTimeout(timer); });
       timers = [];
       host.classList.remove("is-playing");
-      if (player) try { player.destroy(); } catch (_error) {}
-      if (frame) frame.remove();
-      player = frame = null;
+      if (video) {
+        var old = video;
+        video = null;
+        old.pause();
+        old.removeAttribute("src");
+        old.load();
+        old.remove();
+      }
     }
     function stop() { clear(); key = ""; }
 
     function show(row) {
-      var next = row && (row.type === "movie" || row.type === "tv") ? row.type + ":" + row.id : "";
+      var next = row && (row.type === "movie" || row.type === "tv") && /^[1-9][0-9]{0,8}$/.test(String(row.id))
+        ? row.type + "/" + row.id : "";
       if (next === key) return;
       stop();
       if (!next || doc.hidden || volume() < 0) return;
       key = next;
-      var current = generation, due = false, primed = false, asked = false, shown = false, resumes = 0;
+      var current = generation, shown = false, framePending = false, stalled;
       function live() { return current === generation; }
 
-      function reveal() {
-        later(function () {
-          if (player.getPlayerState() !== 1) return;
-          shown = true;
-          host.classList.add("is-playing");
-        }, shown ? 0 : REVEAL_MS);
-      }
-      function start() {
-        if (!primed || asked) return;
-        asked = true;
-        var level = volume(), activation = root.navigator && root.navigator.userActivation;
-        // Unmuting before any key press or click would make the browser pause the video.
-        if (level > 0 && (!activation || activation.hasBeenActive)) { player.setVolume(level); player.unMute(); }
-        else player.mute();
-        player.playVideo();
-        // A blocked unmute can leave it paused without any event (no userActivation API): fall back to muted.
-        later(function () {
-          var status = player.getPlayerState();
-          if (status !== 1 && status !== 3) { player.mute(); player.playVideo(); }
-        }, 1000);
-      }
-      function changed(event) {
-        if (!live()) return;
-        var status = event.data;
-        if (status === 0) { clear(); return; }
-        if (status === 1) {
-          try { player.unloadModule("captions"); } catch (_error) {}
-          if (!asked) {
-            primed = true;
-            if (!due) { player.pauseVideo(); player.seekTo(0, true); return; }
-            start(); // slow boot: it is already playing from the beginning
-          }
-          reveal();
-        } else if (!asked) {
-          return;
-        } else if (status === 2) {
-          // A blocked unmute or a media key paused it. It should just play.
-          if (++resumes > 3) { clear(); return; }
-          player.playVideo();
-        } else if (status === 3) {
-          host.classList.remove("is-playing"); // never show the buffering spinner
-          later(function () { if (player.getPlayerState() === 3) clear(); }, 8000);
-        }
-      }
-      function embed(id, YT) {
-        var width = Math.max(host.clientWidth, (host.clientHeight + 2 * CROP) * 16 / 9), height = width * 9 / 16;
-        frame = doc.createElement("iframe");
-        frame.tabIndex = -1;
-        frame.title = "Trailer";
-        frame.allow = "autoplay; encrypted-media";
-        frame.referrerPolicy = "strict-origin-when-cross-origin";
-        frame.style.width = width + "px";
-        frame.style.height = height + "px";
-        frame.style.left = (host.clientWidth - width) / 2 + "px";
-        frame.style.top = (host.clientHeight - height) / 2 + "px";
-        // The nocookie host keeps this player's stored volume apart from the youtube.com playback player.
-        frame.src = "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(id)
-          + "?enablejsapi=1&controls=0&mute=1&playsinline=1&rel=0&disablekb=1&fs=0&iv_load_policy=3&origin="
-          + encodeURIComponent(root.location.origin);
-        host.appendChild(frame);
-        player = new YT.Player(frame, { events: {
-          onReady: function () { if (live()) { player.mute(); player.playVideo(); } },
-          onStateChange: changed,
-          onError: function () { if (live()) clear(); },
-          onAutoplayBlocked: function () { if (live()) { player.mute(); player.playVideo(); } }
-        } });
-      }
-
-      // Resolution and the player API load at once; the heavy embed waits for focus to settle.
-      var ready = resolve(row).then(function (id) {
-        return id && live() ? root.HorizonLoadYouTubeApi(doc).then(function (YT) { return [id, YT]; }) : null;
-      });
-      ready.catch(function () {});
       later(function () {
-        ready.then(function (found) { if (found && live()) embed(found[0], found[1]); }).catch(function () {});
+        var media = doc.createElement("video");
+        video = media;
+        media.tabIndex = -1;
+        media.controls = false;
+        media.setAttribute("playsinline", "");
+        media.preload = "auto";
+        media.muted = true;
+        ["error", "ended"].forEach(function (event) {
+          media.addEventListener(event, function () { if (live()) clear(); });
+        });
+        media.addEventListener("waiting", function () {
+          if (!live()) return;
+          host.classList.remove("is-playing");
+          if (shown) {
+            clock.clearTimeout(stalled);
+            stalled = later(function () { if (live()) clear(); }, 8000);
+          }
+        });
+        media.addEventListener("pause", function () {
+          if (live() && shown) clear();
+        });
+        media.addEventListener("playing", function () {
+          if (!live()) return;
+          clock.clearTimeout(stalled);
+          if (framePending) return;
+          function reveal() {
+            framePending = false;
+            if (!live() || media.paused || media.readyState < 2) return;
+            shown = true;
+            host.classList.add("is-playing");
+          }
+          framePending = true;
+          if (media.requestVideoFrameCallback) media.requestVideoFrameCallback(reveal);
+          else later(reveal, 0);
+        });
+        host.appendChild(media);
+        media.src = "/api/hero-trailer/" + next;
       }, SETTLE_MS);
-      later(function () { due = true; start(); }, DWELL_MS);
-      later(function () { if (!shown) clear(); }, DWELL_MS + GIVE_UP_MS);
+      later(function () {
+        var media = video;
+        var level = volume(), activation = root.navigator && root.navigator.userActivation;
+        if (!media || level < 0) { clear(); return; }
+        media.volume = level / 100;
+        media.muted = level === 0 || Boolean(activation && !activation.hasBeenActive);
+        Promise.resolve(media.play()).catch(function () {
+          if (!live()) return;
+          if (media.muted) { clear(); return; }
+          media.muted = true;
+          Promise.resolve(media.play()).catch(function () { if (live()) clear(); });
+        });
+      }, DWELL_MS);
+      later(function () { if (!shown) clear(); }, GIVE_UP_MS);
     }
     return { show: show, stop: stop };
   }

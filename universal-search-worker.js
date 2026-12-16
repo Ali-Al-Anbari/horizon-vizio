@@ -948,59 +948,16 @@ function arabicRegionalProviders(payload) {
   }
   return [...seen.values()].slice(0, 24);
 }
-function limited(request, now, store = buckets) {
+function limited(request, now) {
   const key = request.headers.get("cf-connecting-ip") || "local";
-  const previous = store.get(key);
+  const previous = buckets.get(key);
   const bucket = previous && now - previous.at < 10000 ? previous : { at: now, count: 0 };
-  bucket.count += 1; store.set(key, bucket);
-  if (store.size > 1000) store.clear();
+  bucket.count += 1; buckets.set(key, bucket);
+  if (buckets.size > 1000) buckets.clear();
   return bucket.count > 30;
-}
-const heroTrailerIds = new Map();
-const heroTrailerBuckets = new Map();
-async function heroTrailer(request, env, url, fetcher) {
-  if (!["GET", "HEAD"].includes(request.method)) return json(405, { error: "method_not_allowed" });
-  if (env.HERO_TRAILERS_ENABLED !== "true" || !env.TMDB_TOKEN || !(env.ISSUER_SECRET?.length >= 32)) {
-    return json(503, { error: "trailers_unconfigured" });
-  }
-  const match = /^\/api\/hero-trailer\/(movie|tv)\/([1-9]\d{0,8})$/.exec(url.pathname);
-  if (!match || url.search) return json(400, { error: "invalid_route" });
-  if (request.headers.get("sec-fetch-site") === "cross-site") return json(403, { error: "invalid_origin" });
-  if (limited(request, Date.now(), heroTrailerBuckets)) return json(429, { error: "rate_limited" }, 0, 10);
-  const range = request.headers.get("range");
-  if (range && !/^bytes=(?:\d{1,15}-\d{0,15}|-\d{1,15})$/.test(range)) return json(416, { error: "invalid_range" });
-  const [, type, id] = match;
-  try {
-    let cached = heroTrailerIds.get(url.pathname);
-    if (!cached || cached.expires <= Date.now()) {
-      const title = await tmdbJson(fetcher, env, `/${type}/${id}?language=en-US&append_to_response=videos`,
-        AbortSignal.any([request.signal, AbortSignal.timeout(5000)]));
-      cached = { id: title.adult ? null : trailerId(title.videos), expires: Date.now() + 300_000 };
-      if (heroTrailerIds.size >= 128) heroTrailerIds.delete(heroTrailerIds.keys().next().value);
-      heroTrailerIds.set(url.pathname, cached);
-    }
-    if (!cached.id) return json(404, { error: "trailer_not_found" });
-    const upstream = await fetcher(`https://horizon.129-213-139-127.sslip.io/hero-trailer/${cached.id}`, {
-      method: request.method, redirect: "manual", signal: request.signal,
-      headers: { Authorization: `Bearer ${env.ISSUER_SECRET}`, ...(range ? { Range: range } : {}) },
-    });
-    if (![200, 206, 416].includes(upstream.status) || upstream.status !== 416 && upstream.headers.get("content-type") !== "video/mp4") {
-      await upstream.body?.cancel();
-      return json(502, { error: "trailer_unavailable" });
-    }
-    const headers = new Headers({ "Content-Type": "video/mp4", "Cache-Control": "no-store",
-      "Cross-Origin-Resource-Policy": "same-origin", "X-Content-Type-Options": "nosniff" });
-    for (const name of ["content-range", "content-length", "accept-ranges"]) {
-      if (upstream.headers.has(name)) headers.set(name, upstream.headers.get(name));
-    }
-    return new Response(upstream.body, { status: upstream.status, headers });
-  } catch (error) {
-    return json(error.status === 404 ? 404 : 502, { error: "trailer_unavailable" });
-  }
 }
 export async function api(request, env, options = {}) {
   const url = new URL(request.url);
-  if (url.pathname.startsWith("/api/hero-trailer/")) return heroTrailer(request, env, url, options.fetch || fetch);
   if (url.pathname === "/api/arabic/relay-availability") return watchRelayAvailability(request, env);
   if (url.pathname === "/api/arabic/relay-ticket") return watchRelayTicket(request, env, options.fetch);
   if (url.pathname === "/api/arabic/relay-catalog") {

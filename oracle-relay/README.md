@@ -156,9 +156,3 @@ Confirm legacy playback on Watch after rollback.
 - Reload during play and pause, then verify position and state. Exercise one expired-source recovery under controlled conditions.
 - Press Back during catalog lookup, ticket issuance and active playback. Check that late callbacks leave the player closed, media requests stop and focus returns.
 - Verify episode and season transitions, movie and episode Resume, Continue Watching, Watch History, subtitles where available, and unaffected providers. Repeat after reloading Watch and after suspending and resuming the TV.
-
-## Native Watch hero trailers
-
-- On Oracle, stage `hero-trailer.mjs` and `hero-trailer-worker.py` beside `relay-service.mjs`. Set `HERO_TRAILER_PYTHON` to the absolute path of a Python virtual environment with `yt-dlp[default]==2026.12.12`. Keep Node 22 available on the relay service's `PATH` for yt-dlp's JavaScript solver. The child worker inherits the service account's normal network access and uses no account cookies. Ensure the existing HTTPS reverse proxy passes `/hero-trailer/*` and forwards `Range` and `Authorization` without buffering the streamed response.
-- For the Watch Worker, set `HERO_TRAILERS_ENABLED=true` and use the existing `TMDB_TOKEN` and matching relay `ISSUER_SECRET`. Keep `enable_request_signal` on Worker compatibility dates before 2026-11-17 so client disconnects cancel the relay request. Deploy the Watch assets with the Worker. The hero shows artwork when the native route is off or unavailable.
-- Before enabling for viewers, confirm the live Oracle host can obtain and serve an authorized MP4. From a different network, verify that Watch returns `206 video/mp4` for the actual browser range request. On the target Vizio, check picture and sound, the three-second dwell, rapid navigation, and returning to artwork on error. The relay caches expiring media URLs in memory and streams the bytes without storing a copy.

@@ -408,16 +408,22 @@ html[lang="en"]:not(.hz-mobile) .settings-entry:focus-within { border-color: var
   html[lang="en"]:not(.hz-mobile) body:not(.watch-desktop-pointer) .shell button:not(:disabled):not(:focus):hover {
     outline: 2px solid var(--hz-accent); outline-offset: 2px;
   }
-  /* Desktop mouse only brightens; the outline belongs to keyboard focus alone. */
-  html[lang="en"]:not(.hz-mobile) body.watch-desktop-pointer .shell button:not(:disabled):not(:focus):not(.is-focused):not(.home-card):not(.poster-card):hover {
-    filter: brightness(1.15); box-shadow: inset 0 0 0 100vmax rgba(255,255,255,.06);
+  /* Desktop mouse is the focus's opposite twin: focus lifts out in cream, hover draws in under a soft amber aura. */
+  html[lang="en"]:not(.hz-mobile) body.watch-desktop-pointer .shell button,
+  html[lang="en"]:not(.hz-mobile) body.watch-desktop-pointer .shell .poster-art { transition: scale .14s ease-out, transform .14s ease-out, filter .14s ease-out, box-shadow .14s ease-out; }
+  html[lang="en"]:not(.hz-mobile) body.watch-desktop-pointer .shell button:not(:disabled):not(:focus):not(.is-focused):not(.home-card):not(.poster-card):hover,
+  html[lang="en"]:not(.hz-mobile) body.watch-desktop-pointer .home-card:not(:disabled):not(:focus):not(.is-focused):hover .poster-art,
+  html[lang="en"]:not(.hz-mobile) body.watch-desktop-pointer .poster-card:not(:disabled):not(:focus):not(.is-focused):hover .poster-art {
+    scale: .95; filter: brightness(.88); outline: none;
+    box-shadow: 0 0 0 1px var(--hz-night), 0 0 0 3px rgba(var(--hz-accent-rgb),.7), 0 0 12px 2px rgba(var(--hz-accent-rgb),.3);
   }
-  html[lang="en"]:not(.hz-mobile) body.watch-desktop-pointer .home-card:not(:focus):not(.is-focused):hover .poster-art {
-    filter: brightness(1.18); outline: none; box-shadow: 0 7px 18px rgba(0,0,0,.35);
-  }
-  html[lang="en"]:not(.hz-mobile) body.watch-desktop-pointer .poster-card:not(:focus):not(.is-focused):hover .poster-art {
-    filter: brightness(1.18); outline: none; box-shadow: 0 8px 20px rgba(0,0,0,.45);
-  }
+  /* Stacked rows touched, so the focus and hover rings of neighbours crossed. */
+  html[lang="en"]:not(.hz-mobile) body.watch-desktop-pointer .watch-rail { gap: 4px; }
+  html[lang="en"]:not(.hz-mobile) body.watch-desktop-pointer .settings-categories { gap: 10px; }
+  html[lang="en"]:not(.hz-mobile) body.watch-desktop-pointer .filter-menu-option { margin: 7px 0; }
+  /* The hit area stays full size, or a pointer resting on the edge would flicker. The rail already uses ::before. */
+  html[lang="en"]:not(.hz-mobile) body.watch-desktop-pointer .shell button:not(:disabled):not(:focus):not(.is-focused):not(.home-card):not(.poster-card):not(.rail-action):hover::before,
+  html[lang="en"]:not(.hz-mobile) body.watch-desktop-pointer .shell button:not(:disabled):not(:focus):not(.is-focused):not(.home-card):not(.poster-card).rail-action:hover::after { content: ""; position: absolute; inset: -3%; }
 }
 @media (prefers-reduced-motion:reduce) {
   html[lang="en"]:not(.hz-mobile) .shell * { transition: none !important; }

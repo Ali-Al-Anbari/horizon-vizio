@@ -20,7 +20,7 @@ test("Watch serves scripts with inaccessible cache storage and leaves other cach
   assert.deepEqual(deleted, ["horizon-watch-m1"]);
   for (const path of ["/api/test.js", "/lab/player.js", "/mobile.js?v=test"]) {
     let response;
-    handlers.fetch({ request: new Request(origin + path), respondWith(value) { response = value; } });
+    handlers.fetch({ request: new Request(origin + path), respondWith(value) { response = value; }, waitUntil() {} });
     if (path.startsWith("/mobile")) assert.equal(await (await response).text(), "fresh");
     else assert.equal(response, undefined);
   }

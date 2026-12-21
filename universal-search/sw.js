@@ -1,8 +1,8 @@
 // Horizon Watch service worker. Registered only by mobile.js on phones and tablets, never on TVs.
 // Caches same-origin static app files only: never /api/*, cross-origin artwork, tickets or video.
 "use strict";
-var VERSION = "horizon-watch-m7";
-var SHELL = ["/offline.html", "/icons/icon-192.png?v=3", "/manifest.webmanifest"];
+var VERSION = "horizon-watch-m8";
+var SHELL = ["/offline.html", "/icons/icon-192.png?v=3", "/manifest.webmanifest?v=3"];
 var STATIC = /\.(?:js|css|svg|png|webp|webmanifest|woff2?)$/;
 
 self.addEventListener("install", function (event) {
@@ -17,10 +17,11 @@ self.addEventListener("activate", function (event) {
   }).then(function () { return self.clients.claim(); }));
 });
 
-function store(request, response) {
-  if (response && response.ok && response.type === "basic" && response.status === 200) {
+function store(event, request, response) {
+  if (response && response.ok && response.type === "basic" && response.status === 200
+      && !/no-store/i.test(response.headers.get("cache-control") || "")) {
     var copy = response.clone();
-    caches.open(VERSION).then(function (cache) { return cache.put(request, copy); }).catch(function () {});
+    event.waitUntil(caches.open(VERSION).then(function (cache) { return cache.put(request, copy); }).catch(function () {}));
   }
   return response;
 }
@@ -45,13 +46,15 @@ self.addEventListener("fetch", function (event) {
     return;
   }
   if (!STATIC.test(url.pathname) || url.pathname === "/sw.js") return;
-  // Versioned files (?v=) never change in place: serve from cache. Others: network first, cache as offline fallback.
+  var fresh = fetch(request).then(function (response) { return store(event, request, response); });
+  // Versioned files (?v=): answer from cache at once and refresh it behind the launch, so a file edited
+  // without a new ?v= still reaches the phone next time. Others: network first, cache as offline fallback.
   if (url.searchParams.has("v")) {
+    event.waitUntil(fresh.catch(function () {}));
     event.respondWith(caches.match(request).catch(function () { return null; }).then(function (hit) {
-      return hit || fetch(request).then(function (response) { return store(request, response); });
+      return hit || fresh;
     }));
     return;
   }
-  event.respondWith(fetch(request).then(function (response) { return store(request, response); })
-    .catch(function () { return caches.match(request); }));
+  event.respondWith(fresh.catch(function () { return caches.match(request); }));
 });

@@ -302,3 +302,17 @@ test("running batch survives Durable Object wake without replay, and socket loss
     assert.equal(sent.filter(value => value.type === "player_batch" && value.id === ID2).length, 1);
   } finally { restored.disconnect(); }
 });
+
+test("an object restarted after the lease ran out keeps the controller connected and idle", async () => {
+  const closed = [];
+  const socket = { attachment: { kind: "player", seekBatch: null,
+      session: { id: "s", owner: "owner-a", expires: Date.now() - 1, ready: true, sequence: 3 } },
+    send() {}, close(code) { closed.push(code); },
+    serializeAttachment(value) { this.attachment = value; }, deserializeAttachment() { return this.attachment; } };
+  const restored = new PlayerBridge({ getWebSockets: () => [socket] }, {});
+  try {
+    assert.deepEqual(closed, []);
+    assert.equal(socket.attachment.kind, "idle");
+    assert.equal((await restored.open("owner-a")).state, "preparing");
+  } finally { restored.disconnect(); }
+});

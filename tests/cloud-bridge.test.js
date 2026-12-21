@@ -310,3 +310,13 @@ test("session rotation and absolute expiry; pairing starts are rate limited", as
   assert.equal((await api(limited.env, "/api/pair/start", "POST",
     browserHeaders("", "pair"))).status, 429);
 });
+
+test("asking to rotate a cookie that is not due yet leaves the device paired", async () => {
+  const instance = fixture();
+  const device = await pair(instance.env);
+  const early = await api(instance.env, "/api/pair/rotate", "POST", browserHeaders(device.session, "pair"));
+  assert.equal(early.status, 200);
+  assert.equal((await early.json()).state, "paired");
+  assert.equal(early.headers.get("set-cookie"), null);
+  assert.equal((await api(instance.env, "/api/pair/session", "GET", { Cookie: device.session })).status, 200);
+});

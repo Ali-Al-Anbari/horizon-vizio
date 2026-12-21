@@ -29,14 +29,18 @@ export class PlayerBridge extends DurableObject {
       } else if (saved?.kind === "player" && saved.session
           && typeof saved.session.id === "string" && typeof saved.session.owner === "string"
           && Number.isSafeInteger(saved.session.expires)
-          && Date.now() < saved.session.expires
           && Number.isSafeInteger(saved.session.sequence)) {
         // An active HTTP command prevents hibernation. Only settled session
         // metadata is restored; commands themselves are never replayed.
         this.controller = socket;
-        this.session = saved.session;
-        this.seekBatch = saved.seekBatch || null;
-        this.armLease();
+        if (Date.now() < saved.session.expires) {
+          this.session = saved.session;
+          this.seekBatch = saved.seekBatch || null;
+          this.armLease();
+        } else {
+          // The controller drops an expired lease by itself; its connection is still good.
+          this.persistSession();
+        }
       } else {
         socket.close(1012, "reconnect required");
       }

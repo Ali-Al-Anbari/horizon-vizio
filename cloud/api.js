@@ -147,9 +147,12 @@ export async function handleApi(request, env, options = {}) {
     const presented = cookie(request, SESSION_COOKIE);
     if (!presented) return json(401, { state: "unpaired", code: "not_authorized" });
     const sessionHash = await hash(presented);
-    if (!(await queue.pairAuthenticate(sessionHash))) return json(401, { state: "unpaired", code: "not_authorized" });
+    const current = await queue.pairAuthenticate(sessionHash);
+    if (!current) return json(401, { state: "unpaired", code: "not_authorized" });
     const rotated = randomSecret();
     const renewal = await queue.pairRotate(sessionHash, await hash(rotated));
+    // Another tab rotated a moment ago: this device is still paired with the cookie it sent.
+    if (renewal.error === "rotation_not_due") return json(200, { state: "paired", expiresAt: current.expiresAt });
     if (renewal.error) return json(401, { state: "unpaired", code: "not_authorized" });
     return setCookie(json(200, { state: "paired", expiresAt: renewal.expiresAt }),
       SESSION_COOKIE, rotated, 7 * 24 * 60 * 60);

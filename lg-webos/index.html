@@ -33,14 +33,35 @@
         }
       } catch (_e) {}
 
+      function showRetry(message) {
+        statusEl.textContent = message;
+        retryBtn.hidden = false;
+        retryBtn.focus();
+      }
+
+      // location.replace() drops this page, so an unreachable server would leave the TV on a browser error page with
+      // nothing to retry from. Check the server answers first; any answer (even an error page) is the app's to show.
       function launchHosted() {
         statusEl.textContent = "Loading Horizon Watch…";
         retryBtn.hidden = true;
-        try {
-          window.location.replace(TARGET_URL);
-        } catch (_err) {
-          window.location.href = TARGET_URL;
+        var settled = false;
+        function unreachable() {
+          if (settled) return;
+          settled = true;
+          showRetry("Horizon Watch could not be reached. Check the TV's network connection and press OK to retry.");
         }
+        function reachable() {
+          if (settled) return;
+          settled = true;
+          try {
+            window.location.replace(TARGET_URL);
+          } catch (_err) {
+            window.location.href = TARGET_URL;
+          }
+        }
+        if (typeof window.fetch !== "function") { reachable(); return; }
+        setTimeout(unreachable, 10000);
+        window.fetch(TARGET_URL, { mode: "no-cors", cache: "no-store" }).then(reachable, unreachable);
       }
 
       retryBtn.addEventListener("click", launchHosted);
@@ -48,6 +69,10 @@
         var code = ev.keyCode || ev.which;
         if (code === 461 || ev.key === "GoBack") {
           ev.preventDefault();
+          // Back on the first screen leaves the app.
+          try {
+            if (window.PalmSystem && typeof window.PalmSystem.platformBack === "function") window.PalmSystem.platformBack();
+          } catch (_e) {}
           return;
         }
         if ((code === 13 || ev.key === "Enter") && !retryBtn.hidden) {
@@ -57,9 +82,7 @@
       });
 
       if (navigator && navigator.onLine === false) {
-        statusEl.textContent = "No TV network connection detected. Check Wi-Fi/Ethernet and press OK to retry.";
-        retryBtn.hidden = false;
-        retryBtn.focus();
+        showRetry("No TV network connection detected. Check Wi-Fi/Ethernet and press OK to retry.");
       } else {
         setTimeout(launchHosted, 60);
       }

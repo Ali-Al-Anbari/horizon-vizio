@@ -97,6 +97,8 @@ html:not(.hz-mobile) body.watch-active .home-card .card-match-reason { color: va
 html:not(.hz-mobile) body.watch-active .filter-chip { padding: 8px 18px; font-size: var(--hz-small); }
 html:not(.hz-mobile) body.watch-active .watch-filter-strip { border-radius: 40px; background: rgba(var(--hz-shelf-rgb),.94);
   -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* Up to 18 result badges are on screen at once; a blur behind each is costly on a TV GPU and the badge is already near-opaque. */
+html:not(.hz-mobile) .search-badge { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(0, 0, 0, .82); }
 html:not(.hz-mobile) body.watch-active .watch-filter-menu { top: clamp(100px, 12vh, 130px); min-width: 320px; background: var(--hz-shelf); border-color: rgba(var(--hz-snow-rgb),.16); }
 html:not(.hz-mobile) body.watch-active .filter-menu-option { font-size: var(--hz-body); }
 

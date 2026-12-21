@@ -52,7 +52,11 @@ test("a dead SubDL download fails over to the next match, and a dead host is not
   const body = await (await ask(show, "failover", subdlUpstream(releases, { "/subtitle/1.srt": srt("b") }))).json();
   assert.equal(body.release, "B.S01E01.HDTV");
   const calls = [];
-  const dead = await ask(show, "dead", subdlUpstream(Array.from({ length: 6 }, (_, i) => "R" + i + ".S01E01"), {}, calls));
+  const refusing = subdlUpstream(Array.from({ length: 6 }, (_, i) => "R" + i + ".S01E01"), {}, calls);
+  const dead = await ask(show, "dead", async url => {
+    const reply = await refusing(url);
+    return reply.status === 404 ? new Response("", { status: 503 }) : reply;
+  });
   assert.equal(dead.status, 502);
   assert.equal(calls.length, 3);
 });
@@ -212,4 +216,59 @@ test("an embedded track Horizon cannot read falls back to the other subtitle sou
     () => "https://player.kototv.to/en.ass");
   const response = await fallback("api/subtitles?type=tv&tmdb_id=1&season=1&episode=1", {});
   assert.equal((await response.json()).source, "SubDL");
+});
+
+test("a multi-season archive serves only the requested season, however the season is written", async () => {
+  const flat = zip([["Show S1 - 05.srt", "one"], ["Show S2 - 05.srt", "two"]]);
+  assert.equal(await extractSubtitleZip(flat, tv(2, 5)), "two");
+  assert.equal(await extractSubtitleZip(flat, tv(1, 5)), "one");
+  for (const folder of ["Show S0", "Show Season ", "S0"]) {
+    const packed = zip([[folder + "1/Show - 05.srt", "one"], [folder + "2/Show - 05.srt", "two"]]);
+    assert.equal(await extractSubtitleZip(packed, tv(2, 5)), "two", folder);
+  }
+  await assert.rejects(extractSubtitleZip(zip([["Show S1 - 05.srt", "one"]]), tv(2, 5)), /no_episode_file/);
+  await assert.rejects(extractSubtitleZip(zip([["Show Season 1/05.srt", "one"]]), tv(2, 5)), /no_episode_file/);
+  assert.equal(await extractSubtitleZip(zip([["Show S01-S03/Grey's 5 - 05.srt", "x"]]), tv(2, 5)), "x",
+    "a range folder and an apostrophe name no season");
+  assert.equal(selectSubtitle({ status: true, results: [], subtitles: [{ language: "EN", full_season: true,
+    unpack_files: [{ url: "/subtitle/1.srt", name: "Show S1 - 05.srt", episode: 5 }] }] }, tv(2, 5)), null);
+});
+
+test("titles containing filter words are not mistaken for partial or foreign tracks", async () => {
+  const movie = { type: "movie", id: 1 };
+  const rows = release => ({ status: true, results: [], subtitles: [{ language: "EN", url: "/subtitle/1.srt", release_name: release }] });
+  for (const release of ["Forced.Vengeance.1982.BluRay", "Law.Enforced.S01E01", "Unforced.Errors.2021"])
+    assert.ok(selectSubtitle(rows(release), movie), release);
+  for (const release of ["Movie.2019.FORCED.1080p", "Movie.2019.Foreign.Parts.Only", "Movie [Forced]"])
+    assert.equal(selectSubtitle(rows(release), movie), null, release);
+  for (const name of ["The.French.srt", "Love.Songs.srt"])
+    assert.equal(await extractSubtitleZip(zip([[name, "kept"]]), movie), "kept", name);
+  assert.equal(await extractSubtitleZip(zip([["Show.S01E05.The.Chinese.srt", "kept"]]), tv(1, 5)), "kept");
+  for (const name of ["Show.S01E05.French.srt", "Show.S01E05.Signs.and.Songs.srt", "Show.S01E05.forced.srt"])
+    await assert.rejects(extractSubtitleZip(zip([[name, "no"]]), tv(1, 5)), /no_episode_file/, name);
+});
+
+test("unusable files do not use up the three attempts reserved for a failing host", async () => {
+  const releases = Array.from({ length: 5 }, (_, i) => "R" + i + ".S01E01");
+  const calls = [];
+  const response = await ask(show, "missing", subdlUpstream(releases, { "/subtitle/4.srt": srt("good") }, calls));
+  assert.equal(response.status, 200, "four missing files, then a good one");
+  assert.equal(calls.length, 5);
+});
+
+test("a source that times out reports an error, not an empty success", async () => {
+  const upstream = async url => {
+    const at = new URL(String(url));
+    if (at.pathname.startsWith("/shows/")) return new Response(JSON.stringify({ shows: [{ id: "abc", tmdbId: 1 }] }));
+    if (at.pathname.endsWith("/eng")) return new Response(JSON.stringify({ matchingSubtitles: Array.from({ length: 6 }, (_, i) =>
+      ({ subtitleId: "id" + i, completed: true, version: "WEB-DL", downloadUri: "/subtitles/download/x" + i })) }));
+    downloads++;
+    throw new DOMException("slow", "TimeoutError");
+  };
+  let downloads = 0;
+  const response = await subtitleApi(new Request("https://slow.example/api/subtitles?type=tv&tmdb_id=1&season=1&episode=1&tvdb=9"),
+    { SUBTITLE_SOURCES_OFF: "subdl,opensubtitles" }, true, upstream, null);
+  assert.equal(response.status, 502);
+  assert.equal((await response.json()).code, "source_unavailable");
+  assert.equal(downloads, 3);
 });

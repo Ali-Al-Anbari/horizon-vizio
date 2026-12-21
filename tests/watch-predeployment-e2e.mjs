@@ -68,11 +68,8 @@ async function withWatch(callback, availability = false, verifiedAsset = null, o
       if (!file.href.startsWith(assets.href)) return route.abort();
       await route.fulfill({ path: fileURLToPath(file) });
     });
-    const availabilitySettled = page.waitForEvent(availability === "offline" ? "requestfailed" : "requestfinished", {
-      predicate: request => new URL(request.url()).pathname === "/api/arabic/relay-availability",
-    });
+    page.relayFlagEvent = availability === "offline" ? "requestfailed" : "requestfinished";
     await page.goto(origin + (options.userAgent ? "/?from=home&mock=1" : "/?mock=1&lg=1"));
-    await availabilitySettled;
     await callback(page, tickets, mediaRequests);
   } finally {
     await browser.close();
@@ -82,8 +79,13 @@ async function withWatch(callback, availability = false, verifiedAsset = null, o
 async function selectArabicLibrary(page) {
   await page.locator("#settings-toggle").click();
   await page.locator("#settings-cat-library").click();
+  // An English launch has no Arabic scripts: switching reloads with them, and only then is the relay flag read.
+  const relayFlagRead = page.waitForEvent(page.relayFlagEvent, {
+    predicate: request => new URL(request.url()).pathname === "/api/arabic/relay-availability",
+  });
   await page.locator("#settings-content-library").click();
   await page.locator('html[lang="ar"]').waitFor();
+  await relayFlagRead;
 }
 
 async function openArabicMovie(page, id, title) {
@@ -434,7 +436,7 @@ for (const { name, arabic, userAgent } of [
           "A second long title describing an unexpected journey across distant lands",
         ];
         const rows = Array.from({ length: 20 }, (_, index) => ({ id: 6000 + index, type: "movie", title: labels[index % 2] }));
-        window.HorizonArabicCatalog.searchAsync = () => Promise.resolve({ results: rows, preRanked: true });
+        if (arabic) window.HorizonArabicCatalog.searchAsync = () => Promise.resolve({ results: rows, preRanked: true });
         window.HorizonSearchMock.search = () => ({ results: rows, preRanked: true });
         const app = window.HorizonUniversalSearch.app;
         app.state.query = "fixture";
@@ -535,6 +537,9 @@ test("Roya launched from English saves 42s progress to English only (immutable a
         body: JSON.stringify({ status: true, data: { secured_url: "https://vod.kwikmotion.com/test/master.m3u8" } }),
       })
     );
+
+    // The launch section is set per session below; this only brings in the Arabic scripts that hold the title.
+    await selectArabicLibrary(page);
 
     const runSessionSave = async ({ launchLib, switchLibDuringPlayback, positionSec }) => {
       return page.evaluate(({ launchLib, switchLibDuringPlayback, positionSec }) => {

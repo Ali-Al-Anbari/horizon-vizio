@@ -184,6 +184,8 @@ html:not(.hz-mobile) .settings-history-item.is-focused, html:not(.hz-mobile) .se
   color: var(--hz-night); background-color: var(--hz-snow); border-color: var(--hz-snow);
   outline: 3px solid var(--hz-snow); outline-offset: 2px; box-shadow: none; }
 html:not(.hz-mobile) .watch-rail .rail-action.is-focused img, html:not(.hz-mobile) .watch-rail .rail-action:focus img { filter: none; opacity: 1; }
+html:not(.hz-mobile) .settings-entry button.settings-option-btn.is-selected.is-focused::after,
+html:not(.hz-mobile) .settings-entry button.settings-option-btn.is-selected:focus::after { color: var(--hz-night); }
 html:not(.hz-mobile) .settings-category-card.is-focused *, html:not(.hz-mobile) .settings-category-card:focus *,
 html:not(.hz-mobile) .settings-entry button.is-focused *, html:not(.hz-mobile) .settings-entry button:focus *,
 html:not(.hz-mobile) .detail-actions button.is-focused *, html:not(.hz-mobile) .settings-history-item.is-focused * { color: var(--hz-night); }

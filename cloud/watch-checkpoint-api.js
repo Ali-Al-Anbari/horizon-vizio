@@ -6,6 +6,8 @@ const PLAYER = "https://horizon-video-lab-preview.ali-al-anbari.workers.dev";
 const PATH = "/api/playback-checkpoints/";
 const ACTION = "playback-checkpoint";
 const DAY = 86400000;
+// One object holds every row, so a Watch read is one Durable Object request instead of one per title.
+const STORE = "playback-checkpoints:all";
 
 function scope(value) {
   return typeof value === "string" && /^(movie|tv):[1-9]\d{0,8}$/.test(value);
@@ -31,13 +33,15 @@ function checkpoint(value, asset, now) {
     ...(activityAt ? { activityAt } : {}), ...(episodeTitle ? { episodeTitle } : {}) };
 }
 
-async function binding(env, access) {
+async function rowKey(access) {
   if (!access || !scope(access.asset) || typeof access.token !== "string" || !/^[a-f0-9]{32}$/.test(access.token)) return null;
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(access.token + ":" + access.asset));
-  const key = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
-  // Reuse the Watch SQLite namespace, isolated from the primary pairing/queue object.
-  const id = env.LAUNCH_QUEUE.idFromName("playback-checkpoints:" + key.slice(0, 2));
-  return { store: env.LAUNCH_QUEUE.get(id), key };
+  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// Reuses the Watch SQLite namespace, isolated by name from the pairing/queue object.
+function object(env, name) {
+  return env.LAUNCH_QUEUE.get(env.LAUNCH_QUEUE.idFromName(name));
 }
 
 export async function watchCheckpointApi(request, env, now = Date.now()) {
@@ -64,17 +68,25 @@ export async function watchCheckpointApi(request, env, now = Date.now()) {
   try { data = await smallJson(request, 12000); } catch { return json(400, {}); }
   try {
     if (write) {
-      const access = await binding(env, data);
-      if (!access || !Array.isArray(data.items) || !data.items.length || data.items.length > 16) return json(400, {});
+      const key = await rowKey(data);
+      if (!key || !Array.isArray(data.items) || !data.items.length || data.items.length > 16) return json(400, {});
       const items = data.items.map(item => checkpoint(item, data.asset, now));
       if (items.some(item => !item)) return json(400, {});
-      const saved = await access.store.writePlaybackCheckpoints(access.key, items, now);
-      return saved ? json(200, {}) : json(429, {});
+      await object(env, STORE).writePlaybackCheckpoints(key, items, now);
+      return json(200, {});
     }
     if (!Array.isArray(data) || data.length > 16) return json(400, {});
-    const accesses = await Promise.all(data.map(item => binding(env, item)));
-    if (accesses.some(access => !access)) return json(400, {});
-    const batches = await Promise.all(accesses.map(({ store, key }) => store.readPlaybackCheckpoints(key, now)));
+    const keys = await Promise.all(data.map(rowKey));
+    if (keys.some(key => !key)) return json(400, {});
+    if (!keys.length) return json(200, { batches: [] });
+    const batches = await object(env, STORE).readCheckpointBatches(keys, now);
+    // Before the single store, rows were sharded by the first byte of their key. Tokens issued then
+    // (no `v`) are read there too; they expire within 7 days, after which this does nothing.
+    await Promise.all(keys.map(async (key, i) => {
+      if (data[i].v === 2) return;
+      const [previous] = await object(env, "playback-checkpoints:" + key.slice(0, 2)).readCheckpointBatches([key], now);
+      if (previous.length) batches[i] = newerCheckpoints(previous, batches[i]);
+    }));
     return json(200, { batches });
   } catch {
     return json(503, {});

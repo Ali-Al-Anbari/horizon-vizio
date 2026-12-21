@@ -64,7 +64,7 @@ test("checkpoint API isolates origin, capability, title and episode, with idempo
         entries.set(key, newerCheckpoints(entries.get(key) || [], items));
         return true;
       },
-      readPlaybackCheckpoints: key => entries.get(key) || []
+      readCheckpointBatches: keys => keys.map(key => entries.get(key) || [])
     })
   } };
   const send = (items, props = access, origin) => watchCheckpointApi(request("write", { ...props, items }, origin), env, now);

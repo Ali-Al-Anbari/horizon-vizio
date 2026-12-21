@@ -343,7 +343,7 @@
         var token = Array.prototype.map.call(random, function (byte) { return ("0" + byte.toString(16)).slice(-2); }).join("");
         var asset = type + ":" + id;
         var items = checkpointAccess().filter(function (item) { return item.asset !== asset; });
-        items.unshift({ token: token, asset: asset, at: Date.now() });
+        items.unshift({ token: token, asset: asset, at: Date.now(), v: 2 }); // v: stored in the single checkpoint store
         var persisted = local.setItem(checkpointKey, JSON.stringify(items.slice(0, 16)));
         if (persisted !== false && (!local.isPersisted || local.isPersisted(checkpointKey))
             && checkpointAccess()[0] && checkpointAccess()[0].token === token) return url + "#checkpoint=" + token;
@@ -362,7 +362,7 @@
         method: "POST", credentials: "same-origin", cache: "no-store",
         signal: checkpointAbort ? checkpointAbort.signal : undefined,
         headers: { "Content-Type": "application/json", "X-Horizon-Action": "playback-checkpoint" },
-        body: JSON.stringify(access.map(function (entry) { return { token: entry.token, asset: entry.asset }; }))
+        body: JSON.stringify(access.map(function (entry) { return { token: entry.token, asset: entry.asset, v: entry.v }; }))
       }).then(function (response) { return response.ok ? response.json() : null; })
         .then(function (reply) {
           if (disposed || !reply || !Array.isArray(reply.batches)) return;

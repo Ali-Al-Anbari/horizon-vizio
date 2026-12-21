@@ -4,49 +4,23 @@ import ownerCss from "./frontend/owner.css";
 import ownerJs from "./frontend/owner.js";
 import { LaunchQueue as BaseLaunchQueue } from "./cloud/bridge-worker.js";
 import { newerCheckpoints, watchCheckpointApi } from "./cloud/watch-checkpoint-api.js";
+import { readCheckpoints, sweepCheckpoints, writeCheckpoints } from "./cloud/watch-checkpoint-store.js";
 import { labRoute } from "./cloud/watch-lab-route.js";
 
 export class LaunchQueue extends BaseLaunchQueue {
-  checkpointTable() {
-    const sql = this.ctx.storage.sql;
-    sql.exec("CREATE TABLE IF NOT EXISTS playback_checkpoints (key TEXT PRIMARY KEY, expires INTEGER, items TEXT)");
-    return sql;
-  }
-
   async writePlaybackCheckpoints(key, items, now) {
-    const sql = this.checkpointTable();
-    const saved = this.ctx.storage.transactionSync(() => {
-      sql.exec("DELETE FROM playback_checkpoints WHERE expires <= ?", now);
-      const row = sql.exec("SELECT items FROM playback_checkpoints WHERE key = ?", key).toArray()[0];
-      if (!row && sql.exec("SELECT COUNT(*) AS count FROM playback_checkpoints").one().count >= 256) return false;
-      const before = row ? JSON.parse(row.items) : [];
-      const merged = newerCheckpoints(before, items);
-      const encoded = JSON.stringify(merged);
-      if (!row || row.items !== encoded) {
-        sql.exec("INSERT OR REPLACE INTO playback_checkpoints VALUES (?, ?, ?)", key, now + 7 * 86400000, encoded);
-      }
-      return true;
-    });
-    if (saved) {
-      const next = sql.exec("SELECT MIN(expires) AS expires FROM playback_checkpoints").one().expires;
-      const alarm = await this.ctx.storage.getAlarm();
-      if (next && (alarm === null || next < alarm)) await this.ctx.storage.setAlarm(next);
-    }
-    return saved;
+    const next = writeCheckpoints(this.ctx.storage, key, items, now, newerCheckpoints);
+    const alarm = await this.ctx.storage.getAlarm();
+    if (next && (alarm === null || next < alarm)) await this.ctx.storage.setAlarm(next);
   }
 
-  readPlaybackCheckpoints(key, now) {
-    const row = this.checkpointTable().exec(
-      "SELECT items FROM playback_checkpoints WHERE key = ? AND expires > ?", key, now).toArray()[0];
-    return row ? JSON.parse(row.items) : [];
+  readCheckpointBatches(keys, now) {
+    return readCheckpoints(this.ctx.storage, keys, now);
   }
 
   async alarm() {
-    const sql = this.ctx.storage.sql;
-    if (!sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'playback_checkpoints'").toArray().length)
-      return super.alarm();
-    sql.exec("DELETE FROM playback_checkpoints WHERE expires <= ?", Date.now());
-    const next = sql.exec("SELECT MIN(expires) AS expires FROM playback_checkpoints").one().expires;
+    const next = sweepCheckpoints(this.ctx.storage, Date.now());
+    if (next === undefined) return super.alarm();
     if (next) await this.ctx.storage.setAlarm(next);
   }
 }

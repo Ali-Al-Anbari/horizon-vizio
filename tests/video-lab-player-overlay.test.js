@@ -122,6 +122,7 @@ function setup({ search = "?sub=on", adapter = null, animationFrame = true, epis
   const timers = new Map();
   const navigation = [];
   const posted = [];
+  const ports = []; // parent ends of the MessageChannels handed to embedded players
   let time = 0;
   let nextTimer = 1;
   const document = {
@@ -223,7 +224,7 @@ function setup({ search = "?sub=on", adapter = null, animationFrame = true, epis
   runInNewContext(independentScript, { window, URLSearchParams });
   if (anime) {
     window.fetch = anime;
-    window.MessageChannel = class { constructor() { this.port1 = { postMessage() {}, close() {} }; this.port2 = {}; } };
+    window.MessageChannel = class { constructor() { this.port1 = { postMessage() {}, close() {} }; this.port2 = {}; ports.push(this.port1); } };
     for (const script of animeScripts) runInNewContext(script, { window });
     const surface = node("anime-surface");
     surface.appendChild = child => {
@@ -239,7 +240,7 @@ function setup({ search = "?sub=on", adapter = null, animationFrame = true, epis
   // The script auto-initializes in a browser. In this harness, its exported
   // creator is called explicitly because the VM context has no global document.
   return {
-    get: id => nodes.get(id), document, navigation, timers, player, posted, progressStorage,
+    get: id => nodes.get(id), document, navigation, timers, player, posted, ports, progressStorage,
     state() { return player.getState(); },
     key(name, repeat = false) {
       if (document.activeElement === nodes.get("player-frame")) return { delivered: false };
@@ -4036,9 +4037,43 @@ test("touch Vidy waits for a tap inside its frame and hands control back once it
   const shell = app.get("player-shell");
   assert.equal(shell.classList.contains("tap-to-start"), true);
   app.get("player-frame").fire("load");
-  app.message({ type: "PLAYER_EVENT", data: { event: "play", currentTime: 1, duration: 7200,
-    id: 550, mediaType: "movie" } }, "https://www.vidy.st");
+  const send = (event, currentTime) => app.message({ type: "PLAYER_EVENT", data: { event, currentTime,
+    duration: 7200, id: 550, mediaType: "movie" } }, "https://www.vidy.st");
+  // A blocked autoplay reports play and then pause without the clock ever moving: the frame stays tappable.
+  send("play", 0); send("pause", 0);
+  assert.equal(shell.classList.contains("tap-to-start"), true);
+  send("play", 0); send("timeupdate", 0);
+  assert.equal(shell.classList.contains("tap-to-start"), true);
+  send("timeupdate", 1);
   assert.equal(shell.classList.contains("tap-to-start"), false);
+});
+
+test("touch strm.cx takes a tap in its sandboxed frame until the picture moves; MegaPlay stays untouchable", async () => {
+  const open = async failing => {
+    const app = setup({ search: attackOnTitan, anime: animeFetch([], failing), progressStorage: keyedStorage(),
+      audioSession: {} });
+    await settle();
+    return app;
+  };
+  const tappable = app => app.get("player-shell").classList.contains("tap-to-start");
+  assert.equal(tappable(await open([])), false, "KoToTV plays in Horizon's own video element");
+
+  const app = await open(["kototv"]);
+  assert.match(surfaceOf(app).src, /strm\.cx/);
+  assert.equal(tappable(app), true);
+  surfaceOf(app).contentWindow = { postMessage() {} };
+  surfaceOf(app).fire("load");
+  const tick = currentTime => app.ports.at(-1).onmessage({ data: { protocol: "strmcx/v1", type: "event",
+    event: "strmcx-time-update", payload: { currentTime, duration: 1420 } } });
+  tick(0);
+  assert.equal(tappable(app), true);
+  tick(1);
+  assert.equal(tappable(app), false);
+
+  const mega = await open(["kototv"]);
+  for (let attempt = 0; attempt < 3; attempt++) { mega.advance(12000); await settle(); }
+  assert.match(surfaceOf(mega).src, /megaplay\.buzz/);
+  assert.equal(tappable(mega), false, "its unsandboxed ad script must never receive a click");
 });
 
 test("touch VidBolt that stops advancing after the app returns shows a Reload prompt", () => {

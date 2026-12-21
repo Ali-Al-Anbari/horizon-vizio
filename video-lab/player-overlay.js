@@ -653,6 +653,7 @@
     var labDuration = null;
     var labPositionAt = 0;
     var labPaused = false;
+    var labFirstClock = null; // first position this frame reported; tap-to-start ends once it moves on
     var labRestoreTarget = null;
     var labGeneration = 0;
     var labPending = null;
@@ -3412,6 +3413,7 @@
       var labStart = resumeAt !== undefined && resumeAt !== null ? resumeAt
         : playbackOnly() && !route.startOver && savedLabProgress && !savedLabProgress.completed
           ? savedLabProgress.position : null;
+      labFirstClock = null;
       var url = route.invalid ? null : providers.embedUrl(currentEpisode, provider, subtitleMode,
         nav.origin, catalog, provider === providers.VIDFAST ? vidFastMode
           : provider === providers.VIDLINK ? vidLinkMode
@@ -3554,6 +3556,7 @@
         },
         fail: function () {
           if (anime !== session) return;
+          setTapToStart(false);
           get("player-loading").classList.add("is-warning");
           loading("No anime provider could play this. Use Reload to retry, or Provider to choose another source.");
           renderBoltPlayPause();
@@ -3570,6 +3573,8 @@
       if (!a) return;
       providerPlaying = a.started && !a.paused;
       animePositionAt = now();
+      // strm.cx is sandboxed (no popups or navigation), so a phone may tap it to start. MegaPlay is not.
+      setTapToStart(touchWatch && provider === "strm" && !a.started);
       if (kind === "loading") {
         independentTimelineEnded = false;
         independentSubtitles.clear();
@@ -3670,7 +3675,15 @@
         var prevLabPlaying = providerPlaying;
         if (message.type === "lab:play") { providerPlaying = true; labPaused = false; }
         if (message.type === "lab:timeupdate" && credible) { providerPlaying = true; labPaused = false; }
-        if (providerPlaying && playerShell.classList.contains("tap-to-start")) { setTapToStart(false); phoneEvent(providerLabel() + " playing"); }
+        // "play" also precedes a blocked autoplay, so only a moving clock takes the tap away from the frame.
+        if ((message.type === "lab:timeupdate" || message.type === "lab:status" && !message.paused)
+            && message.currentTime !== null) {
+          if (labFirstClock === null) labFirstClock = message.currentTime;
+          else if (message.currentTime > labFirstClock && playerShell.classList.contains("tap-to-start")) {
+            setTapToStart(false);
+            phoneEvent(providerLabel() + " playing");
+          }
+        }
         if (message.type === "lab:pause") { providerPlaying = false; labPaused = true; }
         if (message.type === "lab:ended") { providerPlaying = false; labPaused = true; }
         if (message.type === "lab:status") { providerPlaying = !message.paused; labPaused = message.paused; vidzenStatusAt = now(); }

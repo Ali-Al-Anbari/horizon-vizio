@@ -271,7 +271,9 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 .player-shell.watch-touch #independent-subtitle-offset { text-align: center; font-variant-numeric: tabular-nums; }
 
 /* Touch start: the first tap must land inside the VidBolt frame (see setTapToStart). Keep Exit and diagnostics reachable even if the frame fails. */
-.player-shell.watch-touch.tap-to-start #player-frame { pointer-events: auto; }
+.player-shell.watch-touch.tap-to-start #player-frame,
+.player-shell.watch-touch.tap-to-start .anime-surface,
+.player-shell.watch-touch.tap-to-start .anime-surface > * { pointer-events: auto; }
 .player-shell.watch-touch.tap-to-start #player-loading:not(.is-warning),
 .player-shell.watch-touch.tap-to-start #remote-capture { display: none; }
 .player-shell.watch-touch.tap-to-start .overlay { opacity: 1; visibility: hidden; pointer-events: none; background: none; }

@@ -19,22 +19,29 @@ function stamp(value) {
 export function assToVtt(text) {
   let fields = null, events = false;
   const rows = [];
-  for (const line of String(text).split(/\r?\n/)) {
+  for (const line of String(text).replace(/^\ufeff/, "").split(/\r?\n/)) {
     if (line.startsWith("[")) { events = /^\[events\]/i.test(line); continue; }
     if (!events) continue;
-    if (line.startsWith("Format:")) {
+    if (/^format:/i.test(line)) {
       fields = line.slice(7).split(",").map(name => name.trim().toLowerCase());
-    } else if (line.startsWith("Dialogue:") && fields) {
-      const parts = line.slice(9).split(",");
+    } else if (/^dialogue:/i.test(line) && fields) {
+      // The last field is the spoken text and may itself contain commas, so only the others are split.
       const row = {};
-      fields.forEach((name, i) => {
-        row[name] = i === fields.length - 1 ? parts.slice(i).join(",") : (parts[i] || "").trim();
-      });
+      let from = 9;
+      for (let i = 0; i < fields.length - 1; i++) {
+        let comma = line.indexOf(",", from);
+        if (comma < 0) comma = line.length;
+        row[fields[i]] = line.slice(from, comma).trim();
+        from = comma + 1;
+      }
+      row[fields[fields.length - 1]] = line.slice(from);
       const raw = row.text || "", style = (row.style || "").replace(/^\*/, "");
       if (/\\p[1-9]/.test(raw) || /\\[kK][fo]?\d/.test(raw) || SONG_STYLE.test(style)
           || /^(fx|karaoke)/i.test(row.effect || "")) continue;
-      const plain = raw.replace(/\{[^}]*\}/g, "").replace(/\\[Nn]/g, "\n").replace(/\\h/g, " ")
-        .split("\n").map(part => part.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n");
+      let plain = raw.indexOf("{") < 0 ? raw : raw.replace(/\{[^}]*\}/g, "");
+      if (plain.indexOf("\\") >= 0) plain = plain.replace(/\\[Nn]/g, "\n").replace(/\\h/g, " ");
+      plain = plain.indexOf("\n") < 0 ? plain.replace(/\s+/g, " ").trim()
+        : plain.split("\n").map(part => part.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n");
       const start = seconds(row.start), end = seconds(row.end);
       if (plain.length < 2 && !/^[\p{L}\p{N}?!]$/u.test(plain)) continue;
       if (plain.length > 300 || !(end > start)) continue;

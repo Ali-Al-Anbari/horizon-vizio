@@ -1,11 +1,34 @@
 // Minimal XZ (single LZMA2 filter) decoder for subtitle attachments. Workers cannot compile
 // WebAssembly from bytes at runtime, and DecompressionStream has no XZ.
+const MAGIC = [0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00];
+const isStream = (input, at) => MAGIC.every((byte, i) => input[at + i] === byte);
+
 export function unxz(input, maxSize) {
-  const magic = [0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00];
-  if (input.length < 32 || magic.some((byte, i) => input[i] !== byte)) throw Error("invalid_xz");
-  const checkSize = [0, 4, 4, 4, 8, 8, 8, 16, 16, 16, 32, 32, 32, 64, 64, 64][input[7] & 15];
-  const out = { bytes: new Uint8Array(maxSize), size: 0 };
-  let pos = 12;
+  if (input.length < 32 || !isStream(input, 0)) throw Error("invalid_xz");
+  // Grown on demand: most subtitles are far below the ceiling.
+  const out = { bytes: new Uint8Array(Math.min(maxSize, Math.max(65536, input.length * 8))), size: 0, max: maxSize };
+  for (let at = 0; ;) {
+    at = stream(input, at, out);
+    while (at < input.length && input[at] === 0) at++; // stream padding
+    if (!isStream(input, at)) return out.bytes.subarray(0, out.size);
+  }
+}
+
+// Makes space for output up to `end`, keeping what is already decoded.
+function room(out, end) {
+  if (end > out.max) throw Error("too_large");
+  if (end > out.bytes.length) {
+    const next = new Uint8Array(Math.min(out.max, Math.max(end, out.bytes.length * 2)));
+    next.set(out.bytes.subarray(0, out.size));
+    out.bytes = next;
+  }
+  return out.bytes;
+}
+
+// Decodes one stream and returns the offset just past its footer.
+function stream(input, begin, out) {
+  const checkSize = [0, 4, 4, 4, 8, 8, 8, 16, 16, 16, 32, 32, 32, 64, 64, 64][input[begin + 7] & 15];
+  let pos = begin + 12;
   while (input[pos]) { // a zero header size marks the index: no more blocks
     const start = pos, headerSize = (input[pos] + 1) * 4, flags = input[pos + 1];
     if (flags & 3) throw Error("unsupported_xz");
@@ -17,17 +40,30 @@ export function unxz(input, maxSize) {
     pos += checkSize;
     if (pos >= input.length) throw Error("invalid_xz");
   }
-  return out.bytes.slice(0, out.size);
+  // Index: a zero byte, a record count, two sizes per record, padding, CRC32. Then a 12-byte footer.
+  let at = pos + 1;
+  const number = () => {
+    let value = 0, scale = 1, byte;
+    do { byte = input[at++]; value += (byte & 0x7f) * scale; scale *= 128; } while (byte & 0x80);
+    return value;
+  };
+  for (let records = number() * 2; records > 0 && at < input.length; records--) number();
+  while ((at - pos) % 4) at++;
+  return at + 16;
 }
 
 function lzma2(input, pos, out) {
-  const buf = out.bytes;
+  let buf = out.bytes;
   let size = out.size, dictStart = size;
   let lc = 0, lpMask = 0, pbMask = 0, probs = null, state = 0, rep0 = 0, rep1 = 0, rep2 = 0, rep3 = 0;
-  let code = 0, range = 0, at = 0;
+  let code = 0, range = 0, at = 0, limit = 0;
 
   function normalize() {
-    if (range < 0x1000000) { range = (range * 256) >>> 0; code = (code * 256 + (input[at++] || 0)) >>> 0; }
+    if (range < 0x1000000) {
+      // A chunk never needs bytes past its stated size; inventing them would expand damaged input.
+      if (at >= limit) throw Error("invalid_xz");
+      range = (range * 256) >>> 0; code = (code * 256 + input[at++]) >>> 0;
+    }
   }
   function bit(table, i) {
     const p = table[i], bound = (range >>> 11) * p;
@@ -69,7 +105,9 @@ function lzma2(input, pos, out) {
       if (control === 1) dictStart = size;
       const count = ((input[pos] << 8) | input[pos + 1]) + 1;
       pos += 2;
-      if (size + count > buf.length || pos + count > input.length) throw Error("too_large");
+      if (pos + count > input.length) throw Error("invalid_xz");
+      out.size = size;
+      buf = room(out, size + count);
       buf.set(input.subarray(pos, pos + count), size);
       size += count; pos += count;
       continue;
@@ -77,7 +115,8 @@ function lzma2(input, pos, out) {
     const end = size + (((control & 31) << 16) | (input[pos] << 8) | input[pos + 1]) + 1;
     const packed = ((input[pos + 2] << 8) | input[pos + 3]) + 1;
     pos += 4;
-    if (end > buf.length) throw Error("too_large");
+    out.size = size;
+    buf = room(out, end);
     const mode = (control - 0x80) >> 5;
     if (mode >= 2) {
       const props = input[pos++];
@@ -88,10 +127,11 @@ function lzma2(input, pos, out) {
     }
     if (mode >= 1) reset();
     if (mode === 3) dictStart = size;
-    if (!probs || pos + packed > input.length) throw Error("invalid_xz");
+    if (!probs || packed < 5 || input[pos] !== 0 || pos + packed > input.length) throw Error("invalid_xz");
     code = ((input[pos + 1] << 24) | (input[pos + 2] << 16) | (input[pos + 3] << 8) | input[pos + 4]) >>> 0;
     range = 0xffffffff;
     at = pos + 5;
+    limit = pos + packed;
     while (size < end) {
       const posState = (size - dictStart) & pbMask;
       if (!bit(probs.isMatch, (state << 4) + posState)) {

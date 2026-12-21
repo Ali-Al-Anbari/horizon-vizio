@@ -138,7 +138,7 @@ test("details and episode focus targets have safe space inside their clipping co
   assert.match(css, /\.episodes-view \.seasons\s*\{[^}]*padding: 16px 20px 18px/s);
   assert.match(css, /\.detail-information\s*\{[^}]*grid-template-columns: repeat\(2/s);
   assert.match(source, /revealInScroller\(element, seasonStrip, true, 14\)/);
-  assert.match(source, /revealInScroller\(element, episodeScroll, false, 18\)/);
+  assert.match(source, /revealInBoth\(element, episodeScroll, 18, 24\)/);
   assert.doesNotMatch(source, /scrollIntoView\(/);
 });
 

@@ -148,6 +148,7 @@
     var keyboardOpen = !finePointer || contentLibrary === "arabic";
     var historyReady = false, restoringHistory = false, historyBackPending = false, historyDepth = 0;
     var searchTimer = null, searchToken = 0, detailToken = 0, seasonToken = 0, activeAbort = null;
+    var episodeWindow = null; // { start, end } of the episodes attached for a very long season, else null
     var detailAbort = null, seasonAbort = null, nextEpisodeAbort = null, filterAbort = null, discoverAbort = null, recAbort = null;
     var HOME_DETAIL_CACHE_MAX = 100;
     var deferredSearchRestore = false;
@@ -473,9 +474,7 @@
       else if (target === "episodes") focus(get("episodes-back"));
       else focus(get("details-back"));
     }
-    function revealInScroller(element, scroller, horizontal, inset, leadingInset) {
-      if (!scroller) return;
-      var item = element.getBoundingClientRect(), bounds = scroller.getBoundingClientRect();
+    function revealAxis(item, bounds, scroller, horizontal, inset, leadingInset) {
       if (horizontal) {
         if (item.left < bounds.left + (leadingInset || inset))
           scroller.scrollLeft -= bounds.left + (leadingInset || inset) - item.left;
@@ -484,6 +483,22 @@
         if (item.top < bounds.top + inset) scroller.scrollTop -= bounds.top + inset - item.top;
         else if (item.bottom > bounds.bottom - inset) scroller.scrollTop += item.bottom - bounds.bottom + inset;
       }
+    }
+    function revealInScroller(element, scroller, horizontal, inset, leadingInset) {
+      if (!scroller) return;
+      revealAxis(element.getBoundingClientRect(), scroller.getBoundingClientRect(), scroller, horizontal, inset, leadingInset);
+    }
+    // One measurement serves both axes: scrolling along one never moves the item along the other.
+    function revealInBoth(element, scroller, verticalInset, horizontalInset) {
+      var item = element.getBoundingClientRect(), bounds = scroller.getBoundingClientRect();
+      revealAxis(item, bounds, scroller, false, verticalInset);
+      revealAxis(item, bounds, scroller, true, horizontalInset);
+    }
+    // Cards in the first row share an offsetTop; offsetTop ignores the focus scale, and the scan stops at the first wrap.
+    function episodeColumns(cards) {
+      var top = cards[0].offsetTop, count = 1;
+      while (count < cards.length && cards[count].offsetTop === top) count += 1;
+      return count;
     }
     function revealHomeSection(element) {
       var scroller = get("watch-rows-scroll"), section = element.closest(".watch-home-section");
@@ -597,8 +612,7 @@
       // Touch users scroll themselves; programmatic reveals would jump the page on every tap.
       else if (mobileUi) { /* no reveal */ }
       else if (episodeScroll) {
-        revealInScroller(element, episodeScroll, false, 18);
-        revealInScroller(element, episodeScroll, true, 24);
+        revealInBoth(element, episodeScroll, 18, 24);
       }
       var detailScroller = !mobileUi && element.closest("#detail-scroller");
       if (detailScroller && !seasonStrip) {
@@ -3927,12 +3941,17 @@
         state.episodes = Array.isArray(value.episodes) ? value.episodes : [];
         var list = get("episode-list");
         list.replaceChildren();
-        var historySnapshot = core.readHistory(local);
-        var frag = doc.createDocumentFragment ? doc.createDocumentFragment() : list;
-        state.episodes.forEach(function (ep) {
-          frag.appendChild(makeEpisodeCard(ep, number, historySnapshot));
-        });
-        if (frag !== list) list.appendChild(frag);
+        // A season of hundreds of episodes attaches a window around the episode to resume and grows it on demand.
+        episodeWindow = null;
+        var from = 0, to = state.episodes.length;
+        if (to > EPISODE_WINDOW_MIN && !mobileUi && contentLibrary !== "arabic") {
+          var anchor = pendingEpisodeFocus && pendingEpisodeFocus.season === number ? pendingEpisodeFocus.episode
+            : state.activeEpisodeTarget || 0;
+          from = Math.max(0, Math.min(episodeIndex(Number(anchor)) - EPISODE_WINDOW_LEAD, to - EPISODE_WINDOW_SPAN));
+          to = Math.min(to, from + EPISODE_WINDOW_SPAN);
+          episodeWindow = { start: from, end: to };
+        }
+        addEpisodeCards(list, from, to, false);
         text("episode-status", state.episodes.length ? "" : "No aired episodes returned for this season.");
         renderActions();
         var primary = get("detail-actions").querySelector(".detail-primary");
@@ -3961,6 +3980,41 @@
         text("episode-status", "Episodes unavailable. Select the season to retry.");
       });
       saveView();
+    }
+    var EPISODE_WINDOW_MIN = 60, EPISODE_WINDOW_SPAN = 40, EPISODE_WINDOW_LEAD = 12, EPISODE_WINDOW_CHUNK = 30,
+      EPISODE_WINDOW_EDGE = 8;
+    function episodeIndex(number) {
+      for (var i = 0; i < state.episodes.length; i += 1) if (state.episodes[i].number === number) return i;
+      return 0;
+    }
+    function addEpisodeCards(list, from, to, atStart) {
+      var snapshot = core.readHistory(local), frag = doc.createDocumentFragment();
+      for (var i = from; i < to; i += 1) frag.appendChild(makeEpisodeCard(state.episodes[i], state.season, snapshot));
+      if (atStart) list.insertBefore(frag, list.firstChild); else list.appendChild(frag);
+    }
+    // Attach the next (or previous) chunk of a windowed season. Cards stay attached once added.
+    function growEpisodeWindow(forward) {
+      var list = get("episode-list"), win = episodeWindow;
+      if (!win || !list) return false;
+      if (forward) {
+        if (win.end >= state.episodes.length) return false;
+        var to = Math.min(state.episodes.length, win.end + EPISODE_WINDOW_CHUNK);
+        addEpisodeCards(list, win.end, to, false);
+        win.end = to;
+      } else {
+        if (win.start <= 0) return false;
+        var from = Math.max(0, win.start - EPISODE_WINDOW_CHUNK), width = list.scrollWidth;
+        addEpisodeCards(list, from, win.start, true);
+        win.start = from;
+        list.scrollLeft += list.scrollWidth - width; // the cards on screen do not move
+      }
+      return true;
+    }
+    function growEpisodeWindowToScroll() {
+      var list = get("episode-list");
+      if (!episodeWindow || !list) return;
+      if (list.scrollLeft + list.clientWidth > list.scrollWidth - list.clientWidth) growEpisodeWindow(true);
+      if (list.scrollLeft < list.clientWidth) growEpisodeWindow(false);
     }
     function makeEpisodeCard(ep, seasonNumber, historySnapshot) {
       var card = button("", function () { launchEpisode(seasonNumber, ep.number); }, "episode-play");
@@ -4541,9 +4595,6 @@
         var seasonDropdown = get("seasons-dropdown");
         var seasonIndex = seasonButtons.indexOf(current), playIndex = plays.indexOf(current), recIndex = recs.indexOf(current);
         var offset = key === "ArrowRight" ? 1 : -1;
-        var columns = plays.filter(function (item) {
-          return plays.length && Math.abs(item.getBoundingClientRect().top - plays[0].getBoundingClientRect().top) < 2;
-        }).length || 3;
 
         if (current === get("details-back")) {
           if (key === "ArrowDown") focus(actions[0] || credits);
@@ -4626,22 +4677,27 @@
               focus(recs[0]);
               revealInScroller(recs[0], get("detail-rec-list"), true, 24);
             } else {
+              var columns = episodeColumns(plays);
               var nextRow = Math.floor(playIndex / columns) + 1;
               if (nextRow * columns < plays.length) focus(plays[Math.min(nextRow * columns + playIndex % columns, plays.length - 1)]);
             }
           } else if (key === "ArrowRight") {
+            if (playIndex > plays.length - EPISODE_WINDOW_EDGE && growEpisodeWindow(true))
+              plays = Array.from(get("episode-list").querySelectorAll(".episode-play"));
             if (playIndex < plays.length - 1) {
               var nextCard = plays[playIndex + 1];
               focus(nextCard);
-              revealInScroller(nextCard, get("episode-list"), true, 24);
               if (nextCard.episodeData) updateFocusedEpisodeInfo(nextCard.episodeData, Number(nextCard.dataset.season));
               state.lastFocusedEpisodeCard = nextCard;
             }
           } else if (key === "ArrowLeft") {
+            if (playIndex < EPISODE_WINDOW_EDGE && growEpisodeWindow(false)) {
+              plays = Array.from(get("episode-list").querySelectorAll(".episode-play"));
+              playIndex = plays.indexOf(current);
+            }
             if (playIndex > 0) {
               var prevCard = plays[playIndex - 1];
               focus(prevCard);
-              revealInScroller(prevCard, get("episode-list"), true, 24);
               if (prevCard.episodeData) updateFocusedEpisodeInfo(prevCard.episodeData, Number(prevCard.dataset.season));
               state.lastFocusedEpisodeCard = prevCard;
             } else {
@@ -5157,6 +5213,8 @@
       if (state.view === "watch" && doc.activeElement.dataset.homeGroup)
         syncActiveHomeHeading(doc.activeElement, true);
     });
+    // Touch and pointer scrolling brings more of a windowed season into the list.
+    get("episode-list").addEventListener("scroll", growEpisodeWindowToScroll);
     get("watch-rows-scroll").addEventListener("wheel", function (event) {
       if (state.view !== "watch" || event.ctrlKey || event.metaKey
           || event.target.closest("#watch-filter-menu")) return;

@@ -115,7 +115,7 @@ function fixtureResolver() {
 function setup({ search = "?sub=on", adapter = null, animationFrame = true, episodeResolver = fixtureResolver(),
   desktop = false, fullscreenOutcome = "allow", progressStorage = null, subtitleFetch = null, sessionFetch = null,
   subtitleSessionStorage = null, referrer = "", audioSession = null, userAgent = "iPhone", coarse = false,
-  anime = null } = {}) {
+  anime = null, maxTouchPoints } = {}) {
   const nodes = new Map();
   const documentEvents = {};
   const windowEvents = {};
@@ -209,7 +209,7 @@ function setup({ search = "?sub=on", adapter = null, animationFrame = true, epis
   };
   if (sessionFetch) window.fetch = sessionFetch;
   if (audioSession) {
-    window.navigator = { userAgent, audioSession };
+    window.navigator = { userAgent, audioSession, maxTouchPoints };
     window.matchMedia = query => ({ matches: coarse && query === "(pointer: coarse)" });
   }
   if (animationFrame) {
@@ -4361,4 +4361,13 @@ test("a phone without element fullscreen shows no dead Fullscreen button", () =>
   assert.equal(open({ audioSession: {}, fullscreenOutcome: "unsupported" }).hidden, true);
   assert.equal(open({ audioSession: {} }).hidden, false);
   assert.equal(open({ desktop: true, fullscreenOutcome: "unsupported" }).disabled, true, "desktop keeps the explanation");
+});
+
+test("Android televisions keep the remote interface in the player; Android phones get touch", () => {
+  const touch = (userAgent, maxTouchPoints) => setup({ search: "?type=movie&id=550&provider=vidbolt&from=search",
+    audioSession: {}, userAgent, maxTouchPoints }).get("player-shell").classList.contains("watch-touch");
+  assert.equal(touch("Mozilla/5.0 (Linux; Android 12; SHIELD Android TV)", 0), false);
+  assert.equal(touch("Mozilla/5.0 (Linux; Android 12; Mi Box)", 0), false);
+  assert.equal(touch("Mozilla/5.0 (Linux; Android 11; Google TV)", 1), false);
+  assert.equal(touch("Mozilla/5.0 (Linux; Android 14; Pixel 9)", 5), true);
 });

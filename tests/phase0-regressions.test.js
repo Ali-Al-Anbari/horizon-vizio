@@ -200,9 +200,10 @@ test("F-09: plain element arguments still work", () => {
 // ---- F-15 LG platform detection / F-28 renderDiag ------------------------------------------
 test("F-15: desktopWatch excludes the same TV runtimes as touchWatch", () => {
   const overlay = read("video-lab/player-overlay.js");
-  const tv = "Vizio|SmartCast|Web0S|webOS|SmartTV|NetCast|Tizen";
-  assert.ok(overlay.includes("!/" + tv + "/i.test(playerUa);"), "desktopWatch regex");
-  assert.ok(overlay.includes("!/" + tv + "/i.test(playerUa)\n"), "touchWatch regex");
+  assert.ok(overlay.includes("/Vizio|SmartCast|Web0S|webOS|SmartTV|NetCast|Tizen|Android ?TV|Google ?TV/i.test(playerUa);"),
+    "one TV pattern");
+  assert.ok(overlay.includes("var touchWatch = route.fromSearch && !televisionUa"), "touchWatch uses it");
+  assert.ok(overlay.includes("&& !televisionUa;"), "desktopWatch uses it");
 });
 
 test("F-28: lg-webos-adapter no longer calls the undefined renderDiag()", () => {

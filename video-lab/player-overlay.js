@@ -123,12 +123,15 @@
     if (route.fromSearch) get("player-shell").classList.add("watch-player");
     var playerUa = root.navigator && root.navigator.userAgent || "";
     // Horizon Watch on phones/tablets: tap controls instead of remote capture. TVs keep their path.
-    var touchWatch = route.fromSearch && !/Vizio|SmartCast|Web0S|webOS|SmartTV|NetCast|Tizen/i.test(playerUa)
-      && (/iPhone|iPad|iPod|Android/i.test(playerUa) || !!(clock.matchMedia && clock.matchMedia("(pointer: coarse)").matches
-        && !clock.matchMedia("(pointer: fine)").matches));
+    var televisionUa = /Vizio|SmartCast|Web0S|webOS|SmartTV|NetCast|Tizen|Android ?TV|Google ?TV/i.test(playerUa);
+    // As in Watch's mobile.js: an Android box naming only its model has no touch screen.
+    var touchWatch = route.fromSearch && !televisionUa
+      && (/iPhone|iPad|iPod/i.test(playerUa) || /Android/i.test(playerUa) && root.navigator.maxTouchPoints !== 0
+        || !!(clock.matchMedia && clock.matchMedia("(pointer: coarse)").matches
+          && !clock.matchMedia("(pointer: fine)").matches));
     var desktopWatch = touchWatch || route.fromSearch && !!(clock.matchMedia
       && (clock.matchMedia("(pointer: fine)").matches || clock.matchMedia("(any-pointer: fine)").matches))
-      && !/Vizio|SmartCast|Web0S|webOS|SmartTV|NetCast|Tizen/i.test(playerUa);
+      && !televisionUa;
     var playerShell = get("player-shell");
     var desktopFullscreenButton = get("watch-fullscreen");
     var fullscreenWasActive = false;

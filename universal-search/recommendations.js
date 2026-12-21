@@ -67,6 +67,7 @@
         || progress.position / progress.duration >= TASTE_WEIGHTS.minimumFraction);
   }
   function signals(history, feedback, now) {
+    if (!Number.isFinite(now)) now = Date.now();
     var byKey = {};
     (Array.isArray(history) ? history : []).forEach(function (row) {
       var identity = row && key(row.type, row.id);
@@ -491,7 +492,7 @@
     var history = core.readHistory(storage), feedback = readFeedback(storage);
     var seeds = seedQuery(history, feedback, now), avoids = avoidQuery(feedback);
     // Candidate lists depend on positive seeds. A changed Dislike reranks locally without refetching them.
-    var cacheKey = seeds, cached = candidateCache.get(cacheKey), payload;
+    var cacheKey = seeds, cached = candidateCache.get(cacheKey), payload, failed = false;
     if (cached && now - cached.at < CACHE_MS) payload = cached.payload;
     else {
       try {
@@ -504,6 +505,7 @@
         candidateCache.set(cacheKey, { at: now, payload: payload });
       } catch (_error) {
         var last = Array.from(candidateCache.values()).pop();
+        failed = !cached && !last;
         payload = cached ? cached.payload : last ? last.payload : { seeds: [], candidates: [] };
       }
     }
@@ -512,7 +514,7 @@
     if (seedQuery(currentHistory, currentFeedback, now) !== seeds) {
       return loadBundle(storage, fetcher, options);
     }
-    return { payload: payload, results: rank(currentHistory, currentFeedback, payload, options) };
+    return { payload: payload, failed: failed, results: rank(currentHistory, currentFeedback, payload, options) };
   }
   async function load(storage, fetcher, options) {
     return (await loadBundle(storage, fetcher, options)).results;

@@ -463,7 +463,12 @@
     }
     if (filters.genre && Array.isArray(candidate.genreIds)) {
       var requiredGenre = Number(filters.genre);
-      if (!candidate.genreIds.includes(requiredGenre)) return false;
+      // Discover offers Movie genre ids; TV candidates use TV ids (generic Drama only matches Drama).
+      var acceptable = [requiredGenre];
+      if (candidate.type === "tv") (MOVIE_TO_TV_GENRES[requiredGenre] || []).forEach(function (g) {
+        if (g !== 18 || requiredGenre === 18) acceptable.push(g);
+      });
+      if (!candidate.genreIds.some(function (g) { return acceptable.indexOf(g) >= 0; })) return false;
     }
     if (filters.rating) {
       if (!candidate.rating || candidate.rating.toUpperCase() !== filters.rating.toUpperCase()) return false;

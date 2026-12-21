@@ -291,13 +291,14 @@
       return typeof root.AbortController === "function" ? new root.AbortController() : { abort: function () {} };
     }
 
-    function readAvailability(path) {
+    // The catalog lookup is paired-session gated, so it sends the same-origin cookie; the flag probe stays anonymous.
+    function readAvailability(path, credentials) {
       var controller = relayAbortController();
       return new Promise(function (resolve) {
         var timer = setTimeout(function () { resolve(null); controller.abort(); }, 9000);
         function finish(reply) { clearTimeout(timer); resolve(reply); }
         Promise.resolve().then(function () {
-          var opts = { cache: "no-store", credentials: "omit", redirect: "error" };
+          var opts = { cache: "no-store", credentials: credentials || "omit", redirect: "error" };
           if (controller && controller.signal) opts.signal = controller.signal;
           return root.fetch(path, opts);
         }).then(function (response) { return response.ok ? response.json() : null; })
@@ -332,7 +333,7 @@
       var entry = { until: 0, available: false, retryable: false };
       relayChecks.set(id, entry);
       var path = "/api/arabic/relay-catalog?id=" + encodeURIComponent(id);
-      function lookup() { return readAvailability(path); }
+      function lookup() { return readAvailability(path, "same-origin"); }
       function retryable(reply) { return !reply || reply.retryable === true; }
       entry.pending = lookup()
         .then(function (reply) { return retryable(reply) ? lookup() : reply; })
@@ -908,7 +909,6 @@
           try { element.currentTime = startSec; startPosition = startSec; } catch (_e) {}
         }
         updateTimeBar(element.currentTime || 0, element.duration || sess.durationSec);
-        renderDiag();
       });
       element.addEventListener("play", function () {
         if (!active()) return;
@@ -917,7 +917,6 @@
         updatePlayPauseVisual(true);
         chrome.classList.remove("is-quick-pause");
         resetIdle();
-        renderDiag();
       });
       element.addEventListener("playing", function () {
         if (!active()) return;

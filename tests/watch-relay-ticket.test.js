@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createHash } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { api } from "../universal-search-worker.js";
@@ -43,9 +44,14 @@ test("Watch accepts only bounded asset IDs and exposes a same-asset catalog bool
   const { env } = fixture();
   const path = ORIGIN + "/api/arabic/relay-catalog?id=";
   const asset = "movie-1316421";
-  assert.equal((await api(new Request(path + "https://example.test"), env, { fetch: forbiddenFetch })).status, 400);
-  assert.equal((await api(new Request(path + asset + "%0A"), env, { fetch: forbiddenFetch })).status, 400);
-  const good = await api(new Request(path + asset), env, { fetch: async (url, init) => {
+  const paired = url => new Request(url, { headers: { Cookie: cookie } });
+  assert.equal((await api(paired(path + "https://example.test"), env, { fetch: forbiddenFetch })).status, 400);
+  assert.equal((await api(paired(path + asset + "%0A"), env, { fetch: forbiddenFetch })).status, 400);
+  // Anonymous callers must not reach Oracle with the issuer secret.
+  assert.equal((await api(new Request(path + asset), env, { fetch: forbiddenFetch })).status, 401);
+  assert.equal((await api(new Request(path + asset, { headers: { Cookie: "__Host-horizon_session=invalid" } }), env,
+    { fetch: forbiddenFetch })).status, 401);
+  const good = await api(paired(path + asset), env, { fetch: async (url, init) => {
     const target = new URL(url);
     assert.equal(target.pathname, "/catalog");
     assert.equal(target.searchParams.get("id"), asset);
@@ -54,7 +60,7 @@ test("Watch accepts only bounded asset IDs and exposes a same-asset catalog bool
     return Response.json({ available: true, episodeId: asset, url: "private" });
   } });
   assert.deepEqual(await good.json(), { available: true });
-  const wrong = await api(new Request(path + asset), env, { fetch: async () =>
+  const wrong = await api(paired(path + asset), env, { fetch: async () =>
     Response.json({ available: true, episodeId: EP }) });
   assert.deepEqual(await wrong.json(), { available: false });
   const unauthenticated = await api(request({ episodeId: asset }, { Cookie: "" }), env, { fetch: forbiddenFetch });
@@ -86,7 +92,7 @@ test("Watch exposes only non-cacheable relay availability to an unauthenticated 
 
 test("Watch marks catalog transport failures as retryable and keeps explicit misses definitive", async t => {
   const { env } = fixture();
-  const catalog = () => new Request(ORIGIN + "/api/arabic/relay-catalog?id=movie-1316416");
+  const catalog = () => new Request(ORIGIN + "/api/arabic/relay-catalog?id=movie-1316416", { headers: { Cookie: cookie } });
   for (const status of [401, 403, 404, 429, 500, 502]) {
     const response = await api(catalog(), env, { fetch: async () => new Response(null, { status }) });
     assert.deepEqual(await response.json(), status >= 500 ? { available: false, retryable: true } : { available: false });
@@ -95,6 +101,7 @@ test("Watch marks catalog transport failures as retryable and keeps explicit mis
   const lookup = api(catalog(), env, { fetch: (_url, { signal }) => new Promise((_resolve, reject) => {
     signal.addEventListener("abort", () => reject(signal.reason), { once: true });
   }) });
+  await sleep(30); // let the pairing lookup finish and arm the deadline
   t.mock.timers.tick(7500);
   assert.deepEqual(await (await lookup).json(), { available: false, retryable: true });
 });

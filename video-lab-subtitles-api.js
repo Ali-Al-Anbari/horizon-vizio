@@ -255,6 +255,11 @@ async function animeIdentity(env, origin, target) {
   } catch (_error) { return null; }
 }
 
+function remember(address, body) {
+  if (memory.size >= 16) memory.delete(memory.keys().next().value);
+  memory.set(address, { body, expires: Date.now() + 3600000 });
+}
+
 export async function subtitleApi(request, env, authorized, fetchUpstream = fetch, cache = globalThis.caches?.default) {
   const url = new URL(request.url);
   if (request.method !== "GET") return json(405, "method_not_allowed");
@@ -262,13 +267,17 @@ export async function subtitleApi(request, env, authorized, fetchUpstream = fetc
   if (!target) return json(400, "invalid_identity");
   if (!authorized) return json(403, "not_authorized");
   const off = new Set(String(env.SUBTITLE_SOURCES_OFF || "").toLowerCase().split(",").map(s => s.trim()));
-  const anime = await animeIdentity(env, url.origin, target);
-  const order = anime ? ["tsukihime", "subdl", "opensubtitles"] : ["subdl", "subvault", "opensubtitles"];
-  // What this title can use as configured: the player's source selector offers exactly these.
-  const usable = order.filter(name => !off.has(name)
-    && (name === "subdl" ? !!env.SUBDL_API_KEY : name === "opensubtitles" ? !!env.TMDB_TOKEN
-      : name === "subvault" ? target.type === "tv" && !!(target.tvdb || env.TMDB_TOKEN) : true));
-  if (target.list) return new Response(JSON.stringify({ sources: usable }), { headers: {
+  // Anime detection reads a shard from ASSETS, so it runs only when the cache cannot answer.
+  const plan = async () => {
+    const anime = await animeIdentity(env, url.origin, target);
+    const order = anime ? ["tsukihime", "subdl", "opensubtitles"] : ["subdl", "subvault", "opensubtitles"];
+    // What this title can use as configured: the player's source selector offers exactly these.
+    const usable = order.filter(name => !off.has(name)
+      && (name === "subdl" ? !!env.SUBDL_API_KEY : name === "opensubtitles" ? !!env.TMDB_TOKEN
+        : name === "subvault" ? target.type === "tv" && !!(target.tvdb || env.TMDB_TOKEN) : true));
+    return { anime, order, usable };
+  };
+  if (target.list) return new Response(JSON.stringify({ sources: (await plan()).usable }), { headers: {
     "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" } });
   // The settings take part in the key so turning a source or credential on or off is not masked by the cache.
@@ -282,9 +291,10 @@ export async function subtitleApi(request, env, authorized, fetchUpstream = fetc
   try { cached = await cache?.match(key); } catch (_error) { /* Cache API unavailable under Access. */ }
   if (cached) {
     const body = await cached.text();
-    memory.set(key.url, { body, expires: Date.now() + 3600000 });
+    remember(key.url, body);
     return subtitleResponse(body);
   }
+  const { anime, order, usable } = await plan();
 
   async function bytes(address, max, headers) {
     const response = await fetchUpstream(address, { redirect: "manual", signal: AbortSignal.timeout(6000),
@@ -330,8 +340,7 @@ export async function subtitleApi(request, env, authorized, fetchUpstream = fetc
       const body = JSON.stringify({ language: "en", format: /^WEBVTT/.test(text) ? "vtt" : "srt",
         text, release: found.release, source: name === "subdl" ? "SubDL" : SOURCES[name].label,
         ref: found.ref + "," + same });
-      if (memory.size >= 16) memory.delete(memory.keys().next().value);
-      memory.set(key.url, { body, expires: Date.now() + 3600000 });
+      remember(key.url, body);
       if (cache) {
         const stored = subtitleResponse(body);
         stored.headers.set("Cache-Control", "public, max-age=3600");

@@ -14,7 +14,7 @@ const targets = {
   "video-lab": { config: "wrangler.video-lab-preview.jsonc",
     name: "horizon-video-lab-preview", main: "./video-lab-preview-worker.js",
     assets: "./video-lab", routes: ["/media/*", "/api/*"],
-    secrets: ["TEAM_DOMAIN", "ACCESS_AUD", "OWNER_EMAIL", "PLAYER_BRIDGE_TOKEN", "SUBDL_API_KEY"],
+    secrets: ["TEAM_DOMAIN", "ACCESS_AUD", "OWNER_EMAIL", "PLAYER_BRIDGE_TOKEN", "SUBDL_API_KEY", "TMDB_TOKEN"],
     page: "/player-overlay.html", marker: "player-frame" },
 };
 

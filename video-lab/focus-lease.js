@@ -9,6 +9,8 @@
     var active = false;
     var deadline = 0;
 
+    // The overlay replaces #player-frame on provider reloads, so accept a getter.
+    function liveFrame() { return typeof frame === "function" ? frame() : frame; }
     function now() {
       return clock.performance && typeof clock.performance.now === "function"
         ? clock.performance.now() : Date.now();
@@ -28,7 +30,7 @@
       if (!active) return false;
       clearTimers();
       active = false;
-      frame.tabIndex = -1;
+      liveFrame().tabIndex = -1;
       var visibleTarget = recoveryTarget();
       focus(visibleTarget);
       onRestore(reason, Math.max(0, Math.round(now() - deadline)), doc.activeElement === visibleTarget);
@@ -45,16 +47,17 @@
       clearTimers();
       active = true;
       deadline = now() + duration;
-      frame.tabIndex = 0;
+      var current = liveFrame();
+      current.tabIndex = 0;
       timeout = clock.setTimeout(function () { restore("timeout"); }, duration);
-      try { focus(frame); }
+      try { focus(current); }
       catch (_error) { restore("focus_error"); return false; }
       return true;
     }
     function dispose() {
       clearTimers();
       active = false;
-      frame.tabIndex = -1;
+      liveFrame().tabIndex = -1;
     }
     return {
       begin: begin, restore: restore, dispose: dispose,

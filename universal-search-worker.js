@@ -89,6 +89,29 @@ function vectorCosineSimilarity(a, b) {
   return Math.min(1, Math.max(0, sim));
 }
 
+function timingSafeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  return diff === 0;
+}
+
+// Workers AI spend guard. shortcut: isolate-local, so it bounds each isolate rather than the
+// fleet; pair it with a Cloudflare WAF rate-limit rule on /api/discover-similar.
+const AI_WINDOW_MS = 10 * 60 * 1000, AI_PER_IP = 40, AI_PER_ISOLATE = 600;
+const aiBuckets = new Map();
+let aiGlobal = { at: 0, count: 0 };
+function aiBudgetExceeded(request, now) {
+  if (now - aiGlobal.at > AI_WINDOW_MS) aiGlobal = { at: now, count: 0 };
+  const key = request.headers.get("cf-connecting-ip") || "local";
+  const previous = aiBuckets.get(key);
+  const bucket = previous && now - previous.at < AI_WINDOW_MS ? previous : { at: now, count: 0 };
+  aiBuckets.delete(key); aiBuckets.set(key, bucket); // keep insertion order = recency
+  if (aiBuckets.size > 1000) aiBuckets.delete(aiBuckets.keys().next().value);
+  bucket.count += 1; aiGlobal.count += 1;
+  return bucket.count > AI_PER_IP || aiGlobal.count > AI_PER_ISOLATE;
+}
+
 function resolveAiMode(env, url, request, options = {}) {
   const configured = String(env?.AI_RECOMMENDATIONS_MODE || "off").toLowerCase().trim();
   const serverMode = ["on", "shadow", "off"].includes(configured) ? configured : "off";
@@ -108,7 +131,7 @@ function resolveAiMode(env, url, request, options = {}) {
 
   // Check if caller provides an authorized operator secret
   const authHeader = request?.headers ? request.headers.get("x-horizon-ai-auth") : null;
-  const isAuthorized = Boolean(env?.AI_OVERRIDE_SECRET && authHeader && authHeader === env.AI_OVERRIDE_SECRET);
+  const isAuthorized = Boolean(env?.AI_OVERRIDE_SECRET && authHeader && timingSafeEqual(authHeader, env.AI_OVERRIDE_SECRET));
 
   if (isAuthorized) return requestedMode;
 
@@ -952,8 +975,9 @@ function limited(request, now) {
   const key = request.headers.get("cf-connecting-ip") || "local";
   const previous = buckets.get(key);
   const bucket = previous && now - previous.at < 10000 ? previous : { at: now, count: 0 };
-  bucket.count += 1; buckets.set(key, bucket);
-  if (buckets.size > 1000) buckets.clear();
+  bucket.count += 1; buckets.delete(key); buckets.set(key, bucket); // re-insert so eviction is least-recently-used
+  // Evict the oldest bucket only; clearing everything would reset every abuser's count.
+  if (buckets.size > 1000) buckets.delete(buckets.keys().next().value);
   return bucket.count > 30;
 }
 export async function api(request, env, options = {}) {
@@ -990,8 +1014,11 @@ export async function api(request, env, options = {}) {
     const target = url.searchParams.get("target") || "same";
     if (!TYPES.has(type) || !id || !["same", "movie", "tv", "both"].includes(target))
       return json(400, { error: "invalid_query" });
-    const effectiveAiMode = resolveAiMode(env, url, request, options);
+    let effectiveAiMode = resolveAiMode(env, url, request, options);
     if (!effectiveAiMode) return json(400, { error: "invalid_query" });
+    // Unauthenticated callers get plain (non-AI) ranking once their AI budget is spent.
+    const operator = timingSafeEqual(request.headers.get("x-horizon-ai-auth"), env.AI_OVERRIDE_SECRET);
+    if (effectiveAiMode !== "off" && !operator && !options.aiMode && aiBudgetExceeded(request, Date.now())) effectiveAiMode = "off";
     const avoidParam = url.searchParams.get("avoid");
     const avoids = avoidParam ? recommendationSeeds(avoidParam) : [];
     if (avoidParam && !avoids) return json(400, { error: "invalid_query" });

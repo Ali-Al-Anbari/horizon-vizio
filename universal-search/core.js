@@ -23,6 +23,7 @@
   var BROWSED_SEASONS_KEY = "horizon-watch-browsed-seasons-v1";
   var EPISODE_CATALOG_KEY = "horizon-watch-episode-catalog-v1";
   var HIDDEN_CONTINUE_KEY = "horizon-watch-hidden-continue-v1";
+  var CHECKPOINT_ACCESS_KEY = "horizon-watch-checkpoint-access-v1";
   var HISTORY_BACKUP_KEY = "horizon-universal-search-history-backup-v1";
   var HISTORY_DELETIONS_KEY = "horizon-watch-history-deletions-v1";
   var ACTIVE_EPISODES_KEY = "horizon-watch-active-episodes-v1";
@@ -140,7 +141,43 @@
     catch (_error) { /* Vizio storage may be unavailable; current session still works. */ }
     return rows;
   }
-  function clearHistory(storage, optSection) { backupHistory(storage);
+  // Deleting history must not leave the deleted titles behind in the migration backup,
+  // the checkpoint tokens, or the browse caches. Tombstones stay: they only hold ids and
+  // stop a deleted row from being re-imported.
+  function dropKey(storage, key) {
+    try { if (typeof storage.removeItem === "function") storage.removeItem(key); else storage.setItem(key, ""); }
+    catch (_error) {}
+  }
+  function editKey(storage, key, edit) {
+    try { var data = JSON.parse(storage.getItem(key) || "null");
+      if (data && typeof data === "object") { var next = edit(data); storage.setItem(key, JSON.stringify(next === undefined ? data : next)); }
+    } catch (_error) {}
+  }
+  // scope: null = the whole section was cleared; {type, id} = one title removed; undefined = one episode (backup only).
+  function purgeHistoryTraces(storage, section, scope) {
+    dropKey(storage, HISTORY_BACKUP_KEY);
+    var english = section !== "arabic";
+    if (scope === undefined) return;
+    if (scope === null && english)
+      [BROWSED_SEASONS_KEY, EPISODE_CATALOG_KEY, CHECKPOINT_ACCESS_KEY].forEach(function (key) { dropKey(storage, key); });
+    else if (scope && english) {
+      var asset = scope.type + ":" + scope.id;
+      if (scope.type === "tv") [BROWSED_SEASONS_KEY, EPISODE_CATALOG_KEY].forEach(function (key) {
+        editKey(storage, key, function (data) { if (data.shows) delete data.shows[String(scope.id)]; });
+      });
+      editKey(storage, CHECKPOINT_ACCESS_KEY, function (items) {
+        return Array.isArray(items) ? items.filter(function (item) { return !item || item.asset !== asset; }) : undefined;
+      });
+    }
+    editKey(storage, HIDDEN_CONTINUE_KEY, function (data) {
+      Object.keys(data.items || {}).forEach(function (key) {
+        var mine = key.indexOf("arabic:") === 0 ? !english : english;
+        if (mine && (scope === null || key.replace(/^(english|arabic):/, "") === scope.type + ":" + scope.id)) delete data.items[key];
+      });
+    });
+  }
+  function clearHistory(storage, optSection) {
+    purgeHistoryTraces(storage, resolveSection(storage, optSection) || "english", null);
     try { var deleted = historyDeletions(storage), sm = sectionsMod();
       if (sm) {
         var sec = resolveSection(storage, optSection);
@@ -225,7 +262,7 @@
       var sec = resolveSection(storage, optSection);
       var res = sm.deleteSectionRows(readAllHistory(storage), sec, type, id, season, episode, allTitle);
       if (!res.removed.length) return false;
-      backupHistory(storage);
+      purgeHistoryTraces(storage, sec, allTitle ? { type: type, id: id } : undefined);
       try {
         var deleted = historyDeletions(storage);
         res.removed.forEach(function (row) { deleted[historyKey(row, sec)] = Date.now(); });
@@ -238,7 +275,7 @@
     var rows = readHistory(storage), kept = rows.filter(function (row) { return row.type !== type || row.id !== id
       || !allTitle && row.type === "tv" && (row.season !== season || row.episode !== episode); });
     if (kept.length === rows.length) return false;
-    backupHistory(storage);
+    purgeHistoryTraces(storage, "english", allTitle ? { type: type, id: id } : undefined);
     try { var deleted = historyDeletions(storage);
       rows.filter(function (row) { return kept.indexOf(row) < 0; }).forEach(function (row) {
         deleted[historyKey(row)] = Date.now();
@@ -861,7 +898,7 @@
     CONTROL_SHADING_DEFAULT: CONTROL_SHADING_DEFAULT, CONTROL_SHADING_OPTIONS: CONTROL_SHADING_OPTIONS,
     STATE_KEY: STATE_KEY,
     HANDOFF_KEY: HANDOFF_KEY, BROWSED_SEASONS_KEY: BROWSED_SEASONS_KEY, EPISODE_CATALOG_KEY: EPISODE_CATALOG_KEY,
-    HIDDEN_CONTINUE_KEY: HIDDEN_CONTINUE_KEY, HISTORY_BACKUP_KEY: HISTORY_BACKUP_KEY,
+    HIDDEN_CONTINUE_KEY: HIDDEN_CONTINUE_KEY, CHECKPOINT_ACCESS_KEY: CHECKPOINT_ACCESS_KEY, HISTORY_BACKUP_KEY: HISTORY_BACKUP_KEY,
     HISTORY_DELETIONS_KEY: HISTORY_DELETIONS_KEY, ACTIVE_EPISODES_KEY: ACTIVE_EPISODES_KEY,
     readActiveEpisode: readActiveEpisode, writeActiveEpisode: writeActiveEpisode,
     readBrowsedSeason: readBrowsedSeason, writeBrowsedSeason: writeBrowsedSeason,

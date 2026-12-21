@@ -126,7 +126,7 @@
         && !clock.matchMedia("(pointer: fine)").matches));
     var desktopWatch = touchWatch || route.fromSearch && !!(clock.matchMedia
       && (clock.matchMedia("(pointer: fine)").matches || clock.matchMedia("(any-pointer: fine)").matches))
-      && !/Vizio|SmartCast/i.test(playerUa);
+      && !/Vizio|SmartCast|Web0S|webOS|SmartTV|NetCast|Tizen/i.test(playerUa);
     var playerShell = get("player-shell");
     var desktopFullscreenButton = get("watch-fullscreen");
     var fullscreenWasActive = false;
@@ -303,7 +303,7 @@
           || position <= 0 || position > duration + 2) return null;
       // Watch bookmarks require a credible feature/episode timeline. VidBolt
       // has no content ID, so short pre-roll and preview clocks are excluded.
-      if (checkpointSync && duration < (isMovie ? 1200 : 600)) return null;
+      if (route.fromSearch && duration < (isMovie ? 1200 : 600)) return null;
       var stamp = Date.now();
       if (!force && stamp - progressLastWriteAt < 15000) {
         if (checkpointSync) checkpointSync.flush(false);
@@ -2008,7 +2008,7 @@
       resetIdle();
       if (hideAfterCommand) { hideAfterCommand = false; hideControls(); }
     }
-    var lease = root.HorizonFocusLease.create(frame, function () { return controls[selected]; }, doc, clock, restoreFromCommand);
+    var lease = root.HorizonFocusLease.create(function () { return frame; }, function () { return controls[selected]; }, doc, clock, restoreFromCommand);
 
     function batchMessage(batch) {
       var direction = (batch.command === "seek_forward" ? "+" : "−") + batch.label;

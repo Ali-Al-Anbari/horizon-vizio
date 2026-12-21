@@ -56,7 +56,9 @@ export async function watchCheckpointApi(request, env, now = Date.now()) {
     headers["Access-Control-Max-Age"] = "3600";
     return new Response(null, { status: 204, headers });
   }
-  if (request.method !== "POST" || !browserWriteAllowed(request, write ? PLAYER : WATCH, ACTION)) return json(403, {});
+  // Phones play through same-origin /lab/, so their writes carry the Watch origin.
+  const allowedOrigin = write && source !== WATCH ? PLAYER : WATCH;
+  if (request.method !== "POST" || !browserWriteAllowed(request, allowedOrigin, ACTION)) return json(403, {});
   if (!env.LAUNCH_QUEUE) return json(503, {});
   let data;
   try { data = await smallJson(request, 12000); } catch { return json(400, {}); }

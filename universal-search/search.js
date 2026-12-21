@@ -242,7 +242,7 @@
         return saved;
       } catch (_error) { return false; }
     }
-    var checkpointKey = "horizon-watch-checkpoint-access-v1";
+    var checkpointKey = core.CHECKPOINT_ACCESS_KEY;
     var checkpointRequest = null, lastCheckpointRead = 0;
     function checkpointAccess() {
       try {
@@ -256,7 +256,10 @@
     function checkpointLaunch(url, type, id) {
       try {
         var target = new URL(url);
-        if (target.origin !== "https://horizon-video-lab-preview.ali-al-anbari.workers.dev") return url;
+        var labOrigin = target.origin === "https://horizon-video-lab-preview.ali-al-anbari.workers.dev";
+        // Mobile plays same-origin through /lab/ (see playerOrigin in core.js).
+        var labRoute = target.origin === nav.origin && /^\/lab\/player-overlay\.html$/.test(target.pathname);
+        if (!labOrigin && !labRoute) return url;
         var random = clock.crypto.getRandomValues(new Uint8Array(16));
         var token = Array.prototype.map.call(random, function (byte) { return ("0" + byte.toString(16)).slice(-2); }).join("");
         var asset = type + ":" + id;
@@ -273,8 +276,11 @@
       var access = checkpointAccess();
       if (!access.length) return;
       lastCheckpointRead = Date.now();
+      var checkpointAbort = typeof AbortController === "function" ? new AbortController() : null;
+      var checkpointTimer = checkpointAbort ? clock.setTimeout(function () { checkpointAbort.abort(); }, 8000) : null;
       checkpointRequest = clock.fetch("/api/playback-checkpoints/read", {
         method: "POST", credentials: "same-origin", cache: "no-store",
+        signal: checkpointAbort ? checkpointAbort.signal : undefined,
         headers: { "Content-Type": "application/json", "X-Horizon-Action": "playback-checkpoint" },
         body: JSON.stringify(access.map(function (entry) { return { token: entry.token, asset: entry.asset }; }))
       }).then(function (response) { return response.ok ? response.json() : null; })
@@ -300,7 +306,10 @@
             renderActions();
             syncStartedMarks();
           }
-        }).catch(function () {}).then(function () { checkpointRequest = null; });
+        }).catch(function () {}).then(function () {
+          if (checkpointTimer !== null) clock.clearTimeout(checkpointTimer);
+          checkpointRequest = null;
+        });
     }
     function syncRail() {
       var isWatch = state.view === "watch" || ((state.view === "details" || state.view === "episodes") && state.detailSource === "watch");
@@ -553,7 +562,8 @@
       catch (_error) { /* Return falls back to search. */ }
     }
     function api(path, signal) {
-      if (arabicCatalog) {
+      // English Watch must never be answered from the Arabic catalog.
+      if (arabicCatalog && contentLibrary === "arabic") {
         var arUrl = new URL(path, "https://example.invalid");
         var arBits = arUrl.pathname.split("/");
         if (arBits[2] === "title") {
@@ -1872,6 +1882,7 @@
         discoverFilters = { genre: null, style: "all", sort: "best" };
         discoverStyle = "all";
         discoverMode = "all";
+        if (discoverMedia !== "same") discoverData = null;
         discoverMedia = "same";
         discoverHideFinished = true;
         tabRowMemory["discover"] = Object.create(null);
@@ -1883,7 +1894,8 @@
       rowCycleIndex = Object.create(null);
       updateFilterStripUI();
       if (state.watchTab === "discover") {
-        renderDiscoverRows(discoverData);
+        if (discoverData) renderDiscoverRows(discoverData);
+        else loadDiscoverData(true);
       } else {
         renderFilterResultsIfActive();
         updateHomeSections();
@@ -2333,7 +2345,8 @@
         if (disposed || recommendationPending !== task) return;
         recommendationPayload = bundle.payload;
         if (recommendationWantedSignature !== signature) return;
-        recommendationLoadedSignature = signature;
+        // A failed load must not latch, or Home stays empty until history changes.
+        if (!bundle.failed) recommendationLoadedSignature = signature;
         paintRecommendationRows(recommendations.selectRows(rows, feedback, bundle.payload, { runtimes: knownRuntimes }));
         enrichCandidateRuntimes(bundle.payload.candidates);
       }, function () {
@@ -2414,6 +2427,11 @@
         discoverData = null;
         discoverError = false;
       }
+      // Cached for the current (seed, media) pair; both reset discoverData when they change.
+      if (!force && discoverData && !discoverLoading) {
+        renderDiscoverRows(discoverData); // cheap and local: re-applies dislikes and finished titles
+        return;
+      }
       if (!discoverActiveSeed) {
         discoverActiveSeed = getFallbackDiscoverSeed();
         updateFilterStripUI();
@@ -2467,7 +2485,7 @@
         queryParams.set("type", seed.type);
         queryParams.set("id", String(seed.id));
         queryParams.set("target", discoverMedia);
-        if (avoids.length) queryParams.set("avoid", avoids.slice(0, 50).join(","));
+        // Dislikes are filtered client-side (rankDiscoverCategories); the Worker accepts at most 3 avoids.
         api("/api/discover-similar?" + queryParams.toString()).then(function (data) {
           handleResponse(data);
         }).catch(function () {
@@ -2508,7 +2526,12 @@
         backdrop: rawSeed.backdrop || rawSeed.backdrop_path || null,
         genreIds: rawSeed.genreIds || rawSeed.genre_ids || [],
         keywords: rawSeed.keywords || [],
-        creators: rawSeed.creators || []
+        creators: rawSeed.creators || [],
+        directors: rawSeed.directors || [],
+        cast: rawSeed.cast || [],
+        overview: String(rawSeed.overview || "").slice(0, 1800),
+        originalLanguage: rawSeed.originalLanguage || rawSeed.original_language || "",
+        date: rawSeed.date || ""
       };
       var candidates = data.candidates || [];
       discoverActiveSeed = seed;
@@ -4764,6 +4787,7 @@
       var mode = nextMode === "arabic" ? "arabic" : "standard";
       contentLibrary = mode;
       state.contentLibrary = mode;
+      homeDetailCache.clear();
       applyLibraryLanguage();
       if (typeof core.writeLibraryPref === "function") core.writeLibraryPref(local, mode);
       cache.clear();
@@ -5011,7 +5035,7 @@
       if (!doc.hidden) syncPlaybackCheckpoints();
     });
     clock.addEventListener("pageshow", function (event) {
-      if (event.persisted) { disposed = false; lastCheckpointRead = 0;
+      if (event.persisted) { disposed = false; lastCheckpointRead = 0; launchingEpisode = false;
         if (trailer && state.view === "watch" && homeHeroEntry) trailer.show(homeHeroEntry.row); }
       syncPlaybackCheckpoints();
     });

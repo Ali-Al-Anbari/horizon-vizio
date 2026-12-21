@@ -38,12 +38,20 @@ export function watchRelayAvailability(request, env) {
   return json(200, { enabled: relayConfigured(env) });
 }
 
+async function paired(request, env) {
+  const companion = env.LAUNCH_QUEUE.get(env.LAUNCH_QUEUE.idFromName("primary-tv"));
+  return pairedBrowserDevice(request, { authenticate: hash => companion.pairAuthenticate(hash) });
+}
+
 export async function watchRelayCatalog(request, env, fetcher = fetch) {
   if (request.method !== "GET") return json(405, { code: "method_not_allowed" });
   const search = new URL(request.url).searchParams;
   const id = search.get("id");
   if (!id || !validAssetId(id) || [...search].length !== 1) return json(400, { available: false });
   if (!relayConfigured(env)) return json(200, { available: false });
+  // Same gate as tickets: an anonymous caller must not drive Oracle (and its TMDB callbacks) with the issuer secret.
+  try { if (!(await paired(request, env))) return json(401, { code: "pairing_required" }); }
+  catch { return json(503, { code: "pairing_unavailable" }); }
   const target = new URL("/catalog", RELAY_ORIGIN);
   target.searchParams.set("id", id);
   const controller = new AbortController();
@@ -69,10 +77,7 @@ export async function watchRelayTicket(request, env, fetcher = fetch) {
   if (!relayConfigured(env)) return json(503, { code: "relay_unconfigured" });
 
   try {
-    const companion = env.LAUNCH_QUEUE.get(env.LAUNCH_QUEUE.idFromName("primary-tv"));
-    if (!(await pairedBrowserDevice(request, { authenticate: hash => companion.pairAuthenticate(hash) }))) {
-      return json(401, { code: "pairing_required" });
-    }
+    if (!(await paired(request, env))) return json(401, { code: "pairing_required" });
   } catch {
     return json(503, { code: "pairing_unavailable" });
   }

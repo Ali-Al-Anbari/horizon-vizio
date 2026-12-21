@@ -68,7 +68,12 @@ test("checkpoint API isolates origin, capability, title and episode, with idempo
     })
   } };
   const send = (items, props = access, origin) => watchCheckpointApi(request("write", { ...props, items }, origin), env, now);
-  assert.equal((await send([sample(400)], access, watch)).status, 403);
+  // Phones play same-origin through /lab/, so Watch itself may write; any other origin may not.
+  assert.equal((await send([sample(400)], access, "https://evil.example")).status, 403);
+  assert.equal(writes, 0);
+  assert.equal((await send([sample(400)], access, watch)).status, 200);
+  assert.equal(writes, 1);
+  writes = 0; entries.clear();
   assert.equal((await send([sample(400)], { ...access, token: "invalid" })).status, 400);
   assert.equal((await send([sample(400, now, "tv:550:13:2")])).status, 400);
   assert.equal((await send([{ ...sample(90), duration: 100 }])).status, 400);

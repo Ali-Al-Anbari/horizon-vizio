@@ -123,7 +123,8 @@
   // Each adapter returns { play, pause, seek, destroy } and reports through `on`.
   var adapters = {
     kototv: function (env, source, startAt, on) {
-      var video = env.doc.createElement("video"), hls = null, recovered = false;
+      var video = env.doc.createElement("video"), hls = null;
+      var netRetries = 0, mediaRecoveries = 0, retryTimer = null, recoveredAt = 0;
       video.playsInline = true;
       video.crossOrigin = "anonymous";
       env.surface.appendChild(video);
@@ -137,11 +138,28 @@
       video.addEventListener("ended", function () { on.ended(); });
       video.addEventListener("error", function () { on.error(); });
       if (root.Hls && root.Hls.isSupported()) {
-        hls = new root.Hls({ startPosition: startAt > 0 ? startAt : -1, maxBufferLength: 30 });
+        // hls.js keeps every played second (backBufferLength defaults to Infinity) until the browser
+        // evicts it, which on a TV's small MSE quota ends in QuotaExceeded stalls. Keep one minute behind
+        // the playhead, enough for the longest Rewind step, and bound what is held ahead.
+        hls = new root.Hls({ startPosition: startAt > 0 ? startAt : -1, maxBufferLength: 30,
+          maxMaxBufferLength: 60, backBufferLength: 60, maxBufferSize: 40 * 1000 * 1000 });
+        // A fatal error is a stopped loader or a wedged decoder, not necessarily a dead stream. Retry the
+        // load (network) or reattach the decoder (media) a few times before giving up on the provider.
+        // The budget refills once a fragment buffers again at least 15 s after the last recovery.
+        hls.on(root.Hls.Events.FRAG_BUFFERED, function () {
+          if (recoveredAt && Date.now() - recoveredAt > 15000) { netRetries = 0; mediaRecoveries = 0; recoveredAt = 0; }
+        });
         hls.on(root.Hls.Events.ERROR, function (_event, detail) {
-          if (!detail.fatal) return;
-          if (detail.type === root.Hls.ErrorTypes.MEDIA_ERROR && !recovered) {
-            recovered = true;
+          if (!detail.fatal || !hls) return;
+          if (detail.type === root.Hls.ErrorTypes.NETWORK_ERROR && netRetries < 3) {
+            netRetries += 1;
+            recoveredAt = Date.now();
+            if (retryTimer !== null) env.clock.clearTimeout(retryTimer);
+            retryTimer = env.clock.setTimeout(function () { retryTimer = null; if (hls) hls.startLoad(); }, 1000 * netRetries);
+          } else if (detail.type === root.Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 2) {
+            mediaRecoveries += 1;
+            recoveredAt = Date.now();
+            if (mediaRecoveries === 2) hls.swapAudioCodec(); // the second attempt also tries the other audio decoder
             hls.recoverMediaError();
           } else on.error();
         });
@@ -155,7 +173,9 @@
       return { play: play, pause: function () { video.pause(); },
         seek: function (t) { video.currentTime = t; },
         destroy: function () {
+          if (retryTimer !== null) { env.clock.clearTimeout(retryTimer); retryTimer = null; }
           if (hls) hls.destroy();
+          hls = null;
           video.removeAttribute("src");
           video.load();
           video.remove();
@@ -228,6 +248,7 @@
     var request = null, tried = {}, trackMissing = false;
     var startTimer = null, seekTimer = null, watchTimer = null;
     var progressAt = 0, lastTime = null;
+    var segmentsRequested = false, alignWith = null;
     var state = blank();
 
     function blank() {
@@ -297,6 +318,7 @@
             return env.update("seeked");
           }
           state.position = position;
+          loadSegments(mine); // a start that was blocked has no duration until it plays
           env.update("time");
         },
         playing: function (value) {
@@ -315,8 +337,9 @@
         error: function () { if (live()) failover(); },
         blocked: function () {
           if (!live()) return;
-          clock.clearTimeout(startTimer);
-          state.started = state.paused = true;
+          state.paused = true;
+          if (!state.started) begin(); // timers, skip timings and alignment must not depend on autoplay being allowed
+          if (mine !== generation) return;
           env.notice("Press Play to start.");
           env.update("state");
         }
@@ -324,16 +347,23 @@
     }
 
     function begin() {
-      var mine = generation, previous = request.previous;
+      var mine = generation;
       clock.clearTimeout(startTimer);
       startTimer = null;
       state.started = true;
+      alignWith = request.previous;
       request.previous = null;
       env.update("started");
       if (mine !== generation) return;
       if (request.paused) { adapter.pause(); state.paused = true; env.update("state"); }
       watch(mine);
-      if (!(state.duration > 0)) return;
+      loadSegments(mine);
+    }
+    function loadSegments(mine) {
+      if (segmentsRequested || !state.started || !(state.duration > 0) || mine !== generation) return;
+      segmentsRequested = true;
+      var previous = alignWith;
+      alignWith = null;
       var duration = state.duration, marker = source.intro;
       var sig = activeAbort ? activeAbort.signal : undefined;
       skipTimes(clock, ids, duration, sig).then(function (segments) {
@@ -382,6 +412,8 @@
       activeAbort = typeof Ctor === "function" ? new Ctor() : null;
       var mine = generation, provider = request.provider, sig = activeAbort ? activeAbort.signal : undefined;
       state = blank();
+      segmentsRequested = false;
+      alignWith = null;
       state.track = request.track;
       state.position = request.startAt;
       lastTime = null;

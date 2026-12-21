@@ -3990,7 +3990,7 @@
       saveView();
     }
     var EPISODE_WINDOW_MIN = 60, EPISODE_WINDOW_SPAN = 40, EPISODE_WINDOW_LEAD = 12, EPISODE_WINDOW_CHUNK = 30,
-      EPISODE_WINDOW_EDGE = 8;
+      EPISODE_WINDOW_EDGE = 8, EPISODE_WINDOW_MAX = 100;
     function episodeIndex(number) {
       for (var i = 0; i < state.episodes.length; i += 1) if (state.episodes[i].number === number) return i;
       return 0;
@@ -4000,7 +4000,18 @@
       for (var i = from; i < to; i += 1) frag.appendChild(makeEpisodeCard(state.episodes[i], state.season, snapshot));
       if (atStart) list.insertBefore(frag, list.firstChild); else list.appendChild(frag);
     }
-    // Attach the next (or previous) chunk of a windowed season. Cards stay attached once added.
+    // Past EPISODE_WINDOW_MAX cards, detach from the far end; never the card that holds focus or anything beyond it.
+    function trimEpisodeWindow(list, fromStart) {
+      var cards = list.querySelectorAll(".episode-play"), excess = cards.length - EPISODE_WINDOW_MAX, removed = 0;
+      while (removed < excess) {
+        var card = cards[fromStart ? removed : cards.length - 1 - removed];
+        if (card === doc.activeElement) break;
+        list.removeChild(card);
+        removed += 1;
+      }
+      return removed;
+    }
+    // Attach the next (or previous) chunk of a windowed season.
     function growEpisodeWindow(forward) {
       var list = get("episode-list"), win = episodeWindow;
       if (!win || !list) return false;
@@ -4009,12 +4020,18 @@
         var to = Math.min(state.episodes.length, win.end + EPISODE_WINDOW_CHUNK);
         addEpisodeCards(list, win.end, to, false);
         win.end = to;
+        var left = list.scrollLeft, full = list.scrollWidth, dropped = trimEpisodeWindow(list, true);
+        if (dropped) {
+          win.start += dropped;
+          list.scrollLeft = left - (full - list.scrollWidth); // the cards on screen do not move
+        }
       } else {
         if (win.start <= 0) return false;
         var from = Math.max(0, win.start - EPISODE_WINDOW_CHUNK), width = list.scrollWidth;
         addEpisodeCards(list, from, win.start, true);
         win.start = from;
         list.scrollLeft += list.scrollWidth - width; // the cards on screen do not move
+        win.end -= trimEpisodeWindow(list, false);
       }
       return true;
     }
@@ -4690,8 +4707,10 @@
               if (nextRow * columns < plays.length) focus(plays[Math.min(nextRow * columns + playIndex % columns, plays.length - 1)]);
             }
           } else if (key === "ArrowRight") {
-            if (playIndex > plays.length - EPISODE_WINDOW_EDGE && growEpisodeWindow(true))
+            if (playIndex > plays.length - EPISODE_WINDOW_EDGE && growEpisodeWindow(true)) {
               plays = Array.from(get("episode-list").querySelectorAll(".episode-play"));
+              playIndex = plays.indexOf(current);
+            }
             if (playIndex < plays.length - 1) {
               var nextCard = plays[playIndex + 1];
               focus(nextCard);

@@ -98,3 +98,19 @@ test("a window opened at episode 250 reaches the earlier episodes upward and kee
     assert.ok(inView, "the focused row stays inside the list after rows are added above it");
   } finally { await browser.close(); }
 });
+
+test("the drawer keeps a bounded number of rows over the whole season", async () => {
+  const { browser, page, errors } = await open(9);
+  try {
+    let most = 0;
+    for (const key of ["ArrowDown", "ArrowUp"]) {
+      for (let i = 0; i < 260; i += 1) {
+        await page.keyboard.press(key);
+        if (i % 10 === 0) most = Math.max(most, (await rows(page)).total);
+      }
+    }
+    assert.ok(most > 0 && most <= 100, "attached up to " + most + " rows");
+    assert.equal(await focused(page), 9);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});

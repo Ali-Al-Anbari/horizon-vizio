@@ -114,3 +114,41 @@ test("a key press in the episode row measures layout a handful of times, and Dow
     assert.equal(await focused(page), 11, "Down in a single row does not jump to the end of the season");
   } finally { await browser.close(); }
 });
+
+test("the attached window stays bounded however far the remote travels", async () => {
+  const { browser, page, errors } = await open();
+  try {
+    await page.locator("#episode-list .episode-play").first().focus();
+    const left = () => page.evaluate(() => Math.round(document.activeElement.getBoundingClientRect().left));
+    let most = 0, jumps = 0;
+    for (const [key, times] of [["ArrowRight", 260], ["ArrowLeft", 259]]) {
+      let before = null;
+      for (let i = 0; i < times; i += 1) {
+        await page.keyboard.press(key);
+        most = Math.max(most, (await attached(page)).total);
+        const x = await left();
+        // Past the first screen the focused card holds one of a few on-screen positions.
+        if (before !== null && i > 8 && Math.abs(x - before) > 600) jumps += 1;
+        before = x;
+      }
+    }
+    assert.ok(most <= 100, "attached up to " + most + " cards");
+    assert.equal(jumps, 0, "the row jumped under the focused card");
+    assert.equal(await focused(page), 2);
+    assert.ok((await attached(page)).contiguous);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test("scrolling the row far from the focused card never removes it", async () => {
+  const { browser, page } = await open();
+  try {
+    await page.locator("#episode-list .episode-play").first().focus();
+    for (let i = 0; i < 20; i += 1) {
+      await page.locator("#episode-list").evaluate(list => { list.scrollLeft = list.scrollWidth; });
+      await page.waitForTimeout(60);
+    }
+    assert.equal(await focused(page), 1);
+    assert.ok((await attached(page)).contiguous);
+  } finally { await browser.close(); }
+});

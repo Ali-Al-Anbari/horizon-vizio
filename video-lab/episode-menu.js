@@ -14,7 +14,7 @@
     var rows = [];
     var episodes = [], win = null;
     // A season of hundreds of episodes attaches a window around the one playing and grows it near either edge.
-    var WINDOW_MIN = 60, WINDOW_SPAN = 40, WINDOW_LEAD = 12, WINDOW_CHUNK = 30, WINDOW_EDGE = 8;
+    var WINDOW_MIN = 60, WINDOW_SPAN = 40, WINDOW_LEAD = 12, WINDOW_CHUNK = 30, WINDOW_EDGE = 8, WINDOW_MAX = 100;
     var token = 0;
     var open = false;
     var menuAbort = null;
@@ -122,6 +122,18 @@
         rows = rows.concat(made);
       }
     }
+    // Past WINDOW_MAX rows, detach from the far end; never the focused row or anything beyond it.
+    function trim(fromStart) {
+      var removed = 0;
+      while (rows.length > WINDOW_MAX) {
+        var button = rows[fromStart ? 0 : rows.length - 1];
+        if (button === doc.activeElement) break;
+        list.removeChild(button.parentNode);
+        if (fromStart) rows.shift(); else rows.pop();
+        removed += 1;
+      }
+      return removed;
+    }
     function grow(forward) {
       if (!win) return false;
       if (forward) {
@@ -129,11 +141,17 @@
         var to = Math.min(episodes.length, win.end + WINDOW_CHUNK);
         addRows(win.end, to, false);
         win.end = to;
+        var top = list.scrollTop, full = list.scrollHeight, dropped = trim(true);
+        if (dropped) {
+          win.start += dropped;
+          list.scrollTop = top - (full - list.scrollHeight); // the rows on screen do not move
+        }
       } else {
         if (win.start <= 0) return false;
         var from = Math.max(0, win.start - WINDOW_CHUNK);
         addRows(from, win.start, true);
         win.start = from;
+        win.end -= trim(false);
       }
       return true;
     }

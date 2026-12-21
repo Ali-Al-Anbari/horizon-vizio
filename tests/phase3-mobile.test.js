@@ -50,3 +50,22 @@ test("responses marked no-store are never written to the phone's cache", async (
   await worker.get("/owner.js");
   assert.equal(worker.stored.size, 0);
 });
+
+function detect(userAgent, { coarse = false, touch = 0 } = {}) {
+  const window = { location: { search: "", protocol: "http:", hostname: "test" },
+    navigator: { userAgent, maxTouchPoints: touch },
+    matchMedia: query => ({ matches: coarse && query === "(pointer: coarse)" }),
+    document: { documentElement: { classList: { add() {} } }, readyState: "loading", addEventListener() {} },
+    addEventListener() {}, setTimeout, clearTimeout };
+  runInNewContext(source("mobile.js"), { window });
+  return window.HorizonWatchMobile.enabled;
+}
+
+test("Android televisions keep the TV interface while phones and tablets get the touch one", () => {
+  const linux = model => `Mozilla/5.0 (Linux; Android 12; ${model}) AppleWebKit/537.36 Chrome/128.0 Safari/537.36`;
+  for (const model of ["SHIELD Android TV", "Chromecast", "Mi Box"]) assert.equal(detect(linux(model)), false, model);
+  assert.equal(detect("Mozilla/5.0 (Linux; Android 11; Google TV) Chrome/128.0", { coarse: true, touch: 1 }), false);
+  assert.equal(detect(linux("Pixel 9"), { coarse: true, touch: 5 }), true);
+  assert.equal(detect(linux("SM-X710"), { coarse: false, touch: 5 }), true, "tablet with a mouse attached");
+  assert.equal(detect("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1", { coarse: true, touch: 5 }), true);
+});

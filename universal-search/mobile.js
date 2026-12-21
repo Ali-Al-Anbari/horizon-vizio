@@ -2,11 +2,12 @@
 (function (root) {
   "use strict";
   var doc = root.document, nav = root.navigator || {}, ua = nav.userAgent || "";
-  var tv = /Vizio|SmartCast|Web0S|webOS|SmartTV|NetCast|Tizen|HbbTV|CrKey|BRAVIA|AFT[A-Z]/i.test(ua)
+  var tv = /Vizio|SmartCast|Web0S|webOS|SmartTV|NetCast|Tizen|HbbTV|CrKey|BRAVIA|AFT[A-Z]|Android ?TV|Google ?TV/i.test(ua)
     || /(?:^\?|&)lg=1(?:&|$)/.test(root.location.search);
   var coarse = !!(root.matchMedia && root.matchMedia("(pointer: coarse)").matches
     && !root.matchMedia("(pointer: fine)").matches);
-  var mobile = !tv && (coarse || /iPhone|iPad|iPod|Android/i.test(ua));
+  // Android TV boxes often name only their model, but unlike phones and tablets they have no touch screen.
+  var mobile = !tv && (coarse || /iPhone|iPad|iPod/i.test(ua) || (/Android/i.test(ua) && nav.maxTouchPoints !== 0));
   root.HorizonWatchMobile = { enabled: mobile };
   if (!mobile) return;
   doc.documentElement.classList.add("hz-mobile");

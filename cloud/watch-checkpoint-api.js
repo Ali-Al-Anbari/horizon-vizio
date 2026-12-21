@@ -70,8 +70,9 @@ export async function watchCheckpointApi(request, env, now = Date.now()) {
     if (write) {
       const key = await rowKey(data);
       if (!key || !Array.isArray(data.items) || !data.items.length || data.items.length > 16) return json(400, {});
-      const items = data.items.map(item => checkpoint(item, data.asset, now));
-      if (items.some(item => !item)) return json(400, {});
+      // Keep the usable records: the player drops whatever it sent, so one bad record must not sink the rest.
+      const items = data.items.map(item => checkpoint(item, data.asset, now)).filter(Boolean);
+      if (!items.length) return json(400, {});
       await object(env, STORE).writePlaybackCheckpoints(key, items, now);
       return json(200, {});
     }

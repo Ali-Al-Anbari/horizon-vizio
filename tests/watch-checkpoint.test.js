@@ -79,6 +79,10 @@ test("checkpoint API isolates origin, capability, title and episode, with idempo
   assert.equal((await send([{ ...sample(90), duration: 100 }])).status, 400);
   assert.equal((await send([sample(400, now + 60001)])).status, 400);
   assert.equal(writes, 0);
+  // One record outside the accepted window must not take the good ones in its batch down with it.
+  assert.equal((await send([sample(500, now - 90000000, "tv:2190:13:4"), sample(600)])).status, 200);
+  assert.deepEqual([...entries.values()][0], [sample(600)]);
+  entries.clear();
   assert.equal((await send([sample(400, now - 1)])).status, 200);
   assert.equal((await send([sample(300), sample(90, now, "tv:2190:13:3")])).status, 200);
   assert.equal((await send([sample(700, now - 2), sample(800)])).status, 200);

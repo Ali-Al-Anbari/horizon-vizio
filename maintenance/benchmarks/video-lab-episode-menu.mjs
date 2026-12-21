@@ -8,7 +8,8 @@ const count = Number(process.argv[2]) || 500;
 const cpuRate = Number(process.argv[3]) || 6;
 const lab = "https://horizon-video-lab-preview.ali-al-anbari.workers.dev";
 const watch = "https://horizon-universal-search-preview.ali-al-anbari.workers.dev";
-const root = new URL("../../video-lab/", import.meta.url);
+// VIDEO_LAB_ROOT points at another copy of video-lab/ (for example a `git archive` of an older commit) to compare against.
+const root = process.env.VIDEO_LAB_ROOT ? new URL("file://" + process.env.VIDEO_LAB_ROOT.replace(/\/?$/, "/")) : new URL("../../video-lab/", import.meta.url);
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 const episodes = Array.from({ length: count }, (_, i) => ({ number: i + 1, title: "Episode title " + (i + 1), date: "2009-03-18",
   runtime: 22, still: "/still" + (i + 1) + ".jpg", overview: "A description long enough to wrap onto a second line in the drawer. ".repeat(2) }));

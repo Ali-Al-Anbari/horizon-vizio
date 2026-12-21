@@ -715,7 +715,7 @@ Each finding was independently validated against the post-Phase-0 codebase (`e69
 - **Live Cloudflare edge cache hit rates:** After manual deploy, verify `caches.default` hit behavior on Watch (`/api/title/*`, `/api/season/*`, `/api/skips/*`, `/api/discover-similar`) and Video Lab (`/api/anime-source`, `/api/subtitles`) via live smoke tests.
 - **Deferred to Phases 2–4 (explicitly out of Phase 1 scope):** `hls.js` buffer tuning and playback resilience (F-14, F-17, F-23, F-24), hero YouTube iframe priming window (F-13), LG CSS/461 overhaul (F-15, F-28), 500-ep DOM virtualization & CSS containment (F-16, F-18), `sw.js` overhaul (F-31), DO class split (F-06), and asset lazy-loading/monolith split (F-22, F-27, F-33–F-35).
 
-### Playback reliability and performance pass (implemented 2026-12-21, working tree, not committed, not deployed)
+### Playback reliability and performance pass (implemented 2026-12-21, commits `f16b5ad`, `1316b72`, `87899b5`, `932d053`, `3935f05`; not pushed/deployed)
 
 Reproduced in real Chrome with Playwright against a mock VidBolt (emulated Android phone and desktop; **not** physical devices). "Before" is `4bd45b5`.
 
@@ -742,3 +742,74 @@ Reproduced in real Chrome with Playwright against a mock VidBolt (emulated Andro
 **Verification:** `node --test tests/*.test.js` 809/809; real-Chrome `tests/playback-reliability-e2e.mjs` 5/5 (all five fail on `4bd45b5`); `watch-checkpoint-e2e.mjs` and `watch-mobile-checkpoint-e2e.mjs` pass; 0 ES2015+ constructs added to `universal-search/*.js` / `video-lab/*.js`.
 
 **Physical-device checks still required:** iPhone Safari/PWA and Android Chrome (tap-to-start timing against real VidBolt, white-frame check, `beforeunload` behaviour, fullscreen); Vizio SmartCast (hidden-overlay CPU, A/V sync after seeks, anime HLS memory over a 24 min episode and Rewind past the 60 s back buffer); LG webOS 6.x (Back key 461 in the player, Details scroll).
+
+### Phase 2 — Performance, GPU and LG compatibility pass (implemented 2026-12-21, commits `d0d3073`, `ea1a55f`, `9e0bab1`, `4bad5bf`, `1d2451d`, `9667045`, `c7348e2`, `450a44f`; not pushed/deployed)
+
+**Method.** Real Chrome driven by Playwright with a TV user agent and the CPU throttled 6x through CDP (`Emulation.setCPUThrottlingRate`). This is an emulated desktop browser, **not** a TV: counts (nodes, layouts, `getBoundingClientRect` and `localStorage` calls) transfer to a TV, millisecond figures do not. Each figure is the median of five runs; "before" is `3935f05` exported with `git archive` and served through `WATCH_ROOT` / `VIDEO_LAB_ROOT`. English Watch and Video Lab only: Arabic Watch and the Home Launcher were not touched.
+
+Retained, runnable scripts (`maintenance/benchmarks/`, each prints JSON; `WATCH_ROOT=<copy of universal-search/>` or `VIDEO_LAB_ROOT=<copy of video-lab/>` compares against another commit):
+
+| Script | Measures |
+|---|---|
+| `watch-long-season.mjs [episodes] [cpu]` | Opening a long season in Watch, then ten Right presses and three Down presses in the episode row |
+| `video-lab-episode-menu.mjs [episodes] [cpu]` | Opening the in-player drawer on a long season, then ten Down presses |
+| `watch-home-focus.mjs [cpu]` | Remote navigation and row scrolling on the Watch home (mock catalog) |
+
+#### Large episode catalogs (F-08)
+
+| 500-episode season, 6x CPU | Before | After |
+|---|---|---|
+| Watch: cards attached on open | 500 | 40 |
+| Watch: DOM nodes added on open | 3,033 | 273 |
+| Watch: layout time on open | 137 ms | 37 ms |
+| Watch: `getBoundingClientRect` for 10 Right presses | 10,070 | 30 |
+| Watch: 10 Right presses, wall / layout / script | 410 / 67 / 106 ms | 115 / 16 / 28 ms |
+| Watch: `getBoundingClientRect` for 3 Down presses | 3,007 | 3 |
+| Watch: `localStorage` reads while opening (any season size) | 16 | 16, history 3 of them (500 or 8 episodes alike) |
+| Video Lab drawer: `localStorage` reads and `JSON.parse` on open | 500 / 500 | 1 / 1 |
+| Video Lab drawer: DOM nodes added / rows attached | 4,078 / 500 | 398 / 40 |
+| Video Lab drawer: open, wall / layout | 381 / 119 ms | 115 / 40 ms |
+| Video Lab drawer: 10 Down presses, wall | 193 ms | 79 ms |
+
+- **Root causes.** Every arrow key in the episode row counted grid columns by reading `getBoundingClientRect` on every card, then the focus reveal measured the focused card three more times (two axes in `focus()` plus a duplicate reveal in the Left/Right branch). The same column count also dropped the scaled focused card (its top moves 3 px), so Down in a single-row list with no recommendations jumped to the last episode of the season. The drawer rebuilt and re-parsed the progress store once per row and attached every row.
+- **Fix.** Seasons over 60 episodes attach a 40-card (Watch) or 40-row (drawer) window around the episode being resumed or played and grow it by 30 when the remote comes within 8 cards of an edge, or when the list is scrolled with touch or pointer. Cards stay attached once added, and prepending adjusts the scroll offset so nothing on screen moves. Seasons of 60 or fewer episodes, the mobile list and Arabic Watch behave exactly as before. Columns are computed only for Down, from `offsetTop`, stopping at the first wrapped card. The episode reveal measures once for both axes. The drawer asks for one progress reader per render.
+- **Acceptance (F-08).** "≤3 `localStorage` reads and ≤60 attached cards" and "10 Right presses ≤30 `getBoundingClientRect`" are met (30 exactly: 3 per key).
+- **Challenged, not changed.** Episode stills stay at `w780`: the card is 394 CSS px wide and a 4K TV at device pixel ratio 2 needs 788 px, `w300` would be visibly soft, and `loading="lazy"` already holds still requests to 13–19 for a 500-episode season. `content-visibility: auto` was measured (open layout 116 → 29 ms) but Chromium 79 TVs ignore it, so it was not adopted.
+
+#### Layout measurement (F-29)
+
+- `syncActiveHomeHeading` wrote the heading text and then measured, so every scroll event of the rows area forced a layout (and so did every row change). It now writes first, skips an unchanged text write and measures together: 20 scroll events 41 → 21 layouts (11 → 5.1 ms), 5 Down + 5 Up presses 58 → 41 layouts. The remaining layouts are the row change itself (carousel window rebuild, reveal); the `getBoundingClientRect` call count there is unchanged because those reads are cheap once layout is clean.
+- Three `document.activeElement` dereferences without a null check (rows scroll handler, two hero paths) are guarded.
+
+#### GPU and paint (F-21, F-26)
+
+| Item | Result |
+|---|---|
+| `search.css` stray declaration block (five orphan declarations and a `}`) | Removed. Chrome read it as the start of the next rule and silently dropped a legacy `.episode-art` rule, so the set of rules in force is unchanged (405 before and after). New `tests/css-structure.test.js` fails on stray declarations or unbalanced braces in any stylesheet; it fails on the old file. |
+| `transition: all` (9 buttons) | Now colour, border-colour, shadow, opacity, transform and outline-colour only. The on-screen keyboard no longer animates border width and font weight on each focus move. |
+| `backdrop-filter: blur(8px)` on up to 18 result badges | Off on TV and desktop (`html:not(.hz-mobile)`); background .75 → .82. Mobile keeps the blur. |
+| Permanent `will-change: opacity` on the two player control masks | Removed; the opacity transition promotes them for the length of the fade. |
+
+Pixel check against the previous build at 1920x1080 and 1280x720: the Details/episode view is identical (0 differing pixels); the search view differs only inside the badges, by at most 4/255 per channel. These are paint-cost reductions argued from what the GPU does, **not measured on a TV GPU**.
+
+#### LG webOS 6 / Chromium 79 (F-15, F-28, F-29)
+
+Modern Chrome stands in for Chromium 79 by serving the stylesheets without `aspect-ratio` (the `@supports not` block switched on) and by stripping every flex gap and setting `html.lg-no-flex-gap`; layouts are compared with the reference. `tests/lg-compat-layout-e2e.mjs` does this and fails on the previous stylesheet.
+
+| Defect found | Fix |
+|---|---|
+| Cards built with hard-coded heights: a 422 px home card was 158 px high (should be 238), a 210 px poster 280 (315), episode stills 185 (226); only one width in the range was right | Zero-height box with percentage padding, any width; text fallbacks stay centred. Home, Details and Search are pixel-equivalent to the reference at 1920x1080 and 1280x720 |
+| `lg-no-flex-gap` margin applied to the absolutely positioned virtualized carousel cards, pushing every card after the first 16 px right | Not applied to virtualized rows |
+| No spacing at all for the episode and recommendation rows (24 px), search field (16 px), episode meta (10 px), season selector, feedback buttons; wrong spacing for action buttons (10 vs 14 px) and settings cards (18 vs 20 px); spurious 12 px and 14 px on the rail and settings categories (which are `gap: 0`) | Each matches the stylesheet value, scoped to `lang="en"`. Zero mismatches across home, Details/episodes, search and settings |
+| Back key (461) was only understood through the Arabic-oriented adapter, and Back on the first Watch screen never left the app | `keyName` maps 461; Back with the menu focused on For You calls `PalmSystem.platformBack()`. The boot page does the same |
+| Boot page `location.replace()`d to the hosted URL even when offline, leaving the TV on a browser error page | Checks the server answers first; otherwise shows the network message with Retry |
+| Discover: OK on the empty-state button always cleared the filters, so Retry never retried and Select Seed / Choose Another Seed never opened the seed menu | OK now does what a click does |
+| Discover: a recommendations repaint hid the Retry empty state a failed load had just shown, and with a Discover genre set it requested movies using the Movies filters | The Movies/TV filter renderer ignores the Discover tab |
+
+**Not reproduced / not changed.** `detectFlexGap()` was reported as fragile at fractional zoom; its 1 px probe measured 1 at device pixel ratios 1 to 3 in Chrome, so it was left alone. The `#history-search-input` editing gap only affects desktop pointers (arrow keys move focus instead of the caret). Instant-mode post-hold snap-back, History API double render, `detailSource="watch"` after player return, `historyBackPending` fallback, empty-tab rail trap and the 0x0 edge-hover outline were not investigated this pass. Arabic equivalents of the flex-gap and virtualized-card defects remain (out of scope by instruction); `lg-webos/dist/*.ipk` is not rebuilt.
+
+**Remaining limitations.** Resting `box-shadow`s on result cards, `clip-path` on the rows area, the marquee, the Control Shading focus checkmark contrast, duplicate legacy episode rules, ~70% dead CSS in `lg-webos-compat.css`, the unguarded `clamp()` on pre-79 webOS and the history-card aspect-ratio fallback (shares the verified search-card rule, not rendered in the harness) were not changed: each is either a visible change that needs a physical-TV comparison or not measurable here. Long seasons keep every card that has been scrolled past attached, so holding Right through all 500 episodes still ends at 500 cards (spread over the walk, not at open). `loadYouTubeApi` still lives in `lg-webos-adapter.js`; VidZen/Vidy and anime failover items are unchanged.
+
+**Verification.** `node --test tests/*.test.js` 827/827; new real-Chrome tests `watch-long-season-e2e` 5, `video-lab-long-season-e2e` 3, `lg-compat-layout-e2e` 3, `watch-discover-empty-action-e2e` 2, `watch-lg-back-e2e` 2, `lg-boot-page-e2e` 2 all pass and fail on the previous code (the long-season "walk back" test also passes on the old code, as every card was attached); existing `watch-tv-layout`, `watch-checkpoint`, `watch-mobile-checkpoint`, `playback-reliability` and `watch-episode-menu` (served from a local static server) pass; 0 ES2015+ constructs added to `universal-search/*.js` / `video-lab/*.js`.
+
+**Physical-device checks still required.** Vizio SmartCast: open a 500-episode season and hold Right through it, the in-player drawer at 500 rows, search badge appearance without blur, focus transitions on the keyboard; LG webOS 6.x: card shapes and spacing on Home/Details/Episodes/Search/Settings, Back at the Watch root exits to the launcher, boot page with the network unplugged (needs a rebuilt `.ipk`); GPU frame rate with the resting card shadows, which this pass left in place.

@@ -8,8 +8,8 @@ import { readCheckpoints, sweepCheckpoints, writeCheckpoints } from "./cloud/wat
 import { labRoute } from "./cloud/watch-lab-route.js";
 
 export class LaunchQueue extends BaseLaunchQueue {
-  async writePlaybackCheckpoints(key, items, now) {
-    const next = writeCheckpoints(this.ctx.storage, key, items, now, newerCheckpoints);
+  async writePlaybackCheckpoints(key, items, now, source) {
+    const next = writeCheckpoints(this.ctx.storage, key, items, now, newerCheckpoints, undefined, source);
     const alarm = await this.ctx.storage.getAlarm();
     if (next && (alarm === null || next < alarm)) await this.ctx.storage.setAlarm(next);
   }

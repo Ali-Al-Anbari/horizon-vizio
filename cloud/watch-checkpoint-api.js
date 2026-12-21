@@ -33,10 +33,26 @@ function checkpoint(value, asset, now) {
     ...(activityAt ? { activityAt } : {}), ...(episodeTitle ? { episodeTitle } : {}) };
 }
 
+async function sha256(text) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 async function rowKey(access) {
   if (!access || !scope(access.asset) || typeof access.token !== "string" || !/^[a-f0-9]{32}$/.test(access.token)) return null;
-  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(access.token + ":" + access.asset));
-  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+  return sha256(access.token + ":" + access.asset);
+}
+
+// 16 bits of the caller's network (IPv4 address or IPv6 /64): enough to tell a flood from everyone
+// else, too few to identify anyone.
+async function networkBucket(request) {
+  let network = request.headers.get("CF-Connecting-IP") || "local";
+  if (network.includes(":")) {
+    const [head, tail] = network.split("::").map(part => part ? part.split(":") : []);
+    const gap = tail ? Array(Math.max(0, 8 - head.length - tail.length)).fill("0") : [];
+    network = [...head, ...gap, ...(tail || [])].slice(0, 4).join(":");
+  }
+  return (await sha256("checkpoint-network:" + network)).slice(0, 4);
 }
 
 // Reuses the Watch SQLite namespace, isolated by name from the pairing/queue object.
@@ -73,7 +89,7 @@ export async function watchCheckpointApi(request, env, now = Date.now()) {
       // Keep the usable records: the player drops whatever it sent, so one bad record must not sink the rest.
       const items = data.items.map(item => checkpoint(item, data.asset, now)).filter(Boolean);
       if (!items.length) return json(400, {});
-      await object(env, STORE).writePlaybackCheckpoints(key, items, now);
+      await object(env, STORE).writePlaybackCheckpoints(key, items, now, await networkBucket(request));
       return json(200, {});
     }
     if (!Array.isArray(data) || data.length > 16) return json(400, {});

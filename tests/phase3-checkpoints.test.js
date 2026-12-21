@@ -83,3 +83,36 @@ test("progress saved in the old per-key shards is still returned and merged, new
   assert.deepEqual(batches[0].map(item => [item.identity, item.position]), [["tv:5:1:2", 300], ["tv:5:1:1", 100]]);
   assert.equal(calls.length, 2);
 });
+
+test("one network over its share replaces its own oldest row and nobody else's", () => {
+  const store = storage();
+  const write = (key, at, source) => writeCheckpoints(store, key, [sample(1, at)], at, newerCheckpoints, 100, source, 2);
+  const kept = keys => readCheckpoints(store, keys, now + 10).map(batch => batch.length);
+  write("home", now, "aaaa");
+  write("flood1", now + 1, "bbbb");
+  write("flood2", now + 2, "bbbb");
+  write("flood2", now + 3, "bbbb"); // updating a row costs no share
+  assert.deepEqual(kept(["home", "flood1", "flood2"]), [1, 1, 1]);
+  write("flood3", now + 4, "bbbb");
+  assert.deepEqual(kept(["home", "flood1", "flood2", "flood3"]), [1, 0, 1, 1]);
+  const mapped = () => store.db.prepare("SELECT key FROM checkpoint_sources ORDER BY key").all().map(row => row.key);
+  assert.deepEqual(mapped(), ["flood2", "flood3", "home"], "an evicted row leaves no attribution behind");
+  sweepCheckpoints(store, now + 10 + 7 * 86400000);
+  assert.deepEqual(mapped(), []);
+});
+
+test("a write is attributed to a coarse network bucket, never to the address", async () => {
+  const seen = [];
+  const env = { LAUNCH_QUEUE: { idFromName: name => name,
+    get: () => ({ writePlaybackCheckpoints: async (_key, _items, _at, source) => { seen.push(source); } }) } };
+  for (const ip of ["203.0.113.9", "2001:db8:1:2::1", "2001:db8:1:2:ffff:ffff:ffff:ffff", "2001:db8:1:3::1"]) {
+    const response = await watchCheckpointApi(new Request(watch + "/api/playback-checkpoints/write", { method: "POST",
+      headers: { Origin: watch, "Content-Type": "application/json", "X-Horizon-Action": "playback-checkpoint", "CF-Connecting-IP": ip },
+      body: JSON.stringify({ ...access(5), items: [sample(100)] }) }), env, now);
+    assert.equal(response.status, 200);
+  }
+  for (const source of seen) assert.match(source, /^[a-f0-9]{4}$/);
+  assert.equal(seen[1], seen[2], "one IPv6 /64 is one network");
+  assert.notEqual(seen[1], seen[3]);
+  assert.notEqual(seen[0], seen[1]);
+});

@@ -104,13 +104,14 @@
         } });
       }
 
-      // Resolution and the player API load at once; the heavy embed waits for focus to settle.
-      var ready = resolve(row).then(function (id) {
-        return id && live() ? root.HorizonLoadYouTubeApi(doc).then(function (YT) { return [id, YT]; }) : null;
-      });
-      ready.catch(function () {});
+      // Resolution, YouTube API load and embed wait for focus to settle so rapid browsing sends zero requests.
       later(function () {
-        ready.then(function (found) { if (found && live()) embed(found[0], found[1]); }).catch(function () {});
+        if (!live()) return;
+        Promise.resolve(resolve(row)).then(function (id) {
+          return id && live() ? root.HorizonLoadYouTubeApi(doc).then(function (YT) { return [id, YT]; }) : null;
+        }).then(function (found) {
+          if (found && live()) embed(found[0], found[1]);
+        }).catch(function () {});
       }, SETTLE_MS);
       later(function () { due = true; start(); }, dwellMs);
       later(function () { if (!shown) clear(); }, dwellMs + GIVE_UP_MS);

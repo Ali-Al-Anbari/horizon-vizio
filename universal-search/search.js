@@ -42,6 +42,16 @@
       var values = Object.create(null);
       var readCache = Object.create(null);
       var hasCache = Object.create(null);
+      var flushScheduled = false;
+      function scheduleCacheClear() {
+        if (flushScheduled) return;
+        flushScheduled = true;
+        Promise.resolve().then(function () {
+          flushScheduled = false;
+          readCache = Object.create(null);
+          hasCache = Object.create(null);
+        });
+      }
       return {
         getItem: function (key) {
           if (Object.prototype.hasOwnProperty.call(values, key)) return values[key];
@@ -50,6 +60,7 @@
             var raw = backing ? backing.getItem(key) : null;
             readCache[key] = raw;
             hasCache[key] = true;
+            scheduleCacheClear();
             return raw;
           } catch (_error) { return null; }
         },
@@ -61,18 +72,21 @@
               delete values[key];
               readCache[key] = str;
               hasCache[key] = true;
+              scheduleCacheClear();
               return true;
             }
           } catch (_error) {}
           values[key] = str;
           readCache[key] = str;
           hasCache[key] = true;
+          scheduleCacheClear();
           return false;
         },
         removeItem: function (key) {
           delete values[key];
           readCache[key] = null;
           hasCache[key] = true;
+          scheduleCacheClear();
           try { if (backing && typeof backing.removeItem === "function") backing.removeItem(key); } catch (_error) {}
         },
         isPersisted: function (key) {
@@ -134,6 +148,26 @@
     var keyboardOpen = !finePointer || contentLibrary === "arabic";
     var historyReady = false, restoringHistory = false, historyBackPending = false, historyDepth = 0;
     var searchTimer = null, searchToken = 0, detailToken = 0, seasonToken = 0, activeAbort = null;
+    var detailAbort = null, seasonAbort = null, nextEpisodeAbort = null, filterAbort = null, discoverAbort = null, recAbort = null;
+    var HOME_DETAIL_CACHE_MAX = 100;
+    var deferredSearchRestore = false;
+    function abortController(ctrl) {
+      if (ctrl) try { ctrl.abort(); } catch (_e) {}
+      return null;
+    }
+    function nextController(ctrl) {
+      abortController(ctrl);
+      return typeof AbortController === "function" ? new AbortController() : null;
+    }
+    function abortAllRequests() {
+      activeAbort = abortController(activeAbort);
+      detailAbort = abortController(detailAbort);
+      seasonAbort = abortController(seasonAbort);
+      nextEpisodeAbort = abortController(nextEpisodeAbort);
+      filterAbort = abortController(filterAbort);
+      discoverAbort = abortController(discoverAbort);
+      recAbort = abortController(recAbort);
+    }
     var cache = new Map(), disposed = false, returningHome = false, pendingEpisodeFocus = null,
       pendingActionFocus = null,
       nextContinue = null, homeHeroEntry = null, homeDefaultEntry = null, homeHeroToken = 0,
@@ -676,7 +710,14 @@
       });
       var request = options.request || root.fetch.bind(root);
       var controller = new AbortController();
-      if (signal) signal.addEventListener("abort", function () { controller.abort(); });
+      var onAbort = null;
+      if (signal) {
+        if (signal.aborted) controller.abort();
+        else {
+          onAbort = function () { controller.abort(); };
+          signal.addEventListener("abort", onAbort);
+        }
+      }
       var timer = clock.setTimeout(function () { controller.abort(); }, 6000);
       return request(path, { credentials: "same-origin", signal: controller.signal })
         .then(function (response) { if (!response.ok) {
@@ -685,7 +726,10 @@
           error.retryAfter = Number.isFinite(retry) ? Math.max(0, Math.min(60, Math.ceil(retry))) : 0;
           throw error;
         } return response.json(); })
-        .finally(function () { clock.clearTimeout(timer); });
+        .finally(function () {
+          clock.clearTimeout(timer);
+          if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+        });
     }
     function poster(path, kind, defer) {
       var url = core.imageUrl(path, defer && kind === "poster" && artWindowExperiment ? "poster-small" : kind);
@@ -1426,11 +1470,55 @@
           || progress.position <= 0 || progress.position >= progress.duration) return identity;
       return identity + " · " + Math.ceil((progress.duration - progress.position) / 60) + " min left";
     }
+    function touchHomeDetail(key, entry) {
+      if (homeDetailCache.has(key)) homeDetailCache.delete(key);
+      while (homeDetailCache.size >= HOME_DETAIL_CACHE_MAX) {
+        homeDetailCache.delete(homeDetailCache.keys().next().value);
+      }
+      homeDetailCache.set(key, entry);
+    }
+    function seedHomeDetail(type, id, detail) {
+      if (!detail || !type || !id) return;
+      var key = type + ":" + id;
+      touchHomeDetail(key, { promise: Promise.resolve(detail), value: detail });
+    }
     function homeDetail(row) {
       var key = row.type + ":" + row.id;
-      if (!homeDetailCache.has(key)) homeDetailCache.set(key,
-        api("/api/title/" + row.type + "/" + row.id).then(function (detail) { return detail; }, function () { return null; }));
-      return homeDetailCache.get(key);
+      if (homeDetailCache.has(key)) {
+        var existing = homeDetailCache.get(key);
+        touchHomeDetail(key, existing);
+        return existing.promise;
+      }
+      var entry = { promise: null, value: null };
+      entry.promise = api("/api/title/" + row.type + "/" + row.id).then(function (detail) {
+        if (!detail) {
+          if (homeDetailCache.get(key) === entry) homeDetailCache.delete(key);
+          return null;
+        }
+        entry.value = detail;
+        return detail;
+      }, function () {
+        if (homeDetailCache.get(key) === entry) homeDetailCache.delete(key);
+        return null;
+      });
+      touchHomeDetail(key, entry);
+      return entry.promise;
+    }
+    function fetchDetailCached(type, id, signal) {
+      var key = type + ":" + id;
+      if (homeDetailCache.has(key)) {
+        var cached = homeDetailCache.get(key);
+        touchHomeDetail(key, cached);
+        if (cached.value) return Promise.resolve(cached.value);
+        return cached.promise.then(function (detail) {
+          if (!detail) throw Error("metadata_unavailable");
+          return detail;
+        });
+      }
+      return api("/api/title/" + type + "/" + id, signal).then(function (detail) {
+        if (detail) seedHomeDetail(type, id, detail);
+        return detail;
+      });
     }
     var homeArtRequest = 0, homeArtPendingImage = null, homeArtFadeTimer = 0;
     var homeHeroRequestedEntry = null;
@@ -1972,6 +2060,9 @@
       updateFilterStripUI();
 
       renderHomepage();
+      if ((tabName === "tv" || tabName === "movies") && recommendationPayload && recommendationPayload.candidates) {
+        enrichCandidateRuntimesForTab(tabName, recommendationPayload.candidates);
+      }
       syncRail();
 
       if (scroller) scroller.scrollTop = tabScrollTop[tabName] || 0;
@@ -2029,6 +2120,7 @@
     function renderFilterResultsIfActive() {
       var filteredSec = get("watch-filtered-section"), emptySec = get("watch-filter-empty");
       if (state.watchTab === "for-you") {
+        filterAbort = abortController(filterAbort);
         if (filteredSec) filteredSec.hidden = true;
         if (emptySec) emptySec.hidden = true;
         return;
@@ -2037,11 +2129,13 @@
       var f = isTv ? tvFilters : movieFilters;
       var active = isFilterActive(state.watchTab);
       if (!active) {
+        filterAbort = abortController(filterAbort);
         if (filteredSec) filteredSec.hidden = true;
         if (emptySec) emptySec.hidden = true;
         return;
       }
       var token = ++filterFetchToken;
+      filterAbort = nextController(filterAbort);
       var queryParams = new URLSearchParams();
       queryParams.set("type", isTv ? "tv" : "movie");
       if (f.genre) queryParams.set("with_genres", String(f.genre));
@@ -2054,7 +2148,7 @@
         else if (f.sort === "newest") queryParams.set("sort_by", isTv ? "first_air_date.desc" : "primary_release_date.desc");
       }
       text("watch-filtered-heading", isTv ? "Matching TV Shows" : "Matching Movies");
-      api("/api/discover?" + queryParams.toString()).then(function (data) {
+      api("/api/discover?" + queryParams.toString(), filterAbort ? filterAbort.signal : null).then(function (data) {
         if (disposed || token !== filterFetchToken || state.view !== "watch") return;
         var results = (data && Array.isArray(data.results)) ? data.results : [];
         var feedback = recommendations ? recommendations.readFeedback(local) : { ratings: {} };
@@ -2070,8 +2164,8 @@
           if (p) p.textContent = "No matching titles found.";
         }
         updateHomeSections();
-      }, function (_err) {
-        if (disposed || token !== filterFetchToken || state.view !== "watch") return;
+      }, function (err) {
+        if (disposed || token !== filterFetchToken || state.view !== "watch" || (err && err.name === "AbortError")) return;
         populatePosterRow("filtered", []);
         if (filteredSec) filteredSec.hidden = true;
         if (emptySec) {
@@ -2303,21 +2397,25 @@
         }).join(",");
     }
     var knownRuntimes = Object.create(null);
-    var candidateEnrichmentStarted = false;
-    function enrichCandidateRuntimes(candidates) {
-      if (!candidates || !candidates.length || candidateEnrichmentStarted) return;
-      candidateEnrichmentStarted = true;
+    var enrichedTabs = Object.create(null);
+    function enrichCandidateRuntimesForTab(tabName, candidates) {
+      if ((tabName !== "tv" && tabName !== "movies") || !candidates || !candidates.length || enrichedTabs[tabName]) return;
+      enrichedTabs[tabName] = true;
+      var targetType = tabName === "tv" ? "tv" : "movie";
       var libraryAtStart = contentLibrary;
       var needed = [];
       candidates.forEach(function (c) {
         var k = c.type + ":" + c.id;
         if (c.runtime) knownRuntimes[k] = c.runtime;
         if (c.episodeRuntime) knownRuntimes[k] = c.episodeRuntime;
-        if (!knownRuntimes[k] && needed.length < 16) needed.push(c);
+        if (c.type === targetType && !knownRuntimes[k] && needed.length < 16) needed.push(c);
       });
       if (!needed.length) return;
-      var updated = false;
-      var pending = needed.map(function (c) {
+      var updated = false, cursor = 0;
+      function worker() {
+        if (disposed || contentLibrary !== libraryAtStart || contentLibrary === "arabic") return Promise.resolve();
+        if (cursor >= needed.length) return Promise.resolve();
+        var c = needed[cursor++];
         return homeDetail(c).then(function (detail) {
           if (detail) {
             var k = c.type + ":" + c.id;
@@ -2328,9 +2426,12 @@
               if (c.type === "tv" && rt <= 30) updated = true;
             }
           }
-        }, function () {});
-      });
-      Promise.all(pending).then(function () {
+        }, function () {}).then(worker);
+      }
+      var workers = [];
+      var concurrency = Math.min(4, needed.length);
+      for (var w = 0; w < concurrency; w += 1) workers.push(worker());
+      Promise.all(workers).then(function () {
         if (updated && !disposed && state.view === "watch" && recommendationPayload
             && contentLibrary === libraryAtStart && contentLibrary !== "arabic") {
           var rows = previewRows || core.readHistory(local);
@@ -2378,22 +2479,34 @@
           });
           resolve({ payload: payload });
         }, params.get("rec-delay") === "1" ? 900 : 0);
-      }) : recommendations.loadBundle(local, function (path) {
+      }) : (recAbort = nextController(recAbort), recommendations.loadBundle(local, function (path) {
         var request = options.request || root.fetch.bind(root), controller = new AbortController();
+        var outerSignal = recAbort ? recAbort.signal : null;
+        var onOuterAbort = null;
+        if (outerSignal) {
+          if (outerSignal.aborted) controller.abort();
+          else { onOuterAbort = function () { controller.abort(); }; outerSignal.addEventListener("abort", onOuterAbort); }
+        }
         var timer = clock.setTimeout(function () { controller.abort(); }, 6500);
         return request(path, { credentials: "same-origin", signal: controller.signal })
-          .finally(function () { clock.clearTimeout(timer); });
-      }, { skipRank: true });
+          .finally(function () {
+            clock.clearTimeout(timer);
+            if (outerSignal && onOuterAbort) outerSignal.removeEventListener("abort", onOuterAbort);
+          });
+      }, { skipRank: true }));
       recommendationPending = task;
       setRowsLoading(!recommendationPayload);
       task.then(function (bundle) {
         if (disposed || recommendationPending !== task) return;
         recommendationPayload = bundle.payload;
+        enrichedTabs = Object.create(null);
         if (recommendationWantedSignature !== signature) return;
         // A failed load must not latch, or Home stays empty until history changes.
         if (!bundle.failed) recommendationLoadedSignature = signature;
         paintRecommendationRows(recommendations.selectRows(rows, feedback, bundle.payload, { runtimes: knownRuntimes }));
-        enrichCandidateRuntimes(bundle.payload.candidates);
+        if (state.watchTab === "tv" || state.watchTab === "movies") {
+          enrichCandidateRuntimesForTab(state.watchTab, bundle.payload.candidates);
+        }
       }, function () {
         if (!disposed && recommendationWantedSignature === signature)
           paintRecommendationRows({ top: [], because: [], seed: null });
@@ -2530,10 +2643,12 @@
         queryParams.set("type", seed.type);
         queryParams.set("id", String(seed.id));
         queryParams.set("target", discoverMedia);
+        discoverAbort = nextController(discoverAbort);
         // Dislikes are filtered client-side (rankDiscoverCategories); the Worker accepts at most 3 avoids.
-        api("/api/discover-similar?" + queryParams.toString()).then(function (data) {
+        api("/api/discover-similar?" + queryParams.toString(), discoverAbort ? discoverAbort.signal : null).then(function (data) {
           handleResponse(data);
-        }).catch(function () {
+        }).catch(function (err) {
+          if (err && err.name === "AbortError") return;
           if (contentLibrary === "arabic" && arabicCatalog && typeof arabicCatalog.similarTitles === "function") {
         handleResponse(arabicCatalog.similarTitles(seed.type, seed.id, discoverMedia, avoids.join(",")));
       } else if (useMock && mock.discoverSimilar) {
@@ -2647,20 +2762,26 @@
           needsCatalog.push(row);
         }
       });
+      var pending = [];
+      var updatedCount = 0;
       needsCatalog.slice(0, 6).forEach(function (row) {
         var catalog = core.readEpisodeCatalog(local, row.id);
         if (catalog && Date.now() - catalog.at < 6 * 60 * 60 * 1000
             || catalogRequests[row.id] === true
             || Number.isFinite(catalogRequests[row.id]) && Date.now() - catalogRequests[row.id] < 10 * 60 * 1000) return;
         catalogRequests[row.id] = true;
-        api("/api/title/tv/" + row.id).then(function (detail) {
+        pending.push(homeDetail({ type: "tv", id: row.id }).then(function (detail) {
           if (disposed) return;
-          if (core.writeEpisodeCatalog(local, row.id, detail && detail.seasons)) {
-            homeDetailCache.set("tv:" + row.id, Promise.resolve(detail));
-            if (state.view === "watch") renderHomepage();
+          if (detail && core.writeEpisodeCatalog(local, row.id, detail.seasons)) {
+            updatedCount += 1;
           }
-        }, function () {}).finally(function () { catalogRequests[row.id] = Date.now(); });
+        }, function () {}).finally(function () { catalogRequests[row.id] = Date.now(); }));
       });
+      if (pending.length) {
+        Promise.all(pending).then(function () {
+          if (!disposed && updatedCount > 0 && state.view === "watch") renderHomepage();
+        });
+      }
     }
     function renderHomepage() {
       var rows = previewRows || core.readHistory(local);
@@ -2679,22 +2800,27 @@
     }
     function renderDetailArt(row) {
       var art = get("detail-art"), view = get("details-view");
-      art.replaceChildren(); art.classList.remove("is-poster");
-      view.classList.remove("has-art", "is-poster");
       var backdropUrl = core.imageUrl(row.backdrop, "hero");
       var posterUrl = core.imageUrl(row.poster, "poster");
-      if (!backdropUrl && !posterUrl) return;
+      var targetSrc = backdropUrl || posterUrl;
+      var existing = art.querySelector("img");
+      if (existing && targetSrc && existing.dataset && existing.dataset.requestedSrc === targetSrc) return;
+      art.replaceChildren(); art.classList.remove("is-poster");
+      view.classList.remove("has-art", "is-poster");
+      if (!targetSrc) return;
       var image = doc.createElement("img"); image.alt = "";
+      image.dataset.requestedSrc = targetSrc;
       var posterTried = !backdropUrl;
       view.classList.add("has-art");
       if (posterTried) { art.classList.add("is-poster"); view.classList.add("is-poster"); }
       image.addEventListener("error", function () {
         if (!art.contains(image)) return;
         if (!posterTried && posterUrl) {
-          posterTried = true; art.classList.add("is-poster"); view.classList.add("is-poster"); image.src = posterUrl;
+          posterTried = true; art.classList.add("is-poster"); view.classList.add("is-poster");
+          image.dataset.requestedSrc = posterUrl; image.src = posterUrl;
         } else { art.replaceChildren(); view.classList.remove("has-art", "is-poster"); art.classList.remove("is-poster"); }
       });
-      image.src = backdropUrl || posterUrl;
+      image.src = targetSrc;
       art.appendChild(image);
     }
     function renderResults(rows, appendMode) {
@@ -2763,7 +2889,12 @@
       if (state.detailSource === "history") {
         state.detailSource = "search"; setView("history"); renderHistory(); focusHistoryHeader(); return;
       }
-      setView("search"); focusSelectedResult(); saveView();
+      setView("search");
+      if (deferredSearchRestore && state.query.length >= 2) {
+        deferredSearchRestore = false;
+        scheduleSearch(0);
+      }
+      focusSelectedResult(); saveView();
     }
     function backToDetails() { setView("details"); focus(get("details-back")); saveView(); }
     function exitToHome() {
@@ -3379,7 +3510,8 @@
       if (!detail || !Array.isArray(detail.seasons)) return Promise.resolve(null);
       var seasons = detail.seasons.slice().sort(function (a, b) { return a.number - b.number; });
       if (!seasons.some(function (row) { return row.number === recent.season; })) return Promise.resolve(null);
-      return api("/api/season/tv/" + recent.id + "/" + recent.season).then(function (value) {
+      var signal = nextEpisodeAbort ? nextEpisodeAbort.signal : null;
+      return api("/api/season/tv/" + recent.id + "/" + recent.season, signal).then(function (value) {
         var rows = Array.isArray(value.episodes) ? value.episodes : [];
         if (!rows.some(function (row) { return row.number === recent.episode; })) return null;
         var next = core.nextConfirmedEpisode(recent, rows, null, null);
@@ -3387,7 +3519,7 @@
         if (rows.some(function (row) { return row.number > recent.episode; })) return null;
         var following = seasons.find(function (row) { return row.number > recent.season; });
         if (!following) return null;
-        return api("/api/season/tv/" + recent.id + "/" + following.number).then(function (season) {
+        return api("/api/season/tv/" + recent.id + "/" + following.number, signal).then(function (season) {
           return core.nextConfirmedEpisode(recent, rows, following.number, season.episodes);
         });
       });
@@ -3398,14 +3530,15 @@
         + (recent.progress && recent.progress.updatedAt || recent.at);
       if (nextContinue && nextContinue.key === key) return;
       var token = detailToken;
+      nextEpisodeAbort = nextController(nextEpisodeAbort);
       nextContinue = { key: key, status: "pending", target: null };
       lookupNextEpisode(recent, state.detail).then(function (target) {
         if (disposed || token !== detailToken || !nextContinue || nextContinue.key !== key) return;
         nextContinue.status = target ? "ready" : "unavailable";
         nextContinue.target = target;
         renderActions();
-      }, function () {
-        if (disposed || token !== detailToken || !nextContinue || nextContinue.key !== key) return;
+      }, function (err) {
+        if (disposed || token !== detailToken || !nextContinue || nextContinue.key !== key || (err && err.name === "AbortError")) return;
         nextContinue.status = "unavailable"; renderActions();
       });
     }
@@ -3536,6 +3669,7 @@
       }
     }
     function openDetails(row, episodeTarget, focusAction) {
+      var prefetchedDetail = arguments[3], openEpisodes = arguments[4];
       if (homeMotion && homeMotion.mode === "edge") { stopEdgeMotion(); finishHorizontalMotion(); }
       cancelHoverHero();
       if (pickingDiscoverSeed) {
@@ -3545,6 +3679,9 @@
       }
       if (focusAction) pendingActionFocus = focusAction;
       detailToken += 1; seasonToken += 1;
+      detailAbort = abortController(detailAbort);
+      seasonAbort = abortController(seasonAbort);
+      nextEpisodeAbort = abortController(nextEpisodeAbort);
       if (episodeTarget && row.type === "tv") pendingEpisodeFocus = { season: episodeTarget.season, episode: episodeTarget.episode };
       state.userExplicitlyBrowsedEpisodes = false;
       state.lastFocusedEpisodeCard = null;
@@ -3575,7 +3712,7 @@
       text("detail-title", row.title); text("detail-year", row.date ? row.date.slice(0, 4) : row.type === "tv" ? "TV series" : "Movie");
       text("detail-summary", row.overview || "No synopsis available.");
       renderDetailArt(row);
-      text("detail-status", "Loading details…");
+      text("detail-status", prefetchedDetail ? "" : "Loading details…");
       renderActions();
       var targetAction = pendingActionFocus ? get("detail-actions").querySelector('[data-action="' + pendingActionFocus + '"]') : null;
       var initialPrimary = targetAction || get("detail-actions").querySelector(".detail-primary");
@@ -3583,7 +3720,7 @@
       pendingActionFocus = null;
       saveView();
       var token = detailToken;
-      api("/api/title/" + row.type + "/" + row.id).then(function (detail) {
+      function applyDetail(detail) {
         if (disposed || token !== detailToken) return;
         state.detail = detail;
         if (row.type === "tv") core.writeEpisodeCatalog(local, row.id, detail.seasons);
@@ -3594,13 +3731,15 @@
         renderDetailArt(state.title);
         try {
           var historyRows = core.readHistory(local);
+          var updates = [];
           historyRows.forEach(function (h) {
             if (h.type !== row.type || h.id !== row.id) return;
             var changed = false;
             if (detail.poster && !h.poster) { h.poster = detail.poster; changed = true; }
             if (detail.tvdbId && !h.tvdbId) { h.tvdbId = detail.tvdbId; changed = true; }
-            if (changed) core.writeHistory(local, h, h.section);
+            if (changed) updates.push(h);
           });
+          if (updates.length) core.writeHistoryBatch(local, updates);
         } catch (_e) {}
         text("detail-summary", detail.overview || "No synopsis available.");
         var meta = [];
@@ -3616,9 +3755,9 @@
         renderInformation(detail);
         text("detail-status", "");
         if (row.type === "tv") {
-          var historyRows = previewRows || core.readHistory(local);
-          var canonical = core.canonicalEpisodeTarget(historyRows, state.title.id, state.detail || local, local);
-          var latest = core.lastWatchedEpisode(historyRows, state.title.id);
+          var historyRowsTv = previewRows || core.readHistory(local);
+          var canonical = core.canonicalEpisodeTarget(historyRowsTv, state.title.id, state.detail || local, local);
+          var latest = core.lastWatchedEpisode(historyRowsTv, state.title.id);
           var seasons = Array.isArray(detail.seasons) ? detail.seasons : [];
           var browsed = core.readBrowsedSeason(local, state.title.id);
           var targetSeason = episodeTarget && seasons.some(function (entry) { return entry.number === episodeTarget.season; })
@@ -3632,7 +3771,6 @@
             state.activeEpisodeTarget = canonical.episode;
           }
           renderActions();
-          loadDetailRecommendations(state.title);
           var rail = get("seasons"); rail.replaceChildren();
           seasons.forEach(function (entry) {
             var sBtn = button(entry.name || "Season " + entry.number, function () { selectSeason(entry.number); },
@@ -3641,15 +3779,21 @@
             sBtn.setAttribute("role", "option");
             rail.appendChild(sBtn);
           });
-          if (state.view === "episodes") browseEpisodes();
+          if (openEpisodes || state.view === "episodes") browseEpisodes();
           else if (state.season !== null) loadSeason(state.season);
         } else {
           renderActions();
-          loadDetailRecommendations(state.title);
         }
         saveView();
-      }, function () {
-        if (disposed || token !== detailToken) return;
+      }
+      if (prefetchedDetail) {
+        seedHomeDetail(row.type, row.id, prefetchedDetail);
+        applyDetail(prefetchedDetail);
+        return;
+      }
+      detailAbort = nextController(detailAbort);
+      fetchDetailCached(row.type, row.id, detailAbort ? detailAbort.signal : null).then(applyDetail, function (err) {
+        if (disposed || token !== detailToken || (err && err.name === "AbortError")) return;
         text("detail-status", "More details unavailable; search result information remains visible.");
       });
     }
@@ -3701,28 +3845,6 @@
         pill.textContent = text;
         metaEl.appendChild(pill);
       });
-    }
-    function loadDetailRecommendations(row) {
-      var recContainer = get("detail-recommendations");
-      var recList = get("detail-rec-list");
-      if (!recContainer || !recList) return;
-      recList.replaceChildren();
-      recContainer.hidden = true;
-      var engine = root.HorizonDiscoverEngine;
-      if (!engine || !engine.related) return;
-      engine.related(local, row, 10).then(function (results) {
-        if (disposed || !results || !results.length || !state.title || state.title.id !== row.id) return;
-        recList.replaceChildren();
-        results.slice(0, 8).forEach(function (candidate) {
-          var card = button("", function () { openDetails(candidate); }, "home-card home-card-landscape detail-rec-card");
-          card.appendChild(landscapeArt(candidate, true));
-          var label = doc.createElement("strong");
-          label.textContent = candidate.title;
-          card.appendChild(label);
-          recList.appendChild(card);
-        });
-        recContainer.hidden = false;
-      }).catch(function () {});
     }
     function browseEpisodes() {
       if (!state.title || state.title.type !== "tv") return;
@@ -3786,7 +3908,8 @@
       text("season-selector-label", seasonLabel);
       text("episode-status", "Loading Season " + number + "…");
       get("episode-list").replaceChildren();
-      api("/api/season/tv/" + state.title.id + "/" + number).then(function (value) {
+      seasonAbort = nextController(seasonAbort);
+      api("/api/season/tv/" + state.title.id + "/" + number, seasonAbort ? seasonAbort.signal : null).then(function (value) {
         if (disposed || token !== seasonToken) return;
         state.episodes = Array.isArray(value.episodes) ? value.episodes : [];
         var list = get("episode-list");
@@ -3820,8 +3943,8 @@
           }
         }
         if (initialEp) updateFocusedEpisodeInfo(initialEp, number);
-      }, function () {
-        if (disposed || token !== seasonToken) return;
+      }, function (err) {
+        if (disposed || token !== seasonToken || (err && err.name === "AbortError")) return;
         text("episode-status", "Episodes unavailable. Select the season to retry.");
       });
       saveView();
@@ -4842,6 +4965,7 @@
       var mode = nextMode === "arabic" ? "arabic" : "standard";
       contentLibrary = mode;
       state.contentLibrary = mode;
+      abortAllRequests();
       homeDetailCache.clear();
       applyLibraryLanguage();
       if (typeof core.writeLibraryPref === "function") core.writeLibraryPref(local, mode);
@@ -4851,7 +4975,7 @@
       recommendationWantedSignature = "";
       recommendationPending = null;
       recommendationRows = { top: [], because: [], seed: null };
-      candidateEnrichmentStarted = false;
+      enrichedTabs = Object.create(null);
       discoverData = null;
       discoverActiveSeed = null;
       tvFilters = { genre: null, length: null, rating: null, year: null, sort: "best" };
@@ -5112,7 +5236,8 @@
     clock.addEventListener("pagehide", function () { if (homeMotion) finishHorizontalMotion();
       if (trailer) trailer.stop();
       disposed = true; if (searchTimer !== null) clock.clearTimeout(searchTimer);
-      if (activeAbort) activeAbort.abort(); });
+      abortAllRequests(); });
+    var restoringReturnDetails = false;
     try {
       if ((nav.hash || "").indexOf("#watch-import=") === 0 && nav.hash.length < 7000) {
         var homeImport = JSON.parse(decodeURIComponent(nav.hash.slice(14)));
@@ -5122,6 +5247,7 @@
       var saved = session && JSON.parse(session.getItem(core.STATE_KEY));
       var returned = core.returnEpisode(nav.search);
       var returnedMovie = core.returnMovie(nav.search);
+      restoringReturnDetails = !!((returned || returnedMovie) && (!saved || saved.view !== "watch"));
       if (returned) {
         var acceptedHandoff = consumePlaybackHandoff(returned, "tv");
         var acceptedEpisodeProgress = acceptedHandoff ? returned.progress : null;
@@ -5182,8 +5308,8 @@
         } else if (pendingBatch.length) {
           core.writeHistoryBatch(local, pendingBatch);
         }
-        if (!core.readEpisodeCatalog(local, returned.id)) {
-          api("/api/title/tv/" + returned.id).then(function (detail) {
+        if (!restoringReturnDetails && !core.readEpisodeCatalog(local, returned.id)) {
+          homeDetail({ type: "tv", id: returned.id }).then(function (detail) {
             if (detail && core.writeEpisodeCatalog(local, returned.id, detail.seasons)) {
               if (state.view === "watch") renderHomepage();
             }
@@ -5205,22 +5331,27 @@
         state.detailSource = ["history", "watch"].indexOf(saved.source) >= 0 ? saved.source : "search";
         state.filter = saved.filter; state.query = String(saved.query || "").slice(0, 80); query.value = state.query;
         doc.querySelectorAll("[data-filter]").forEach(function (b) { b.classList.toggle("is-current", b.dataset.filter === state.filter); });
-        if (state.query.length >= 2) scheduleSearch(0);
+        if (state.query.length >= 2) {
+          if (restoringReturnDetails) deferredSearchRestore = true;
+          else scheduleSearch(0);
+        }
       }
-      if (returned && (!saved || saved.view !== "watch")) {
+      if (returned && restoringReturnDetails) {
         var restoreEpisodes = !saved || saved.id !== returned.id || saved.view === "episodes"
           || new URLSearchParams(nav.search).get("episodes") === "1";
-        api("/api/title/tv/" + returned.id).then(function (value) {
+        fetchDetailCached("tv", returned.id).then(function (value) {
           if (!old) core.writeHistory(local, core.item("tv", returned.id, value.title,
             returned.season, returned.episode, returned.subtitle, Date.now(), value));
-          openDetails(value); state.detailSource = saved && saved.source === "history" ? "history" : "search";
-          state.detail = value; state.season = returned.season;
-          state.subtitle = core.readSubtitlePref(local); renderActions();
-          if (restoreEpisodes) browseEpisodes();
-        }, function () { text("search-status", "Could not restore show details. Search for the show to continue."); });
+          openDetails(value, { season: returned.season, episode: returned.episode }, null, value, restoreEpisodes);
+          state.detailSource = saved && saved.source === "history" ? "history" : "search";
+          syncRail();
+        }, function () {
+          setView("watch"); renderHomepage(); focusHomeTarget();
+          text("search-status", "Could not restore show details. Search for the show to continue.");
+        });
       }
-      if (returnedMovie && (!saved || saved.view !== "watch")) {
-        api("/api/title/movie/" + returnedMovie.id).then(function (value) {
+      if (returnedMovie && restoringReturnDetails) {
+        fetchDetailCached("movie", returnedMovie.id).then(function (value) {
           existingMovie = core.readHistory(local).find(function (row) { return row.type === "movie"
             && row.id === returnedMovie.id; });
           if (acceptedMovieProgress || existingMovie) core.writeHistory(local, core.item("movie", returnedMovie.id,
@@ -5229,14 +5360,18 @@
               backdrop: existingMovie && existingMovie.backdrop || value.backdrop,
               progress: acceptedMovieProgress || existingMovie && existingMovie.progress || null
             })));
-          openDetails(value);
+          openDetails(value, null, null, value);
           state.detailSource = saved && saved.source === "history" ? "history" : "search";
-        }, function () { text("search-status", "Could not restore movie details. Search for the movie to continue."); });
+          syncRail();
+        }, function () {
+          setView("watch"); renderHomepage(); focusHomeTarget();
+          text("search-status", "Could not restore movie details. Search for the movie to continue.");
+        });
       }
       if ((returned || returnedMovie) && root.history && root.history.replaceState) root.history.replaceState(null, "",
         useMock ? (nav.pathname + "?mock=1") : "/");
     } catch (_error) { /* Storage and history are optional on the TV browser. */ }
-    setView("watch"); renderHomepage(); focusHomeTarget();
+    if (!restoringReturnDetails) { setView("watch"); renderHomepage(); focusHomeTarget(); }
     syncPlaybackCheckpoints();
     if (finePointer && root.history && root.history.replaceState) {
       try { root.history.replaceState({ horizonWatchView: state.view, depth: 0 }, "", nav.href);
@@ -5256,7 +5391,7 @@
         setView("episodes"); launchEpisode(requested.season, requested.episode);
       } else text("search-status", "Saved episode is invalid. Search for the show to continue.");
     } else if (incoming.get("open") === "movie" && /^[1-9][0-9]*$/.test(incoming.get("id") || "")) {
-      api("/api/title/movie/" + incoming.get("id")).then(function (value) { openDetails(value); }, function () {
+      fetchDetailCached("movie", Number(incoming.get("id"))).then(function (value) { openDetails(value, null, null, value); }, function () {
         text("search-status", "Movie details unavailable. Search for the movie to continue.");
       });
     }

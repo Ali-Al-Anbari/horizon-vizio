@@ -4787,9 +4787,15 @@
       if (key === "ArrowLeft" || key === "ArrowRight" || key === "ArrowUp" || key === "ArrowDown") return key;
       var code = event && (event.keyCode || event.which);
       if (code === 13) return "OK";
-      if (code === 8 || code === 27 || code === 4) return "Back";
+      if (code === 8 || code === 27 || code === 4 || code === 461) return "Back"; // 461: LG webOS remote
       if (code >= 37 && code <= 40) return ["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown"][code - 37];
       return key || "Unknown";
+    }
+    // On webOS the app must hand Back at its first screen to the system, or the remote can never leave it.
+    function leaveToPlatform() {
+      var palm = root.PalmSystem;
+      if (!palm || typeof palm.platformBack !== "function") return false;
+      try { palm.platformBack(); return true; } catch (_error) { return false; }
     }
     function handleKey(event) {
       if (disposed || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -4879,7 +4885,7 @@
             focus(get("watch-toggle"));
           } else if (doc.activeElement && doc.activeElement.closest("#watch-filter-strip")) {
             focus(get("watch-toggle"));
-          } else {
+          } else if (!(doc.activeElement === get("watch-toggle") && leaveToPlatform())) {
             focus(get("watch-toggle"));
           }
         }

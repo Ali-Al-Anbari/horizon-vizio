@@ -563,9 +563,10 @@
         previousSection.classList.remove("is-active-home-section");
       heading.hidden = !section || state.view !== "watch";
       if (!heading.hidden) {
+        // Writes first, then the measurements together: a layout forced between them would run once per scroll frame.
         section.classList.add("is-active-home-section");
+        if (heading.textContent !== original.textContent) heading.textContent = original.textContent;
         var home = get("watch-view").getBoundingClientRect();
-        heading.textContent = original.textContent;
         var poster = element.querySelector(".poster-art");
         var posterTop = poster ? poster.getBoundingClientRect().top : original.getBoundingClientRect().bottom + 42;
         // The overlay lives outside the clipped row viewport. Position it from
@@ -1717,7 +1718,7 @@
         homeHeroTimer = 0; ++homeHeroToken; cancelHomeArtwork(); return;
       }
       var remembered = resolveHomeSelection(tabLastContent[state.watchTab] || homeLastContent);
-      showHomeHero(doc.activeElement.homeEntry || remembered && remembered.homeEntry
+      showHomeHero(doc.activeElement && doc.activeElement.homeEntry || remembered && remembered.homeEntry
         || homeHeroRequestedEntry || homeDefaultEntry, true);
     });
     function openHomeEntry(entry) {
@@ -2331,7 +2332,7 @@
         var target = saved && visibleRowGroups.indexOf(saved.group) >= 0 && resolveHomeSelection(saved);
         var preview = target || firstHomeButton();
         homeDefaultEntry = preview ? preview.homeEntry : null;
-        if (!doc.activeElement.homeEntry && homeDefaultEntry !== homeHeroRequestedEntry) showHomeHero(homeDefaultEntry);
+        if (!(doc.activeElement && doc.activeElement.homeEntry) && homeDefaultEntry !== homeHeroRequestedEntry) showHomeHero(homeDefaultEntry);
       }
       // Recommendation rows are often built while their destination is hidden.
       // Measure and attach the complete visible window only after revealing it,
@@ -5210,7 +5211,7 @@
     get("watch-rows-scroll").addEventListener("scroll", function () {
       if (homeMotion && homeMotion.mode === "edge") stopEdgeMotion();
       get("watch-view").classList.toggle("has-row-scroll", get("watch-rows-scroll").scrollTop > 1);
-      if (state.view === "watch" && doc.activeElement.dataset.homeGroup)
+      if (state.view === "watch" && doc.activeElement && doc.activeElement.dataset && doc.activeElement.dataset.homeGroup)
         syncActiveHomeHeading(doc.activeElement, true);
     });
     // Touch and pointer scrolling brings more of a windowed season into the list.

@@ -58,3 +58,50 @@ test("index.html leaves those scripts to the loader, which names files that exis
   assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "loader sits where the scripts used to");
   assert.match(html, /<script src="optional-modules\.js\?v=1"><\/script>/, "the loader itself blocks parsing");
 });
+
+// ---- Video Lab deployment -------------------------------------------------------------------
+// The .assetsignore rules used here are whole names, "name.*" and "directory/".
+function ignored() {
+  const rules = read("video-lab/.assetsignore").split("\n").map(line => line.trim()).filter(line => line && !line.startsWith("#"));
+  return path => rules.some(rule => rule.endsWith("/") ? path.startsWith(rule)
+    : rule.endsWith(".*") ? path.startsWith(rule.slice(0, -1)) && !path.slice(rule.length - 1).includes("/") : path === rule);
+}
+
+test("test clips and concluded lab pages are not deployed with the player", () => {
+  const skip = ignored();
+  for (const path of ["media/horizon-25min.mp4", "media/sintel-compat.mp4", "index.html", "video-lab.js", "anime-lab.html",
+    "anime-lab.js", "embed-matrix.html", "embed-lab.html", "embed-fixture.js", "vaplayer-lab.js", "vidbolt-subtitle-probe.html",
+    "anime-mappings.json"]) assert.ok(skip(path), path);
+});
+
+test("everything the player, pairing and Watch's /lab route load is still deployed", async () => {
+  const skip = ignored();
+  const needed = new Set(["owner.html", "owner.js", "owner.css", "empty.vtt", "_headers", "anime-map/0.json",
+    "vendor/hls.light.1.5.20.min.js", "episode-list-placeholder.html", "focus-switch.html", "focus-switch.js", "focus-switch.css"]);
+  for (const page of ["player-overlay.html", "player-setup.html", "owner.html", "episode-list-placeholder.html", "focus-switch.html"]) {
+    needed.add(page);
+    for (const match of read("video-lab/" + page).matchAll(/(?:src|href)="([a-z0-9./_-]+\.(?:js|css|svg|html))(?:\?[^"]*)?"/g))
+      needed.add(match[1].replace(/^\//, ""));
+  }
+  const route = read("cloud/watch-lab-route.js");
+  for (const match of route.slice(route.indexOf("LAB_STATIC = "), route.indexOf("LAB_SHARD")).matchAll(/"\/([^"]+)"/g))
+    needed.add(match[1].includes(".") ? match[1] : match[1] + ".html");
+  for (const path of needed) {
+    assert.ok(!skip(path), path + " must be deployed");
+    assert.ok(existsSync(new URL("../video-lab/" + path, import.meta.url)), path + " exists");
+  }
+});
+
+test("the deployed worker serves no test clips and relays no outside media", async () => {
+  const { default: worker } = await import("../video-lab-media-worker.js");
+  const env = { ASSETS: { fetch: async () => new Response("asset") } };
+  const outside = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async url => { outside.push(String(url)); return new Response("", { status: 200 }); };
+  try {
+    for (const path of ["/media/sintel-compat.mp4", "/media/relay/sintel.mp4", "/media/relay/flower.mp4"])
+      assert.equal((await worker.fetch(new Request("https://lab.example" + path), env)).status, 404, path);
+  } finally { globalThis.fetch = realFetch; }
+  assert.deepEqual(outside, []);
+  assert.equal(await (await worker.fetch(new Request("https://lab.example/player-overlay.js"), env)).text(), "asset");
+});

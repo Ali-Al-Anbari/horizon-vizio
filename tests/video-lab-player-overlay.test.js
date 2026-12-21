@@ -528,7 +528,7 @@ test("Back hides visible controls, then exits from hidden playback", () => {
   assert.equal(app.state(), "PLAYBACK_HIDDEN");
   assert.deepEqual(app.navigation, []);
   app.key("Backspace");
-  assert.deepEqual(app.navigation, ["embed-matrix.html"]);
+  assert.deepEqual(app.navigation, ["https://horizon-universal-search-preview.ali-al-anbari.workers.dev/"]);
 });
 
 test("without a secure bridge, playback controls never hand focus away or send a key", () => {

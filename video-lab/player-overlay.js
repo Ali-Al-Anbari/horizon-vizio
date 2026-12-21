@@ -2399,7 +2399,7 @@
         + (route.handoffAt ? "&handoffAt=" + encodeURIComponent(route.handoffAt) : "") : url;
     }
     function exitPlayer() {
-      if (!route.fromSearch) { dispose(); go("embed-matrix.html"); return; }
+      if (!route.fromSearch) { dispose(); go(watchHome()); return; }
       var url = isMovie && route.invalid ? watchHome()
         : watchReturnUrl(false);
       dispose(); go(url);

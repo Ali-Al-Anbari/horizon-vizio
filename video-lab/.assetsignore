@@ -1,0 +1,11 @@
+# Kept in the repository, not deployed: MP4 test clips and lab pages whose experiments are over.
+media/
+index.html
+video-lab.*
+anime-lab.*
+anime-mappings.json
+embed-fixture.*
+embed-lab.*
+embed-matrix.*
+vaplayer-lab.*
+vidbolt-subtitle-probe.*

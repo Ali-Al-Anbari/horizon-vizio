@@ -21,7 +21,9 @@
     if (returnPath && returnPath.length <= 1000 && destination.origin === location.origin
         && /^(\/lab)?\/player-overlay(\.html)?$/.test(destination.pathname)) {
       link.textContent = "Open player";
-      link.href = destination.pathname + destination.search;
+      // Keep the Watch checkpoint capability so progress still syncs after pairing.
+      link.href = destination.pathname + destination.search
+        + (/^#checkpoint=[a-f0-9]{32}$/.test(destination.hash) ? destination.hash : "");
       link.addEventListener("click", function () {
         sessionStorage.removeItem("horizon_video_lab_pair_return_v1");
       });

@@ -482,6 +482,7 @@ test("reference timeline uses only matching fresh VidBolt position and duration"
   const app = setup({ search: "?type=movie&id=550&from=search&provider=vidbolt" });
   const timeline = app.get("playback-timeline");
   assert.equal(timeline.hidden, true);
+  app.key("ArrowUp"); // The overlay is only kept current while it is visible.
   app.message({ type: "timeupdate", time: 84 }, "https://vidbolt.xyz");
   assert.equal(timeline.hidden, true, "position alone does not create a duration");
   app.message({ type: "durationchange", duration: 280 }, "https://vidbolt.xyz");
@@ -1259,6 +1260,7 @@ test("Vidy timestamp seek requires confirmation and failed reload leaves control
   assert.equal(saved.read().items[0].position, 100);
   app.advance(25000);
   assert.equal(app.get("player-frame").src, "about:blank");
+  if (app.state() === "PLAYBACK_HIDDEN") app.key("ArrowUp"); // Hidden overlays render when shown.
   assert.equal(app.get("play-pause-label").textContent, "Resume");
   assert.notEqual(app.get("provider-choice").disabled, true);
   assert.notEqual(app.get("recover-provider").disabled, true);
@@ -1634,6 +1636,7 @@ test("YapGrid and VidBolt render the same control rows and D-pad targets", () =>
     assert.equal(sample.get("unload-provider").hidden, true, provider);
     assert.deepEqual(ids.filter(id => !sample.get(id).hidden), ids, provider);
     if (provider === "VidBolt") {
+      sample.key("ArrowUp");
       sample.message({ type: "timeupdate", time: 6.31 }, "https://vidbolt.xyz");
       assert.equal(sample.get("provider-telemetry").classList.contains("is-visible"), false);
       assert.equal(sample.get("play-pause-label").textContent, "Play / Pause");
@@ -3606,6 +3609,35 @@ test("Horizon subtitle menu keeps the selected episode without reloading YapGrid
   assert.equal(app.state(), "CONTROLS_VISIBLE");
 });
 
+test("a seek that lands on an earlier keyframe still counts as arrived, so controls are not locked for the 20 s grace", () => {
+  const app = setup({ search: "?type=movie&id=550&provider=vidbolt" });
+  app.get("player-frame").fire("load");
+  app.message({ type: "ready" }, "https://vidbolt.xyz");
+  app.message({ type: "durationchange", duration: 1500 }, "https://vidbolt.xyz");
+  app.message({ type: "timeupdate", time: 100 }, "https://vidbolt.xyz");
+  app.key("ArrowDown");
+  app.get("forward").click();
+  const seeks = () => app.posted.filter(item => item.data.type === "seek");
+  assert.equal(seeks().length, 1);
+  assert.equal(seeks()[0].data.time, 110);
+  app.get("forward").click();
+  assert.equal(seeks().length, 1, "a second press is dropped while the first seek is unconfirmed");
+  app.message({ type: "timeupdate", time: 104.5 }, "https://vidbolt.xyz"); // HLS landed 5.5 s before the target
+  app.get("forward").click();
+  assert.equal(seeks().length, 2, "arrival was recognised, so Forward works again");
+});
+
+test("a pre-roll ending does not offer the next episode", async () => {
+  const preroll = setup({ search: "?season=13&episode=2&sub=off&provider=vidbolt" });
+  preroll.get("player-frame").fire("load");
+  preroll.message({ type: "ready" }, "https://vidbolt.xyz");
+  preroll.message({ type: "durationchange", duration: 30 }, "https://vidbolt.xyz");
+  preroll.message({ type: "play" }, "https://vidbolt.xyz");
+  preroll.message({ type: "ended" }, "https://vidbolt.xyz");
+  await flush();
+  assert.equal(preroll.get("up-next").hidden, true);
+});
+
 test("timeline track anchors playhead with relative positioning context and negative margins", () => {
   assert.match(css, /\.timeline-track \{[^}]*position: relative;/);
   assert.match(css, /#timeline-fill \{[^}]*position: absolute;[^}]*top: 0;[^}]*left: 0;/);
@@ -3619,6 +3651,7 @@ test("timeline updates style properties at 0, 50, 100 percent, freezes on pause,
   const timeline = app.get("playback-timeline");
   const fill = app.get("timeline-fill");
   const playhead = app.get("timeline-playhead");
+  app.key("ArrowUp"); // Hidden overlays are not redrawn on every report; they flush when shown.
 
   // 0%
   app.message({ type: "durationchange", duration: 200 }, "https://vidbolt.xyz");

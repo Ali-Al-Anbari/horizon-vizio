@@ -629,6 +629,7 @@ test("Cinematic control masking: player-shell.controls-open stays synchronized w
 test("Watch movie captions and hour-long timelines agree with confirmed playback", () => {
   const app = createOverlayHarness({ search: "?type=movie&id=550&name=Fight+Club&from=search&provider=vidbolt" });
   app.get("player-frame").fire("load");
+  app.key("ArrowUp");
   app.message({ type: "timeupdate", time: 3607, duration: 10140 }, "https://vidbolt.xyz");
   assert.equal(app.get("episode-caption").textContent, "Movie");
   assert.equal(app.get("timeline-current").textContent, "1:00:07");

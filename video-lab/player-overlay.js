@@ -34,6 +34,8 @@
   var BOLT_STARTUP_GRACE_MS = 55000;
   var BOLT_STALL_GRACE_MS = 45000;
   var BOLT_SEEK_GRACE_MS = 20000;
+  var BOLT_SEEK_LANDING_S = 10;
+  var FRAME_INPUT_GUARD_MS = 6000;
   var BOLT_WATCHDOG_TICK_MS = 5000;
   var RETURN_STALL_MS = 8000;
   var BOLT_CONTROL_PENDING_MS = 3000;
@@ -52,7 +54,7 @@
     if (key === "ArrowLeft" || key === "ArrowRight" || key === "ArrowUp" || key === "ArrowDown") return key;
     var code = event && (event.keyCode || event.which);
     if (code === 13) return "OK";
-    if (code === 8 || code === 27 || code === 4) return "Back";
+    if (code === 8 || code === 27 || code === 4 || code === 461) return "Back"; // 461: LG webOS remote Back
     if (code >= 37 && code <= 40) return ["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown"][code - 37];
     return key || "Unknown";
   }
@@ -198,6 +200,19 @@
     // (a tap on Horizon's controls does not count). Touch players load without autoplay and let the
     // first tap reach VidBolt's own Play button; Horizon takes over after the clock advances.
     function setTapToStart(on) { playerShell.classList[on ? "add" : "remove"]("tap-to-start"); }
+    // Providers refuse to play inside a sandboxed frame, so the browser cannot be told to deny their
+    // popups or top-level redirects. A tap that reaches a provider (tap-to-start, or a click that moves
+    // focus into the frame) is the only way such a navigation gets user activation, so for that window
+    // any navigation Horizon did not start asks the browser to confirm. Popups still open; the page survives.
+    var leaving = false, frameInputUntil = 0;
+    // Document and window listeners are removed again by dispose(); only pagehide/pageshow outlive it,
+    // because iOS can restore a disposed page from the back-forward cache.
+    var globalListeners = [];
+    function listen(target, type, handler) {
+      target.addEventListener(type, handler);
+      globalListeners.push([target, type, handler]);
+    }
+    function go(url) { leaving = true; nav.replace(url); }
     var boltAutoRecover = true;
     var boltStartupGraceMs = options && typeof options.boltStartupGraceMs === "number"
       && isFinite(options.boltStartupGraceMs) && options.boltStartupGraceMs >= 30000
@@ -758,36 +773,49 @@
     function clearBoltControlTimer() {
       if (boltControlTimer !== null) { clock.clearTimeout(boltControlTimer); boltControlTimer = null; }
     }
+    // The overlay is invisible (and aria-hidden) while playback is hidden, so its DOM is only kept
+    // current when it can be seen; showControls() flushes the latest state. Skipping the writes avoids
+    // ~50 mutations and 4 layouts per second of provider timeupdates during normal viewing.
+    function overlayLive() { return state !== STATES.PLAYBACK_HIDDEN || overlay.classList.contains("choosing-provider"); }
+    function setAttr(element, name, value) { if (element.getAttribute(name) !== value) element.setAttribute(name, value); }
+    function setText(element, text) { if (element.textContent !== text) element.textContent = text; }
+    function hideLoadingText() { var display = get("player-loading"); if (!display.hidden) display.hidden = true; }
+    function hideLoading() {
+      var display = get("player-loading");
+      if (!display.hidden) display.hidden = true;
+      if (display.classList.contains("is-warning")) display.classList.remove("is-warning");
+    }
     function renderBoltPlayPause() {
+      if (!overlayLive()) return;
       var button = get("play-pause");
       if (isAnimeProvider()) {
         var a = animeState();
         var text = a && a.started ? a.paused ? "Play" : "Pause" : "Play / Pause";
-        get("play-pause-label").textContent = text;
-        button.setAttribute("aria-label", providerLabel() + " " + text);
-        button.setAttribute("data-playback", a && a.started ? a.paused ? "paused" : "playing" : "unknown");
-        button.title = text;
+        setText(get("play-pause-label"), text);
+        setAttr(button, "aria-label", providerLabel() + " " + text);
+        setAttr(button, "data-playback", a && a.started ? a.paused ? "paused" : "playing" : "unknown");
+        if (button.title !== text) button.title = text;
         return;
       }
       if (provider !== providers.VIDBOLT) {
         var pending = (labPending && !labPending.playable) || vidzenPending;
         var label = pending ? "Awaiting player" : virtualPaused ? "Resume"
           : labPaused ? "Play" : providerPlaying ? "Pause" : "Play / Pause";
-        get("play-pause-label").textContent = label;
-        button.setAttribute("aria-label", providerLabel() + " " + label);
-        button.setAttribute("data-playback", virtualPaused || labPaused ? "paused"
+        setText(get("play-pause-label"), label);
+        setAttr(button, "aria-label", providerLabel() + " " + label);
+        setAttr(button, "data-playback", virtualPaused || labPaused ? "paused"
           : providerPlaying ? "playing" : "unknown");
-        button.title = label;
+        if (button.title !== label) button.title = label;
         return;
       }
       var s = boltSession;
       var label = s && s.controlPending ? (s.controlPending.type === "pause" ? "Pause…" : "Play…")
         : s && s.paused === false ? "Pause" : s && s.paused === true ? "Play" : "Play / Pause";
-      get("play-pause-label").textContent = label;
-      button.setAttribute("aria-label", "VidBolt " + label
+      setText(get("play-pause-label"), label);
+      setAttr(button, "aria-label", "VidBolt " + label
         + (!s || s.paused === null && !s.controlPending ? "; state unknown" : ""));
-      button.setAttribute("data-playback", s && s.paused === false ? "playing" : "paused");
-      button.title = label;
+      setAttr(button, "data-playback", s && s.paused === false ? "playing" : "paused");
+      if (button.title !== label) button.title = label;
     }
     function labPositionUsable() {
       return Number.isFinite(labPosition) && labPosition >= 0
@@ -810,7 +838,7 @@
         if (!pending || pending.generation !== labGeneration || disposed) return;
         clearLabPending();
         if (pending.kind === "server" && pending.playable) {
-          get("player-loading").hidden = true;
+          hideLoadingText();
           get("player-loading").classList.remove("is-warning");
           get("command-status").textContent = "";
           renderBoltPlayPause(); resetIdle();
@@ -867,7 +895,7 @@
       if (!independentTimelineEnded && checkpoint.duration >= (isMovie ? 1200 : 600)) {
         independentSubtitles.update(checkpoint.position, true);
       }
-      get("player-loading").hidden = true;
+      hideLoadingText();
       get("command-status").textContent = "";
       renderTimeline(); renderBoltPlayPause(); resetIdle();
     }
@@ -1067,7 +1095,10 @@
       if (message.type === "vidbolt:ready") {
         if (s.readyAt === null) s.readyAt = time;
         initializeBoltVolume();
-        issueBoltRestore(s);
+        // A paused provider waiting for the viewer's tap may drop or defer a seek, and the unconfirmed
+        // seek would hold tap-to-start (and the native player on screen) for the whole 20 s grace.
+        // The restore is issued when the tap produces a play event instead.
+        if (!(touchWatch && playerShell.classList.contains("tap-to-start"))) issueBoltRestore(s);
       } else if (message.type === "vidbolt:play") {
         if (s.playAt === null) s.playAt = time;
         phoneEvent("play");
@@ -1096,7 +1127,7 @@
         s.pauseAt = time; s.paused = true; s.suspected = null;
         if (movieLoadTimer !== null) { clock.clearTimeout(movieLoadTimer); movieLoadTimer = null; }
         get("player-loading").classList.remove("is-warning");
-        get("player-loading").hidden = true;
+        hideLoadingText();
         var pausedProgress = confirmedProgressRecord();
         if (pausedProgress) storePlayerProgress(pausedProgress.position, pausedProgress.duration,
           pausedProgress.completed, true, true);
@@ -1107,7 +1138,7 @@
         if (!isMovie) startUpNext();
         if (movieLoadTimer !== null) { clock.clearTimeout(movieLoadTimer); movieLoadTimer = null; }
         get("player-loading").classList.remove("is-warning");
-        get("player-loading").hidden = true;
+        hideLoadingText();
         if (credibleBoltCompletionTimeline()) {
           var endedProgress = confirmedProgressRecord();
           if (endedProgress) storePlayerProgress(endedProgress.position, endedProgress.duration, true, true);
@@ -1125,7 +1156,8 @@
         if (s.firstTimeupdateAt === null) s.firstTimeupdateAt = time;
         // A play event can precede the first decoded frame. Leave Play tappable through buffering.
         if (touchWatch && playerShell.classList.contains("tap-to-start") && s.paused !== true
-            && s.seekTarget === null && !s.seekUnconfirmed && s.position !== null && message.currentTime > s.position) {
+            && (s.playAt !== null || s.seekTarget === null && !s.seekUnconfirmed)
+            && s.position !== null && message.currentTime > s.position) {
           setTapToStart(false);
           phoneEvent("clock advanced");
           if (state === STATES.PLAYBACK_HIDDEN) showControls();
@@ -1136,7 +1168,10 @@
         var seekDelta = s.seekTarget !== null ? Math.abs(message.currentTime - s.seekTarget) : Infinity;
         var movedFromOrigin = s.seekOrigin === null || s.seekOrigin === undefined
           || Math.abs(message.currentTime - s.seekOrigin) >= 4;
-        var seekArrival = s.seekTarget !== null && (seekDelta <= 2 || (movedFromOrigin && seekDelta <= 5));
+        // Providers land on the previous keyframe or segment start, which for HLS can be 6-10 s early.
+        var seekArrival = s.seekTarget !== null && (seekDelta <= 2 || (movedFromOrigin && seekDelta <= BOLT_SEEK_LANDING_S
+          && (s.seekOrigin === null || s.seekOrigin === undefined
+            || (message.currentTime - s.seekOrigin) * (s.seekTarget - s.seekOrigin) > 0)));
         observePlaybackActivity(message.currentTime, s.paused !== true && s.seekTarget === null
           && !s.seekUnconfirmed && time >= s.seekUntil
           && s.duration >= (isMovie ? 1200 : 600) && message.currentTime <= s.duration);
@@ -1182,8 +1217,7 @@
             boltRecoveryResultAt = time;
           }
           if (movieLoadTimer !== null) { clock.clearTimeout(movieLoadTimer); movieLoadTimer = null; }
-          get("player-loading").classList.remove("is-warning");
-          get("player-loading").hidden = true;
+          hideLoading();
         }
         s.position = message.currentTime;
         s.positionAt = time;
@@ -1391,6 +1425,7 @@
       if (disposed || state !== STATES.PLAYBACK_HIDDEN) return;
       state = STATES.CONTROLS_VISIBLE;
       renderTimeline();
+      renderBoltPlayPause();
       selected = usesExperimentalRow() ? 12 : get("play-pause").disabled ? 8 : 1;
       setOverlayVisible(true);
       focusControl(selected);
@@ -1770,8 +1805,8 @@
           focus(independentButtons[independentMenuIndex]);
         } else {
           try { clock.sessionStorage && clock.sessionStorage.setItem("horizon_video_lab_pair_return_v1",
-            "player-overlay.html" + nav.search); } catch (_error) {}
-          nav.replace("player-setup.html");
+            "player-overlay.html" + nav.search + (checkpointSync ? checkpointSync.fragment : "")); } catch (_error) {}
+          go("player-setup.html");
           return;
         }
         focus(independentButtons[independentMenuIndex]);
@@ -2248,12 +2283,16 @@
     }
     function transitionTo(url) {
       if (disposed || transitionStarted || !url) return;
+      // The checkpoint capability must follow every same-origin player hop, whichever provider is active.
+      try {
+        var hop = new URL(url, nav.origin);
+        if (checkpointSync && hop.origin === nav.origin && /\/player-overlay\.html$/.test(hop.pathname)
+            && !hop.hash) url += checkpointSync.fragment;
+      } catch (_error) {}
       if (usesHorizonSubtitles()) {
         try {
           var destination = new URL(url, nav.origin);
           var sameOrigin = destination.origin === nav.origin;
-          if (checkpointSync && sameOrigin && /\/player-overlay\.html$/.test(destination.pathname)
-              && !destination.hash) url += checkpointSync.fragment;
           var watchEpisodeList = !isMovie && destination.searchParams.get("episodes") === "1"
             && destination.hostname === "horizon-universal-search-preview.ali-al-anbari.workers.dev";
           if (sameOrigin || watchEpisodeList) {
@@ -2267,7 +2306,7 @@
       }
       transitionStarted = true;
       dispose();
-      nav.replace(url);
+      go(url);
     }
     function episodeListUrl() {
       if (route.fromSearch && !isMovie && !route.invalid) {
@@ -2335,10 +2374,10 @@
         + (route.handoffAt ? "&handoffAt=" + encodeURIComponent(route.handoffAt) : "") : url;
     }
     function exitPlayer() {
-      if (!route.fromSearch) { dispose(); nav.replace("embed-matrix.html"); return; }
+      if (!route.fromSearch) { dispose(); go("embed-matrix.html"); return; }
       var url = isMovie && route.invalid ? watchHome()
         : watchReturnUrl(false);
-      dispose(); nav.replace(url);
+      dispose(); go(url);
     }
     function transitionEpisode(direction) {
       if (episodeLookupPending || transitionStarted) return;
@@ -2370,6 +2409,9 @@
     }
     function startUpNext() {
       if (isMovie || disposed || transitionStarted || upNextLookupPending || upNextDismissed || upNextTarget) return;
+      // VidBolt reports one timeline for ads and content; a pre-roll "ending" is not an episode ending.
+      if (provider === providers.VIDBOLT && boltSession && boltSession.duration > 0
+          && !credibleBoltCompletionTimeline()) return;
       upNextLookupPending = true;
       var lookup = ++upNextLookup;
       var activeProvider = provider;
@@ -2465,12 +2507,12 @@
     }
     function drawTimeline(position, duration) {
       var elapsed = boltClock(position);
-      get("timeline-current").textContent = elapsed;
-      get("timeline-duration").textContent = boltClock(duration);
+      setText(get("timeline-current"), elapsed);
+      setText(get("timeline-duration"), boltClock(duration));
       var widthPct = Math.max(0, Math.min(100, position / duration * 100)).toFixed(2) + "%";
       var fillEl = get("timeline-fill"), playheadEl = get("timeline-playhead");
-      if (fillEl && fillEl.style) fillEl.style.width = widthPct;
-      if (playheadEl && playheadEl.style) playheadEl.style.left = widthPct;
+      if (fillEl && fillEl.style && fillEl.style.width !== widthPct) fillEl.style.width = widthPct;
+      if (playheadEl && playheadEl.style && playheadEl.style.left !== widthPct) playheadEl.style.left = widthPct;
       if (desktopWatch && !touchWatch && playheadEl) {
         if (scrub) playheadEl.setAttribute("data-scrub", elapsed);
         else if (playheadEl.getAttribute("data-scrub")) playheadEl.setAttribute("data-scrub", "");
@@ -2510,6 +2552,7 @@
     }
     function renderTimeline() {
       renderContextSkip();
+      if (!overlayLive()) return;
       var timeline = get("playback-timeline");
       if (isAnimeProvider()) {
         var a = animeState(), ready = !!a && a.started && a.duration > 0;
@@ -2548,20 +2591,35 @@
       drawTimeline(virtualPaused ? virtualPaused.position : labUsable ? labPosition : boltPosition,
         labUsable ? labDuration : boltDuration);
     }
-    var skipRequest = null, currentSkip = null, skipBoundary = null;
+    var skipRequest = null, currentSkip = null, skipBoundary = null, skipBoundaryAt = 0;
+    // Called on every position report, so it only touches the DOM or the boundary timer when something changed.
     function showContextSkip(segment, timeLeft) {
       var button = get("skip-segment");
       if (!button) return;
-      if (skipBoundary !== null) clock.clearTimeout(skipBoundary);
-      skipBoundary = null;
+      var same = !!segment && !!currentSkip && currentSkip.kind === segment.kind
+        && currentSkip.start === segment.start && currentSkip.end === segment.end
+        && currentSkip.source === segment.source;
+      var boundaryAt = segment && timeLeft > 0 ? now() + timeLeft : null;
+      var boundaryKept = same && (boundaryAt === null ? skipBoundary === null
+        : skipBoundary !== null && Math.abs(boundaryAt - skipBoundaryAt) < 1000);
+      if (!boundaryKept) {
+        if (skipBoundary !== null) clock.clearTimeout(skipBoundary);
+        skipBoundary = null;
+        if (boundaryAt !== null) {
+          skipBoundaryAt = boundaryAt;
+          skipBoundary = clock.setTimeout(function () { showContextSkip(null); }, timeLeft);
+        }
+      }
       currentSkip = segment;
-      button.hidden = !segment;
-      button.tabIndex = segment && state === STATES.CONTROLS_VISIBLE ? 0 : -1;
+      var tab = segment && state === STATES.CONTROLS_VISIBLE ? 0 : -1;
+      if (button.hidden !== !segment) button.hidden = !segment;
+      if (button.tabIndex !== tab) button.tabIndex = tab;
       if (segment) {
-        button.textContent = segment.kind === "intro" ? "Skip Intro"
-          : segment.kind === "outro" ? "Skip Outro" : "Skip Recap";
-        button.title = "Timestamps from " + (segment.source || "SkipDB");
-        if (timeLeft > 0) skipBoundary = clock.setTimeout(function () { showContextSkip(null); }, timeLeft);
+        if (!same) {
+          button.textContent = segment.kind === "intro" ? "Skip Intro"
+            : segment.kind === "outro" ? "Skip Outro" : "Skip Recap";
+          button.title = "Timestamps from " + (segment.source || "SkipDB");
+        }
       } else if (doc.activeElement === button && state === STATES.CONTROLS_VISIBLE) focusControl(2);
     }
     function resetContextSkip() {
@@ -2612,6 +2670,8 @@
     function sendBoltSeek(delta, allowPausedPosition) {
       if (provider !== providers.VIDBOLT || !boltSession || !frameLoaded || frame.src === "about:blank") return false;
       if (!providerReady && !providerPlaying && boltSession.paused !== true) return false;
+      // A second press while a seek is unconfirmed is dropped rather than stacked: stacking sends extra
+      // seeks to a player that is already re-buffering, which worsens VidBolt's audio/video desync.
       if (boltSeekPending) return false;
       var position = boltPosition;
       var positionAt = boltPositionAt;
@@ -2763,7 +2823,7 @@
             toggleBoltPlayPause();
           else get("command-status").textContent = "Wait for VidBolt ready; no command sent.";
         } else sendBoltSeek((selected === 2 ? 1 : -1) * 10
-          * SEEK_COUNTS[seekLevels[selected === 2 ? "forward" : "rewind"]]);
+          * SEEK_COUNTS[seekLevels[selected === 2 ? "forward" : "rewind"]], true);
         return;
       }
       if (selected <= 2 && transportMode() === "virtual") {
@@ -2996,8 +3056,11 @@
       resetSeekSelection();
       lease.dispose();
       if (adapter && typeof adapter.dispose === "function") adapter.dispose();
-      if (typeof clock.removeEventListener === "function") clock.removeEventListener("message", onProviderMessage);
-      if (typeof clock.removeEventListener === "function") clock.removeEventListener("resize", renderUpNextTitleOverflow);
+      globalListeners.splice(0).forEach(function (entry) {
+        if (typeof entry[0].removeEventListener === "function") entry[0].removeEventListener(entry[1], entry[2]);
+      });
+      if (animeNoticeTimer !== null) { clock.clearTimeout(animeNoticeTimer); animeNoticeTimer = null; }
+      if (returnCheck !== null) { clock.clearTimeout(returnCheck); returnCheck = null; }
     }
 
     function loading(message) {
@@ -3056,7 +3119,7 @@
         get("recover-provider").click();
       });
       ["online", "offline"].forEach(function (name) {
-        clock.addEventListener(name, function () { phoneEvent(name); });
+        listen(clock, name, function () { phoneEvent(name); });
       });
     }
     function renderDiagnostics() {
@@ -3357,7 +3420,7 @@
         loading(provider === providers.YAPGRID ? "Opening movie…" : "Opening " + providerLabel() + "…");
       } else {
         get("player-loading").classList.remove("is-warning");
-        get("player-loading").hidden = true;
+        hideLoadingText();
       }
       frame.src = url;
       setTapToStart(touchWatch && (provider === providers.VIDBOLT || playbackOnly()));
@@ -3399,7 +3462,7 @@
         // as evidence that video or audio started.
         movieLoadTimer = clock.setTimeout(function () {
           movieLoadTimer = null;
-          if (!disposed && provider === providers.VIDBOLT) get("player-loading").hidden = true;
+          if (!disposed && provider === providers.VIDBOLT) hideLoadingText();
         }, 12000);
       } else if (isMovie || provider !== providers.PRIMARY) {
         movieLoadTimer = clock.setTimeout(function () {
@@ -3424,7 +3487,7 @@
       animeNoticeTimer = clock.setTimeout(function () {
         animeNoticeTimer = null;
         var a = animeState();
-        if (a && a.started) get("player-loading").hidden = true;
+        if (a && a.started) hideLoadingText();
       }, ANIME_NOTICE_MS);
     }
     function animeStartPosition() {
@@ -3495,7 +3558,7 @@
         updateAudioLanguageUI();
       }
       if (kind === "started") {
-        if (animeNoticeTimer === null) get("player-loading").hidden = true;
+        if (animeNoticeTimer === null) hideLoadingText();
         updateAudioLanguageUI();
         get("screen-reader-status").textContent = providerLabel() + " is playing.";
       }
@@ -3542,7 +3605,7 @@
             || (provider === "vidzen" && message.type === "lab:status" && message.paused === false);
           if (credible && confirmedType) {
             labPending.playable = true;
-            get("player-loading").hidden = true;
+            hideLoadingText();
           }
           if (!credible || Math.abs(message.currentTime - labPending.target) > LAB_POSITION_TOLERANCE
               || !confirmedType) {
@@ -3576,7 +3639,7 @@
           clearLabPending();
           virtualPaused = null;
           get("command-status").textContent = "";
-          get("player-loading").hidden = true;
+          hideLoadingText();
           if (confirmedSeek) storePlayerProgress(message.currentTime, message.duration, false, true, true);
           if (state === STATES.CONTROLS_VISIBLE) resetIdle();
         }
@@ -3672,7 +3735,7 @@
         }
         if (message.type === "lab:play" || message.type === "lab:timeupdate") {
           if (movieLoadTimer !== null) { clock.clearTimeout(movieLoadTimer); movieLoadTimer = null; }
-          get("player-loading").hidden = true;
+          hideLoadingText();
         }
         if (state === STATES.DIAGNOSTICS_OPEN) renderDiagnostics();
         return;
@@ -3744,11 +3807,15 @@
             }
             renderTimeline();
           }
-          telemetry.textContent = providerLabel() + " reports " + Math.floor(message.currentTime)
-            + "s" + (message.duration !== null && message.duration !== undefined
-              ? " / " + Math.floor(message.duration) + "s" : "") + "; check picture and sound on TV.";
-          if (provider === providers.VIDBOLT) telemetry.classList.remove("is-visible");
-          else telemetry.classList.add("is-visible");
+          if (provider === providers.VIDBOLT) {
+            // Never shown for VidBolt, so there is nothing to keep current.
+            if (telemetry.classList.contains("is-visible")) telemetry.classList.remove("is-visible");
+          } else {
+            telemetry.textContent = providerLabel() + " reports " + Math.floor(message.currentTime)
+              + "s" + (message.duration !== null && message.duration !== undefined
+                ? " / " + Math.floor(message.duration) + "s" : "") + "; check picture and sound on TV.";
+            telemetry.classList.add("is-visible");
+          }
         } else if (message.type === "vidrift:command-error") {
           get("command-status").textContent = "VidRift refused " + message.command
             + (message.field ? " (" + message.field + ")" : "") + ": " + message.reason + "."
@@ -3772,7 +3839,7 @@
         }
         if ((providerReady || providerPlaying) && !(touchWatch && boltSession && boltSession.stallOffered)) {
           if (movieLoadTimer !== null) { clock.clearTimeout(movieLoadTimer); movieLoadTimer = null; }
-          if (!providerFailed) get("player-loading").hidden = true;
+          if (!providerFailed) hideLoadingText();
         }
         return;
       }
@@ -3781,7 +3848,7 @@
         if (message.type === "vidlink:play") {
           providerPlaying = true;
           if (movieLoadTimer !== null) { clock.clearTimeout(movieLoadTimer); movieLoadTimer = null; }
-          if (!providerFailed) get("player-loading").hidden = true;
+          if (!providerFailed) hideLoadingText();
           get("screen-reader-status").textContent = providerFailed
             ? "VidLink reports play after an error; picture and audio remain unverified."
             : "VidLink reports play; confirm picture and audio on the TV.";
@@ -3812,7 +3879,7 @@
         if (!providerFailed) {
           if (movieLoadTimer !== null) { clock.clearTimeout(movieLoadTimer); movieLoadTimer = null; }
           get("player-loading").classList.remove("is-warning");
-          get("player-loading").hidden = true;
+          hideLoadingText();
         }
         get("screen-reader-status").textContent = providerFailed
           ? "VidFast reports play after a stream error; video and audio remain unverified."
@@ -3851,7 +3918,7 @@
         providerPlaying = true;
         providerFailed = false;
         if (movieLoadTimer !== null) { clock.clearTimeout(movieLoadTimer); movieLoadTimer = null; }
-        get("player-loading").hidden = true;
+        hideLoadingText();
         get("screen-reader-status").textContent = "CineSrc reports play. Verify visible video and audio on the TV.";
       } else if (message.type === "cinesrc:error") {
         providerFailed = true;
@@ -3943,7 +4010,7 @@
           providers.initializeLabFrame(frame, provider);
         }
         if (provider === "vidzen") providers.sendCommand(frame, "getStatus", [], provider);
-        get("player-loading").hidden = true;
+        hideLoadingText();
       }
       if (provider === providers.VIDBOLT && boltSession) {
         phoneEvent("frame load");
@@ -3956,7 +4023,7 @@
       }
       if (state === STATES.DIAGNOSTICS_OPEN) renderDiagnostics();
       if (provider === providers.VIDRIFT || provider === providers.VIDBOLT) {
-        if (provider === providers.VIDBOLT) get("player-loading").hidden = true;
+        if (provider === providers.VIDBOLT) hideLoadingText();
         if (provider !== providers.VIDBOLT && !providerReady && !providerPlaying && !providerFailed
             && !(provider === providers.VIDBOLT && boltSession && boltSession.healthy))
           loading(providerLabel() + " iframe loaded; awaiting player signal. Picture and sound unverified.");
@@ -3971,7 +4038,7 @@
           loading("CineSrc frame loaded; awaiting player signals. Video playback is unverified.");
       } else if (isMovie && !playbackOnly()) {
         if (movieLoadTimer !== null) { clock.clearTimeout(movieLoadTimer); movieLoadTimer = null; }
-        get("player-loading").hidden = true;
+        hideLoadingText();
         get("screen-reader-status").textContent = "Movie frame loaded. Playback remains unverified. Press Back to return to Horizon Watch.";
       }
     });
@@ -4006,7 +4073,7 @@
           return;
         }
         if (state === STATES.DIAGNOSTICS_OPEN) renderDiagnostics();
-        get("player-loading").hidden = true;
+        hideLoadingText();
         return;
       }
       get("player-loading").classList.add("is-warning");
@@ -4014,7 +4081,7 @@
     });
     }
     bindFrameEvents(frame);
-    clock.addEventListener("message", onProviderMessage);
+    listen(clock, "message", onProviderMessage);
     if (isMovie) {
       ["previous-episode", "episodes", "next-episode"].forEach(function (id) { get(id).hidden = true; });
       get("show-title").textContent = route.showTitle || "Movie";
@@ -4129,10 +4196,10 @@
         if (index === 0) chooseUpNext();
       });
     });
-    doc.addEventListener("keydown", onKey);
+    listen(doc, "keydown", onKey);
     if (desktopWatch) {
-      doc.addEventListener("fullscreenchange", syncDesktopFullscreen);
-      doc.addEventListener("webkitfullscreenchange", syncDesktopFullscreen);
+      listen(doc, "fullscreenchange", syncDesktopFullscreen);
+      listen(doc, "webkitfullscreenchange", syncDesktopFullscreen);
       desktopFullscreenButton.disabled = doc.fullscreenEnabled === false
         || !playerShell.requestFullscreen && !playerShell.webkitRequestFullscreen;
       if (desktopFullscreenButton.disabled)
@@ -4198,7 +4265,7 @@
       if (route.fromSearch && state === STATES.CONTROLS_VISIBLE) resetIdle();
     });
     // Desktop English: clicking empty space must not take away the keyboard focus.
-    if (desktopWatch && !touchWatch) doc.addEventListener("mousedown", function (event) {
+    if (desktopWatch && !touchWatch) listen(doc, "mousedown", function (event) {
       if (doc.documentElement && doc.documentElement.lang === "en" && event.target.closest
           && !event.target.closest("button, a, input, select, textarea, label, [tabindex]")) event.preventDefault();
     });
@@ -4209,30 +4276,39 @@
     if (desktopWatch && track) {
       track.classList.add("is-scrubbable");
       track.addEventListener("pointerdown", startScrub);
-      doc.addEventListener("pointermove", function (event) {
+      listen(doc, "pointermove", function (event) {
         if (scrub && event.pointerId === scrub.id) moveScrub(event);
       });
-      doc.addEventListener("pointerup", function (event) {
+      listen(doc, "pointerup", function (event) {
         if (scrub && event.pointerId === scrub.id) { moveScrub(event); endScrub(true); }
       });
-      doc.addEventListener("pointercancel", function (event) {
+      listen(doc, "pointercancel", function (event) {
         if (scrub && event.pointerId === scrub.id) endScrub(false);
       });
       // Rotation or resize changes the geometry under the finger: abandon rather than seek somewhere unintended.
       ["resize", "orientationchange", "blur"].forEach(function (name) {
-        clock.addEventListener(name, function () { endScrub(false); });
+        listen(clock, name, function () { endScrub(false); });
       });
     }
-    clock.addEventListener("resize", renderUpNextTitleOverflow);
+    listen(clock, "resize", renderUpNextTitleOverflow);
     clock.addEventListener("pagehide", dispose);
     // iOS can bring back a page that pagehide already disposed: no frame, no controls, no way out. Start it again.
     clock.addEventListener("pageshow", function (event) {
       phoneEvent("pageshow" + (event.persisted ? " restored" : ""));
       if (event.persisted && disposed) nav.reload();
     });
-    clock.addEventListener("blur", function () { phoneEvent("blur"); });
+    listen(clock, "blur", function () {
+      phoneEvent("blur");
+      if (desktopWatch && doc.activeElement === frame) frameInputUntil = now() + FRAME_INPUT_GUARD_MS;
+    });
+    if (desktopWatch) listen(clock, "beforeunload", function (event) {
+      if (disposed || leaving) return;
+      if (!playerShell.classList.contains("tap-to-start") && now() >= frameInputUntil) return;
+      event.preventDefault();
+      event.returnValue = "";
+    });
     var returnCheck = null;
-    doc.addEventListener("visibilitychange", function () {
+    listen(doc, "visibilitychange", function () {
       phoneEvent(doc.hidden ? "hidden" : "visible");
       if (disposed) return;
       if (doc.hidden) { checkpointCurrent(); return; }

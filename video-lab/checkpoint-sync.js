@@ -30,19 +30,31 @@
       inFlight = sending;
       lastStarted = Date.now();
       var deadline;
+      var Controller = clock.AbortController || root.AbortController;
+      var controller = typeof Controller === "function" ? new Controller() : null;
       var sent = clock.fetch(ENDPOINT, { method: "POST", credentials: "omit", keepalive: true,
-        referrerPolicy: "no-referrer",
+        referrerPolicy: "no-referrer", signal: controller ? controller.signal : undefined,
         headers: { "Content-Type": "application/json", "X-Horizon-Action": "playback-checkpoint" },
         body: JSON.stringify({ token: token[1], asset: asset, items: items }) });
       var timedOut = new Promise(function (_resolve, reject) {
-        deadline = clock.setTimeout(function () { reject(new Error("checkpoint_timeout")); }, 10000);
+        deadline = clock.setTimeout(function () {
+          if (controller) controller.abort(); // a timed-out request must not still arrive after its retry
+          reject(new Error("checkpoint_timeout"));
+        }, 10000);
       });
       Promise.race([sent, timedOut])
         .then(function (response) {
           if (!response.ok) {
             if (response.status === 429 || response.status >= 500) throw new Error("checkpoint_unavailable");
-            stopped = true;
-            return; // Incompatible versions or rejected data should not keep sending.
+            // 400/422: this batch was refused (for example one record with a skewed clock). Drop exactly
+            // those records so later ones still sync. Anything else (auth, version) ends syncing.
+            if (response.status === 400 || response.status === 422) {
+              items.forEach(function (item) {
+                var latest = pending.get(item.identity);
+                if (latest && latest.updatedAt === item.updatedAt) pending.delete(item.identity);
+              });
+            } else stopped = true;
+            return;
           }
           attempt = 0;
           items.forEach(function (item) {

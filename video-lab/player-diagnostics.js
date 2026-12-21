@@ -11,26 +11,43 @@
     return value;
   }
 
+  var staticProbeCache = typeof WeakMap === "function" ? new WeakMap() : null;
+
   function create(host, doc, frame, clock) {
     function labProvider(value) {
       return value === "vidy" || value === "stellar" || value === "embedwave"
         || value === "apiplayer" || value === "vidzen";
     }
     var mediaSource = host.MediaSource || host.WebKitMediaSource || null;
-    var video = null;
-    try { video = doc.createElement("video"); } catch (_error) { /* Capability unavailable. */ }
-    function canPlay(type) {
-      try {
-        if (!video || typeof video.canPlayType !== "function") return "unknown";
-        return video.canPlayType(type) || "no";
-      } catch (_error) { return "unknown"; }
-    }
-    function mse(type) {
-      try {
-        if (!mediaSource) return "absent";
-        if (typeof mediaSource.isTypeSupported !== "function") return "unknown";
-        return mediaSource.isTypeSupported(type) ? "yes" : "no";
-      } catch (_error) { return "unknown"; }
+    var probes = staticProbeCache && host ? staticProbeCache.get(host) : null;
+    if (!probes) {
+      var video = null;
+      try { video = doc.createElement("video"); } catch (_error) { /* Capability unavailable. */ }
+      var canPlay = function (type) {
+        try {
+          if (!video || typeof video.canPlayType !== "function") return "unknown";
+          return video.canPlayType(type) || "no";
+        } catch (_error) { return "unknown"; }
+      };
+      var mse = function (type) {
+        try {
+          if (!mediaSource) return "absent";
+          if (typeof mediaSource.isTypeSupported !== "function") return "unknown";
+          return mediaSource.isTypeSupported(type) ? "yes" : "no";
+        } catch (_error) { return "unknown"; }
+      };
+      probes = {
+        hlsApple: canPlay("application/vnd.apple.mpegurl"),
+        hlsAlternate: canPlay("application/x-mpegURL"),
+        mseAvc: mse(AVC_AAC),
+        mseMain: mse(AVC_MAIN_AAC),
+        mseTs: mse(TS_AVC_AAC),
+        html5: "MP4 AVC/AAC " + canPlay(AVC_AAC) + "; Main AVC/AAC "
+          + canPlay(AVC_MAIN_AAC) + "; AAC " + canPlay('audio/mp4; codecs="mp4a.40.2"'),
+        userAgent: host.navigator && typeof host.navigator.userAgent === "string"
+          ? host.navigator.userAgent.slice(0, 240) : "unavailable"
+      };
+      if (staticProbeCache && host) staticProbeCache.set(host, probes);
     }
     function attribute(name) {
       try { return frame && typeof frame.getAttribute === "function" ? frame.getAttribute(name) : null; }
@@ -40,15 +57,13 @@
       return clock.performance && typeof clock.performance.now === "function"
         ? clock.performance.now() : Date.now();
     }
-    var hlsApple = canPlay("application/vnd.apple.mpegurl");
-    var hlsAlternate = canPlay("application/x-mpegURL");
-    var mseAvc = mse(AVC_AAC);
-    var mseMain = mse(AVC_MAIN_AAC);
-    var mseTs = mse(TS_AVC_AAC);
-    var html5 = "MP4 AVC/AAC " + canPlay(AVC_AAC) + "; Main AVC/AAC "
-      + canPlay(AVC_MAIN_AAC) + "; AAC " + canPlay('audio/mp4; codecs="mp4a.40.2"');
-    var userAgent = host.navigator && typeof host.navigator.userAgent === "string"
-      ? host.navigator.userAgent.slice(0, 240) : "unavailable";
+    var hlsApple = probes.hlsApple;
+    var hlsAlternate = probes.hlsAlternate;
+    var mseAvc = probes.mseAvc;
+    var mseMain = probes.mseMain;
+    var mseTs = probes.mseTs;
+    var html5 = probes.html5;
+    var userAgent = probes.userAgent;
     function permissions() {
       var pointer = "unknown";
       try { if (typeof host.getComputedStyle === "function") pointer = host.getComputedStyle(frame).pointerEvents || "unknown"; }

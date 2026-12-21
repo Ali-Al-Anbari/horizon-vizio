@@ -62,10 +62,11 @@ function englishTrack(file) {
 async function tsukihime(ctx) {
   const { anime, target } = ctx;
   if (!anime) return null;
+  const getJson = (cachePath, ttl, addr) => ctx.cachedJson ? ctx.cachedJson(cachePath, ttl, addr) : ctx.json(addr);
   let entry = null;
   for (const [kind, id] of [["anilist", anime.anilistId], ["mal", anime.malId]]) {
     if (entry || !id) continue;
-    try { entry = await ctx.json(TSUKI + "/animes/" + kind + "/" + id); }
+    try { entry = await getJson(`tsuki/anime/${kind}/${id}`, 86400, TSUKI + "/animes/" + kind + "/" + id); }
     catch (error) { if (error.message !== "not_found") throw error; }
   }
   if (!Number.isSafeInteger(entry?.id)) return [];
@@ -73,11 +74,11 @@ async function tsukihime(ctx) {
   const usable = data => (data?.results || []).filter(t => t.state === "completed"
     && (t.sublangs || []).some(lang => /^en/i.test(lang)) && !NOT_THE_EPISODE.test(words(t.name)));
   let batch = false, list = [];
-  try { list = usable(await ctx.json(TSUKI + "/animes/" + entry.id + "/episodes/" + episode)); }
+  try { list = usable(await getJson(`tsuki/ep/${entry.id}/${episode}`, 3600, TSUKI + "/animes/" + entry.id + "/episodes/" + episode)); }
   catch (error) { if (error.message !== "not_found") throw error; }
   if (!list.length) { // older series and films are only listed as whole releases
     batch = true;
-    list = usable(await ctx.json(TSUKI + "/animes/" + entry.id));
+    list = usable(await getJson(`tsuki/batch/${entry.id}`, 3600, TSUKI + "/animes/" + entry.id));
   }
   const groups = new Set();
   return list.map(torrent => ({ torrent, score: animeScore(torrent, batch) }))
@@ -88,7 +89,7 @@ async function tsukihime(ctx) {
     })
     .slice(0, 8)
     .map(({ torrent }) => ({ async load(seen) {
-      const detail = await ctx.json(TSUKI + "/torrents/" + Number(torrent.id));
+      const detail = await getJson(`tsuki/torrent/${Number(torrent.id)}`, 86400, TSUKI + "/torrents/" + Number(torrent.id));
       const files = detail.files || [];
       // A lone file is the episode when TsukiHime listed it under that episode, or for a film.
       const file = files.length === 1 && (!batch || target.type === "movie") ? files[0]
@@ -122,16 +123,17 @@ function direct(ctx, ref, release, url) {
 async function subvault(ctx) {
   const { target } = ctx;
   if (target.type !== "tv") return null;
+  const getJson = (cachePath, ttl, addr) => ctx.cachedJson ? ctx.cachedJson(cachePath, ttl, addr) : ctx.json(addr);
   const tvdb = ctx.tvdb || (await ctx.externalIds()).tvdb_id;
   if (!Number.isSafeInteger(tvdb) || tvdb < 1) return null;
   let shows;
-  try { shows = (await ctx.json(SUBVAULT + "/shows/external/tvdb/" + tvdb)).shows; }
+  try { shows = (await getJson(`subvault/show/${tvdb}`, 86400, SUBVAULT + "/shows/external/tvdb/" + tvdb)).shows; }
   catch (error) { if (error.message === "not_found") return []; throw error; }
   // The TVDB id can come from the page URL, so the show must also carry this TMDB id.
   const show = (shows || []).find(s => s.tmdbId === target.id);
   if (!show || !/^[\w-]{1,40}$/.test(show.id)) return [];
-  const found = await ctx.json(SUBVAULT + "/subtitles/get/" + show.id + "/" + target.season + "/"
-    + target.episode + "/eng");
+  const found = await getJson(`subvault/ep/${show.id}/${target.season}/${target.episode}`, 3600,
+    SUBVAULT + "/subtitles/get/" + show.id + "/" + target.season + "/" + target.episode + "/eng");
   return (found.matchingSubtitles || []).filter(row => row.completed
       && /^\/subtitles\/download\/[\w-]{1,40}$/.test(row.downloadUri))
     .map(row => ({ row, score: releaseScore(row.version) - (row.hearingImpaired ? 5 : 0)
@@ -145,13 +147,13 @@ async function subvault(ctx) {
 
 async function opensubtitles(ctx) {
   const { target } = ctx;
+  const getJson = (cachePath, ttl, addr) => ctx.cachedJson ? ctx.cachedJson(cachePath, ttl, addr) : ctx.json(addr);
   const imdb = (await ctx.externalIds()).imdb_id;
   if (!/^tt\d{5,12}$/.test(imdb || "")) return null;
   let found;
   try {
-    found = await ctx.json("https://opensubtitles-v3.strem.io/subtitles/"
-      + (target.type === "movie" ? "movie/" + imdb : "series/" + imdb + ":" + target.season + ":" + target.episode)
-      + ".json");
+    const suffix = target.type === "movie" ? "movie/" + imdb : "series/" + imdb + ":" + target.season + ":" + target.episode;
+    found = await getJson(`os/${suffix}`, 3600, "https://opensubtitles-v3.strem.io/subtitles/" + suffix + ".json");
   } catch (error) { if (error.message === "not_found") return []; throw error; }
   return (found.subtitles || []).filter(row => row.lang === "eng"
       && /^https:\/\/[a-z0-9-]+\.strem\.io\//.test(row.url))

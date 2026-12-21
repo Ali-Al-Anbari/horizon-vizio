@@ -252,38 +252,77 @@
   // Watch's API uses TMDB numbering, the same numbering as the playback URLs.
   function createWatchCatalog(clock, showId, fallback) {
     var cache = {};
-    function request(path) {
-      if (cache[path]) return cache[path];
-      var controller = clock.AbortController ? new clock.AbortController() : null;
-      var timer = null;
-      cache[path] = new Promise(function (resolve, reject) {
-        if (!clock.fetch) { reject(new Error("metadata_unavailable")); return; }
-        timer = clock.setTimeout(function () {
-          if (controller) controller.abort();
-          reject(new Error("metadata_timeout"));
-        }, REQUEST_MS * 2);
-        clock.fetch("https://horizon-universal-search-preview.ali-al-anbari.workers.dev/api/" + path,
-          { credentials: "omit", signal: controller ? controller.signal : undefined }).then(function (response) {
-          if (!response || !response.ok) throw new Error("metadata_http_error");
-          return response.json();
-        }).then(resolve, reject);
-      }).then(function (value) { clock.clearTimeout(timer); return value; }, function (error) {
-        clock.clearTimeout(timer);
-        delete cache[path]; // a later OK press retries
-        throw error;
+    function request(path, signal) {
+      var entry = cache[path];
+      if (!entry) {
+        var controller = clock.AbortController ? new clock.AbortController() : null;
+        var timer = null;
+        entry = { controller: controller, waiters: 0, settled: false, promise: null };
+        entry.promise = new Promise(function (resolve, reject) {
+          if (!clock.fetch) { reject(new Error("metadata_unavailable")); return; }
+          timer = clock.setTimeout(function () {
+            if (controller) controller.abort();
+            reject(new Error("metadata_timeout"));
+          }, REQUEST_MS * 2);
+          clock.fetch("https://horizon-universal-search-preview.ali-al-anbari.workers.dev/api/" + path,
+            { credentials: "omit", signal: controller ? controller.signal : undefined }).then(function (response) {
+            if (!response || !response.ok) throw new Error("metadata_http_error");
+            return response.json();
+          }).then(resolve, reject);
+        }).then(function (value) {
+          entry.settled = true;
+          clock.clearTimeout(timer);
+          return value;
+        }, function (error) {
+          entry.settled = true;
+          clock.clearTimeout(timer);
+          if (cache[path] === entry) delete cache[path]; // a later OK press retries
+          throw error;
+        });
+        cache[path] = entry;
+      }
+      if (!signal) {
+        entry.waiters += 1;
+        return entry.promise;
+      }
+      if (signal.aborted) {
+        var abortedErr = new Error("aborted");
+        abortedErr.name = "AbortError";
+        return Promise.reject(abortedErr);
+      }
+      entry.waiters += 1;
+      var released = false;
+      function release(aborted) {
+        if (released) return;
+        released = true;
+        entry.waiters = Math.max(0, entry.waiters - 1);
+        if (aborted && !entry.settled && entry.waiters === 0) {
+          if (cache[path] === entry) delete cache[path];
+          if (entry.controller) try { entry.controller.abort(); } catch (_e) {}
+        }
+      }
+      var onAbort = function () { release(true); };
+      signal.addEventListener("abort", onAbort);
+      return entry.promise.then(function (value) {
+        signal.removeEventListener("abort", onAbort);
+        release(false);
+        return value;
+      }, function (err) {
+        signal.removeEventListener("abort", onAbort);
+        release(false);
+        throw err;
       });
-      return cache[path];
     }
-    function seasons() {
-      return request("title/tv/" + showId).then(function (title) {
+    function seasons(signal) {
+      return request("title/tv/" + showId, signal).then(function (title) {
         var numbers = (title && title.seasons || []).map(function (row) { return row && row.number; })
           .filter(positive).sort(function (a, b) { return a - b; });
         if (!numbers.length) throw new Error("metadata_unavailable");
         return numbers;
       });
     }
-    function season(number) {
-      return request("season/tv/" + showId + "/" + number).then(function (value) {
+    function season(number, signal) {
+      return request("season/tv/" + showId + "/" + number, signal).then(function (value) {
         if (!value || !Array.isArray(value.episodes)) throw new Error("metadata_unavailable");
         return value.episodes.filter(function (row) { return row && positive(row.number); });
       });

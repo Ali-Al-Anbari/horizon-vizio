@@ -70,9 +70,12 @@
       text: shown.map(function (cue) { return cue.text; }).join("\n") };
   }
 
-  function cacheKey(target) {
+  function titleIdentityKey(target) {
     return target.type + ":" + target.id + (target.type === "tv"
-      ? ":" + target.season + ":" + target.episode : "") + (target.variant ? ":" + target.variant : "");
+      ? ":" + target.season + ":" + target.episode : "");
+  }
+  function cacheKey(target) {
+    return titleIdentityKey(target) + (target.variant ? ":" + target.variant : "");
   }
 
   function create(options) {
@@ -85,6 +88,15 @@
     var cues = [], lastText = "", lastTime = null, loading = false, available = false;
     var error = null, release = "", source = "", ref = "", excluded = [];
     var choice = "auto", missed = "", wrapped = false, sources = [], listed = "";
+    var loadAbort = null, sourcesAbort = null;
+    function abortCtrl(ctrl) {
+      if (ctrl) try { ctrl.abort(); } catch (_e) {}
+      return null;
+    }
+    function nextCtrl(ctrl) {
+      abortCtrl(ctrl);
+      return typeof AbortController === "function" ? new AbortController() : null;
+    }
 
     function render(text) {
       if (text === lastText) return;
@@ -104,11 +116,18 @@
     // Drops the loaded track so the next load() fetches for the current target and source.
     function unload() {
       generation += 1;
+      loadAbort = abortCtrl(loadAbort);
       excluded = []; missed = ""; wrapped = false;
       cues = []; loading = false; available = false; error = null; release = source = ref = "";
     }
     function setTarget(next, preserve) {
-      if (!target || !next || cacheKey(target) !== cacheKey(next)) { offsetSteps = 0; sources = []; listed = ""; }
+      var sameEpisode = !!(target && next && titleIdentityKey(target) === titleIdentityKey(next));
+      var sameVariant = !!(target && next && cacheKey(target) === cacheKey(next));
+      if (!sameVariant) offsetSteps = 0;
+      if (!sameEpisode) {
+        sourcesAbort = abortCtrl(sourcesAbort);
+        sources = []; listed = "";
+      }
       target = next;
       unload();
       if (!preserve) enabled = false;
@@ -162,10 +181,11 @@
         renderCurrentCue(); announce(); return Promise.resolve(state());
       }
       loading = true; error = null; announce();
+      loadAbort = nextCtrl(loadAbort);
       var params = query();
       if (choice !== "auto") params.set("source", choice);
       if (excluded.length) params.set("not", excluded.join(","));
-      return fetcher("api/subtitles?" + params, { credentials: "same-origin" }).then(function (response) {
+      return fetcher("api/subtitles?" + params, { credentials: "same-origin", signal: loadAbort ? loadAbort.signal : undefined }).then(function (response) {
         if (response.ok) return response.json();
         if (response.status !== 403 && root.location && /^(localhost|127\.0\.0\.1)$/.test(root.location.hostname)
             && target.type === "tv" && target.id === 2190 && target.season === 15 && target.episode === 7)
@@ -186,7 +206,7 @@
         loading = false;
         renderCurrentCue(); announce(); return state();
       }).catch(function (failure) {
-        if (myGeneration !== generation) return state();
+        if (myGeneration !== generation || (failure && failure.name === "AbortError")) return state();
         loading = false; available = false; cues = []; error = failure.message || "subtitle_unavailable";
         // No further alternative, or it could not be fetched: go back to the first one.
         if (excluded.length) { excluded = []; wrapped = true; return load(); }
@@ -205,11 +225,12 @@
     }
     // Which sources apply to this title; asked once, when the selector is first shown.
     function loadSources() {
-      if (!target || listed === cacheKey(target)) return Promise.resolve();
-      var key = listed = cacheKey(target);
+      if (!target || listed === titleIdentityKey(target)) return Promise.resolve();
+      var key = listed = titleIdentityKey(target);
+      sourcesAbort = nextCtrl(sourcesAbort);
       var params = query();
       params.set("list", "1");
-      return fetcher("api/subtitles?" + params, { credentials: "same-origin" }).then(function (response) {
+      return fetcher("api/subtitles?" + params, { credentials: "same-origin", signal: sourcesAbort ? sourcesAbort.signal : undefined }).then(function (response) {
         if (!response.ok) throw Error("unavailable");
         return response.json();
       }).then(function (data) {

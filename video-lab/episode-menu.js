@@ -14,6 +14,10 @@
     var rows = [];
     var token = 0;
     var open = false;
+    var menuAbort = null;
+    function abortMenu() {
+      if (menuAbort) { try { menuAbort.abort(); } catch (_e) {} menuAbort = null; }
+    }
 
     function make(tag, className, text) {
       var node = doc.createElement(tag);
@@ -104,6 +108,9 @@
     }
     function show(number) {
       var request = ++token;
+      abortMenu();
+      menuAbort = typeof AbortController === "function" ? new AbortController() : null;
+      var sig = menuAbort ? menuAbort.signal : undefined;
       shown = number;
       rows = [];
       list.textContent = "";
@@ -111,12 +118,12 @@
       status("Loading episodes…");
       // Something inside the drawer holds focus while the list is empty.
       panel.focus();
-      var listed = seasons.length ? Promise.resolve(seasons) : catalog.seasons();
+      var listed = seasons.length ? Promise.resolve(seasons) : catalog.seasons(sig);
       return listed.then(function (numbers) {
         if (!open || request !== token) return;
         seasons = numbers;
         header();
-        return catalog.season(number).then(function (episodes) {
+        return catalog.season(number, sig).then(function (episodes) {
           if (!open || request !== token) return;
           status(episodes.length ? "" : "No episodes have aired in this season yet.");
           var start = 0;
@@ -126,7 +133,10 @@
           });
           focusRow(start);
         });
-      }).catch(function () { failed(number, request); });
+      }).catch(function (err) {
+        if (err && err.name === "AbortError") return;
+        failed(number, request);
+      });
     }
     function step(direction) {
       var next = seasons[seasons.indexOf(shown) + direction];
@@ -144,6 +154,7 @@
       close: function () {
         open = false;
         token += 1;
+        abortMenu();
         panel.hidden = true;
         list.textContent = "";
         rows = [];

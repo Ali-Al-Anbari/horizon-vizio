@@ -11,6 +11,55 @@
   var SANDBOX = "allow-scripts allow-same-origin allow-presentation"; // no popups, no top navigation
   var HLS_SRC = "vendor/hls.light.1.5.20.min.js";
   var SHARDS = 32; // maintenance/build-anime-mappings.mjs
+  var shardCacheByClock = typeof WeakMap === "function" ? new WeakMap() : null;
+  function loadShard(clock, tmdbId) {
+    var shardId = tmdbId % SHARDS;
+    var bucket = shardCacheByClock && clock ? shardCacheByClock.get(clock) : null;
+    if (shardCacheByClock && clock && !bucket) {
+      bucket = new Map();
+      shardCacheByClock.set(clock, bucket);
+    }
+    if (bucket && bucket.has(shardId)) {
+      var hit = bucket.get(shardId);
+      bucket.delete(shardId);
+      bucket.set(shardId, hit);
+      return hit;
+    }
+    var promise = clock.fetch("anime-map/" + shardId + ".json").then(function (response) {
+      if (!response.ok) throw Error("mapping_unavailable");
+      return response.json();
+    }).catch(function (err) {
+      if (bucket && bucket.get(shardId) === promise) bucket.delete(shardId);
+      throw err;
+    });
+    if (bucket) {
+      while (bucket.size >= 8) bucket.delete(bucket.keys().next().value);
+      bucket.set(shardId, promise);
+    }
+    return promise;
+  }
+  function withTimeoutSignal(clock, outerSignal, ms) {
+    var Ctor = (clock && clock.AbortController) || root.AbortController;
+    if (typeof Ctor !== "function") return { signal: outerSignal, cleanup: function () {} };
+    var ctrl = new Ctor();
+    var onOuter = null;
+    if (outerSignal) {
+      if (outerSignal.aborted) ctrl.abort();
+      else {
+        onOuter = function () { ctrl.abort(); };
+        outerSignal.addEventListener("abort", onOuter);
+      }
+    }
+    var timer = clock && typeof clock.setTimeout === "function"
+      ? clock.setTimeout(function () { ctrl.abort(); }, ms) : null;
+    return {
+      signal: ctrl.signal,
+      cleanup: function () {
+        if (timer !== null && clock && typeof clock.clearTimeout === "function") clock.clearTimeout(timer);
+        if (outerSignal && onOuter) outerSignal.removeEventListener("abort", onOuter);
+      }
+    };
+  }
   // strm.cx intermittently never attaches its video; reloading it usually clears that.
   var START = { kototv: { ms: 25000, tries: 1 }, strm: { ms: 12000, tries: 3 }, megaplay: { ms: 25000, tries: 1 } };
   var STALL_MS = 30000;
@@ -27,14 +76,16 @@
   }
 
   // AniSkip timings are tied to a file length, so entries made for a different cut are dropped.
-  function skipTimes(clock, ids, duration) {
+  function skipTimes(clock, ids, duration, signal) {
     if (!ids.malId || !(duration > 0)) return Promise.resolve([]);
     var url = "https://api.aniskip.com/v2/skip-times/" + ids.malId + "/" + ids.malEpisode
       + "?types%5B%5D=op&types%5B%5D=ed&types%5B%5D=recap&episodeLength=" + duration.toFixed(2);
     var kinds = { op: "intro", ed: "outro", recap: "recap" };
-    return clock.fetch(url, { credentials: "omit" }).then(function (response) {
+    var guard = withTimeoutSignal(clock, signal, 8000);
+    return clock.fetch(url, { credentials: "omit", signal: guard.signal }).then(function (response) {
       return response.ok ? response.json() : null;
     }).then(function (body) {
+      guard.cleanup();
       return (body && Array.isArray(body.results) ? body.results : []).reduce(function (list, row) {
         var at = row && row.interval, kind = row && kinds[row.skipType];
         if (kind && at && at.startTime >= 0 && at.endTime - at.startTime >= 5 && at.endTime - at.startTime <= 300
@@ -42,7 +93,7 @@
           list.push({ kind: kind, start: at.startTime, end: at.endTime, source: "AniSkip" });
         return list;
       }, []);
-    }).catch(function () { return []; });
+    }).catch(function () { guard.cleanup(); return []; });
   }
 
   var hlsLoading = null;
@@ -173,7 +224,7 @@
   // update(kind), provider(id, notice), notice(text), subtitles(url, variant, track), unmapped(), fail().
   function create(env) {
     var clock = env.clock;
-    var ids = null, adapter = null, source = null, generation = 0;
+    var ids = null, adapter = null, source = null, generation = 0, activeAbort = null;
     var request = null, tried = {}, trackMissing = false;
     var startTimer = null, seekTimer = null, watchTimer = null;
     var progressAt = 0, lastTime = null;
@@ -185,6 +236,7 @@
     }
     function teardown() {
       generation += 1;
+      if (activeAbort) { try { activeAbort.abort(); } catch (_e) {} activeAbort = null; }
       [startTimer, seekTimer, watchTimer].forEach(function (timer) { if (timer !== null) clock.clearTimeout(timer); });
       startTimer = seekTimer = watchTimer = null;
       if (adapter) adapter.destroy();
@@ -192,14 +244,14 @@
     }
     function mapping() {
       if (ids) return Promise.resolve(ids);
-      return clock.fetch("anime-map/" + env.target.tmdbId % SHARDS + ".json").then(function (response) {
-        if (!response.ok) throw Error("mapping_unavailable");
-        return response.json();
-      }).then(function (mappings) { ids = root.HorizonAnimeMapping.resolve(mappings, env.target); return ids; });
+      return loadShard(clock, env.target.tmdbId).then(function (mappings) {
+        ids = root.HorizonAnimeMapping.resolve(mappings, env.target);
+        return ids;
+      });
     }
 
     // Turns mapped ids into what one provider plays.
-    function lookup(provider, track, startAt) {
+    function lookup(provider, track, startAt, signal) {
       var mal = ids.malId, episode = ids.malEpisode;
       if (provider === "megaplay") return Promise.resolve({ url: MEGAPLAY + "/stream/" + (mal
         ? "mal/" + mal + "/" + episode : "ani/" + ids.anilistId + "/" + ids.anilistEpisode) + "/" + track });
@@ -210,7 +262,7 @@
         : Promise.reject(Error("no_mal_mapping"));
       var answer = clock.fetch("api/anime-source?provider=" + provider + "&mal=" + mal + "&episode=" + episode
         + "&track=" + track + "&title=" + encodeURIComponent(String(env.title || "").slice(0, 120)),
-      { credentials: "same-origin" }).then(function (response) {
+      { credentials: "same-origin", signal: signal }).then(function (response) {
         return response.json().then(function (body) {
           if (!response.ok) throw Error(body.code || "lookup_failed");
           return body;
@@ -283,7 +335,8 @@
       watch(mine);
       if (!(state.duration > 0)) return;
       var duration = state.duration, marker = source.intro;
-      skipTimes(clock, ids, duration).then(function (segments) {
+      var sig = activeAbort ? activeAbort.signal : undefined;
+      skipTimes(clock, ids, duration, sig).then(function (segments) {
         if (mine !== generation) return;
         state.segments = segments;
         if (previous) align(mine, previous, marker, duration, segments);
@@ -299,8 +352,9 @@
         var intro = list.filter(function (row) { return row.kind === "intro"; })[0];
         return intro ? intro.start : null;
       };
+      var sig = activeAbort ? activeAbort.signal : undefined;
       (previous.intro !== null ? Promise.resolve(previous.intro)
-        : skipTimes(clock, ids, previous.duration).then(opening)).then(function (before) {
+        : skipTimes(clock, ids, previous.duration, sig).then(opening)).then(function (before) {
         if (mine !== generation) return;
         var after = marker ? marker.start : opening(segments);
         if (before !== null && after !== null && Math.abs(after - before - change) <= 1.5) {
@@ -324,7 +378,9 @@
 
     function start(attempt) {
       teardown();
-      var mine = generation, provider = request.provider;
+      var Ctor = (clock && clock.AbortController) || root.AbortController;
+      activeAbort = typeof Ctor === "function" ? new Ctor() : null;
+      var mine = generation, provider = request.provider, sig = activeAbort ? activeAbort.signal : undefined;
       state = blank();
       state.track = request.track;
       state.position = request.startAt;
@@ -340,7 +396,7 @@
       mapping().then(function (found) {
         if (mine !== generation) return;
         if (!found) return env.unmapped(request.startAt);
-        return lookup(provider, request.track, request.startAt).then(function (result) {
+        return lookup(provider, request.track, request.startAt, sig).then(function (result) {
           if (mine !== generation) return;
           source = result;
           var english = (result.subtitles || []).filter(function (row) { return /^english/i.test(row.label); })[0];
@@ -416,9 +472,14 @@
       },
       setTrack: function (track) {
         var paused = state.started && state.paused && !state.ended;
+        var prevIntro = source && source.intro ? source.intro.start : null;
+        if (prevIntro === null && Array.isArray(state.segments)) {
+          var introSeg = state.segments.filter(function (row) { return row && row.kind === "intro"; })[0];
+          if (introSeg) prevIntro = introSeg.start;
+        }
         open({ provider: request.provider, track: track, startAt: position(), paused: paused,
           previous: state.started && state.duration > 0
-            ? { duration: state.duration, intro: source.intro ? source.intro.start : null } : null });
+            ? { duration: state.duration, intro: prevIntro } : null });
       },
       reload: function () {
         open({ provider: request.provider, track: request.track, startAt: position(), paused: false, previous: null });
@@ -436,10 +497,7 @@
     return {
       current: function () { return Promise.resolve(null); },
       resolve: function (current, direction) {
-        return clock.fetch("anime-map/" + tmdbId % SHARDS + ".json").then(function (response) {
-          if (!response.ok) throw Error("mapping_unavailable");
-          return response.json();
-        }).then(function (mappings) {
+        return loadShard(clock, tmdbId).then(function (mappings) {
           var seasons = root.HorizonAnimeIndex.tv[tmdbId] || [];
           var next = root.HorizonAnimeMapping.step(mappings, { type: "tv", tmdbId: tmdbId,
             season: current.season, episode: current.episode }, seasons, direction);
@@ -467,12 +525,18 @@
       var shown = /[?&]not=(?:[^&]*%2C)?own(?:%2C|&|$)/i.test(url);
       if (!own || shown || (picked && picked !== "embedded"))
         return picked === "embedded" ? Promise.resolve(missing()) : subdl(url, init);
-      return clock.fetch(own).then(function (response) {
+      var guard = withTimeoutSignal(clock, init && init.signal, 10000);
+      return clock.fetch(own, { signal: guard.signal }).then(function (response) {
         if (!response.ok) throw Error("subtitle_unavailable");
         return response.text();
       }).then(function (text) {
+        guard.cleanup();
         return { ok: true, json: function () { return Promise.resolve({ text: text, release: "English", source: "KoToTV", ref: "own" }); } };
-      }).catch(function () { return picked ? missing() : subdl(url, init); });
+      }).catch(function (err) {
+        guard.cleanup();
+        if (err && err.name === "AbortError") throw err;
+        return picked ? missing() : subdl(url, init);
+      });
     };
   }
 

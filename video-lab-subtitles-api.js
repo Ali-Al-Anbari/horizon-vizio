@@ -5,6 +5,47 @@ import { SOURCES } from "./video-lab-subtitle-sources.js";
 const MAX_DOWNLOAD = 2 * 1024 * 1024;
 const MAX_TEXT = 750 * 1024;
 const memory = new Map();
+const shardCache = new Map();
+const inFlightMeta = new Map();
+const inFlightSub = new Map();
+
+function metaKey(path) {
+  return new Request("https://horizon-sub-meta.internal/" + path, { method: "GET" });
+}
+async function readMetaCache(cache, path) {
+  if (!cache) return null;
+  try {
+    const hit = await cache.match(metaKey(path));
+    return hit ? await hit.json() : null;
+  } catch { return null; }
+}
+async function writeMetaCache(cache, path, value, ttl, waitCtx) {
+  if (!cache || !ttl) return;
+  try {
+    const res = new Response(JSON.stringify(value), {
+      status: 200,
+      headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": `public, max-age=${ttl}` },
+    });
+    const task = cache.put(metaKey(path), res);
+    if (waitCtx && typeof waitCtx.waitUntil === "function") waitCtx.waitUntil(task.catch(() => {}));
+    else await task.catch(() => {});
+  } catch {}
+}
+async function coalesceMap(map, key, fn) {
+  const existing = map.get(key);
+  if (existing) {
+    const res = await existing;
+    return res instanceof Response ? res.clone() : res;
+  }
+  const p = Promise.resolve().then(fn);
+  map.set(key, p);
+  try {
+    const res = await p;
+    return res instanceof Response ? res.clone() : res;
+  } finally {
+    if (map.get(key) === p) map.delete(key);
+  }
+}
 
 function json(status, code) {
   return new Response(JSON.stringify({ code }), { status, headers: {
@@ -191,43 +232,51 @@ function hash(text) {
   return (value >>> 0).toString(16);
 }
 
-async function subdl({ target, env, fetchUpstream }) {
+async function subdl({ target, env, fetchUpstream, cache, waitCtx }) {
   if (!env.SUBDL_API_KEY) throw failure(503, "subdl_unconfigured");
-  const search = new URL("https://api.subdl.com/api/v1/subtitles");
-  search.searchParams.set("api_key", env.SUBDL_API_KEY);
-  search.searchParams.set("tmdb_id", String(target.id));
-  search.searchParams.set("type", target.type);
-  if (target.type === "tv") {
-    search.searchParams.set("season_number", String(target.season));
-    search.searchParams.set("episode_number", String(target.episode));
-  }
-  search.searchParams.set("languages", "EN");
-  search.searchParams.set("unpack", "1");
-  search.searchParams.set("subs_per_page", "20");
-  search.searchParams.set("client", "custom_integration");
-  let result;
-  try {
-    const found = await fetchUpstream(search, { headers: { Accept: "application/json" },
-      redirect: "manual", signal: AbortSignal.timeout(4500) });
-    if (found.status === 401 || found.status === 403) throw failure(502, "subdl_auth_failed");
-    if (found.status === 429) throw failure(503, "subdl_rate_limited");
-    if (!found.ok) throw failure(502, "subdl_unavailable");
-    result = JSON.parse(new TextDecoder().decode(await boundedBytes(found, 300 * 1024)));
-  } catch (error) { throw error.code ? error : failure(502, "subdl_unavailable"); }
-  if (result?.status === false) {
-    const reason = String(result.error || "").slice(0, 160).toLowerCase();
-    if (/api.?key|invalid.?key|unauthori[sz]ed|forbidden/.test(reason))
-      throw failure(502, "subdl_auth_failed");
-    if (/rate.?limit|quota|too many requests/.test(reason))
-      throw failure(503, "subdl_rate_limited");
-    throw failure(502, "subdl_unavailable");
-  }
-  if (result?.status !== true || !Array.isArray(result.results)
-      || !Array.isArray(result.subtitles)) throw failure(502, "subdl_invalid_response");
-  if (result.results.length > 0) {
-    const hasMatch = result.results.some(r => Number(r.tmdb_id) === target.id
-      && (!r.type || r.type === target.type));
-    if (!hasMatch) throw failure(502, "subdl_identity_mismatch");
+  const subdlCachePath = `subdl/${target.type}/${target.id}/${target.season || 0}/${target.episode || 0}`;
+  let result = await readMetaCache(cache, subdlCachePath);
+  if (!result) {
+    result = await coalesceMap(inFlightMeta, subdlCachePath, async () => {
+      const search = new URL("https://api.subdl.com/api/v1/subtitles");
+      search.searchParams.set("api_key", env.SUBDL_API_KEY);
+      search.searchParams.set("tmdb_id", String(target.id));
+      search.searchParams.set("type", target.type);
+      if (target.type === "tv") {
+        search.searchParams.set("season_number", String(target.season));
+        search.searchParams.set("episode_number", String(target.episode));
+      }
+      search.searchParams.set("languages", "EN");
+      search.searchParams.set("unpack", "1");
+      search.searchParams.set("subs_per_page", "20");
+      search.searchParams.set("client", "custom_integration");
+      let parsed;
+      try {
+        const found = await fetchUpstream(search, { headers: { Accept: "application/json" },
+          redirect: "manual", signal: AbortSignal.timeout(4500) });
+        if (found.status === 401 || found.status === 403) throw failure(502, "subdl_auth_failed");
+        if (found.status === 429) throw failure(503, "subdl_rate_limited");
+        if (!found.ok) throw failure(502, "subdl_unavailable");
+        parsed = JSON.parse(new TextDecoder().decode(await boundedBytes(found, 300 * 1024)));
+      } catch (error) { throw error.code ? error : failure(502, "subdl_unavailable"); }
+      if (parsed?.status === false) {
+        const reason = String(parsed.error || "").slice(0, 160).toLowerCase();
+        if (/api.?key|invalid.?key|unauthori[sz]ed|forbidden/.test(reason))
+          throw failure(502, "subdl_auth_failed");
+        if (/rate.?limit|quota|too many requests/.test(reason))
+          throw failure(503, "subdl_rate_limited");
+        throw failure(502, "subdl_unavailable");
+      }
+      if (parsed?.status !== true || !Array.isArray(parsed.results)
+          || !Array.isArray(parsed.subtitles)) throw failure(502, "subdl_invalid_response");
+      if (parsed.results.length > 0) {
+        const hasMatch = parsed.results.some(r => Number(r.tmdb_id) === target.id
+          && (!r.type || r.type === target.type));
+        if (!hasMatch) throw failure(502, "subdl_identity_mismatch");
+      }
+      await writeMetaCache(cache, subdlCachePath, parsed, 3600, waitCtx);
+      return parsed;
+    });
   }
   const chosen = selectSubtitle(result, target);
   if (!chosen) return [];
@@ -248,19 +297,32 @@ async function subdl({ target, env, fetchUpstream }) {
 // The AniBridge shard shipped with the player decides what is anime and which episode it is.
 async function animeIdentity(env, origin, target) {
   if (!env.ASSETS) return null;
+  const shardId = target.id % 32;
+  const shardKey = origin + ":" + shardId;
   try {
-    const shard = await env.ASSETS.fetch(new Request(origin + "/anime-map/" + target.id % 32 + ".json"));
-    return globalThis.HorizonAnimeMapping.resolve(await shard.json(),
+    let data = shardCache.get(shardKey);
+    if (data) {
+      shardCache.delete(shardKey);
+      shardCache.set(shardKey, data);
+    } else {
+      const shard = await env.ASSETS.fetch(new Request(origin + "/anime-map/" + shardId + ".json"));
+      if (!shard.ok) return null;
+      data = await shard.json();
+      if (shardCache.size >= 8) shardCache.delete(shardCache.keys().next().value);
+      shardCache.set(shardKey, data);
+    }
+    return globalThis.HorizonAnimeMapping.resolve(data,
       { type: target.type, tmdbId: target.id, season: target.season, episode: target.episode });
   } catch (_error) { return null; }
 }
 
 function remember(address, body) {
   if (memory.size >= 16) memory.delete(memory.keys().next().value);
-  memory.set(address, { body, expires: Date.now() + 3600000 });
+  const expires = arguments[2] || Date.now() + 3600000;
+  memory.set(address, { body, expires });
 }
 
-export async function subtitleApi(request, env, authorized, fetchUpstream = fetch, cache = globalThis.caches?.default) {
+export async function subtitleApi(request, env, authorized, fetchUpstream = fetch, cache = globalThis.caches?.default, waitCtx = null) {
   const url = new URL(request.url);
   if (request.method !== "GET") return json(405, "method_not_allowed");
   const target = identity(url);
@@ -286,7 +348,11 @@ export async function subtitleApi(request, env, authorized, fetchUpstream = fetc
     + "&tvdb=" + (target.tvdb || "") + "&source=" + (target.source || "") + "&not=" + [...target.seen].join(",")
     + "&cfg=" + Number(!!env.SUBDL_API_KEY) + Number(!!env.TMDB_TOKEN) + [...off].join("."));
   const inMemory = memory.get(key.url);
-  if (inMemory && inMemory.expires > Date.now()) return subtitleResponse(inMemory.body);
+  if (inMemory && inMemory.expires > Date.now()) {
+    memory.delete(key.url);
+    remember(key.url, inMemory.body, inMemory.expires);
+    return subtitleResponse(inMemory.body);
+  }
   let cached = null;
   try { cached = await cache?.match(key); } catch (_error) { /* Cache API unavailable under Access. */ }
   if (cached) {
@@ -294,63 +360,79 @@ export async function subtitleApi(request, env, authorized, fetchUpstream = fetc
     remember(key.url, body);
     return subtitleResponse(body);
   }
-  const { anime, order, usable } = await plan();
+  return coalesceMap(inFlightSub, key.url, async () => {
+    const { anime, order, usable } = await plan();
 
-  async function bytes(address, max, headers) {
-    const response = await fetchUpstream(address, { redirect: "manual", signal: AbortSignal.timeout(6000),
-      headers: { "User-Agent": "subtitle-client/1.0", ...headers } });
-    if (!response.ok) throw Error(response.status === 404 ? "not_found" : "source_unavailable");
-    return boundedBytes(response, max);
-  }
-  let ids = null;
-  const ctx = { target, env, fetchUpstream, anime, tvdb: target.tvdb, bytes,
-    json: async (address, headers) =>
-      JSON.parse(new TextDecoder().decode(await bytes(address, 1024 * 1024, headers))),
-    // IMDb and TVDB ids need the TMDB token; without it the sources that need them are skipped.
-    externalIds: () => ids || (ids = !env.TMDB_TOKEN ? Promise.resolve({})
-      : ctx.json("https://api.themoviedb.org/3/" + target.type + "/" + target.id + "/external_ids",
-        { Authorization: "Bearer " + env.TMDB_TOKEN }).catch(() => ({}))) };
-
-  // A chosen source is asked alone; Automatic walks the order.
-  let primaryError = null, otherError = null, searched = false;
-  for (const name of target.source ? usable.filter(name => name === target.source) : order) {
-    if (off.has(name)) continue;
-    const note = error => {
-      if (name === "subdl") primaryError = primaryError || error;
-      else otherError = error.code ? error : failure(502, "source_unavailable");
-    };
-    let candidates;
-    try { candidates = name === "subdl" ? await subdl(ctx) : await SOURCES[name].find(ctx); }
-    catch (error) { note(error); continue; }
-    if (!candidates) continue;
-    searched = true;
-    for (const candidate of candidates.slice(0, 8)) {
-      let found;
-      try { found = await candidate.load(target.seen); }
-      catch (error) { note(error); continue; }
-      if (!found) continue;
-      const text = found.text.replace(/^\uFEFF/, "");
-      if (!text || text.length > MAX_TEXT || !/\d\d:\d\d:\d\d[,.]\d{2,3}/.test(text)) {
-        note(failure(422, "unsupported_subtitle"));
-        continue;
-      }
-      // Different releases often carry one identical script; "another subtitle" must change something.
-      const same = "h" + hash((text.match(/^(?!\d+\s*$|WEBVTT).+$/gm) || []).join(""));
-      if (target.seen.has(same)) continue;
-      const body = JSON.stringify({ language: "en", format: /^WEBVTT/.test(text) ? "vtt" : "srt",
-        text, release: found.release, source: name === "subdl" ? "SubDL" : SOURCES[name].label,
-        ref: found.ref + "," + same });
-      remember(key.url, body);
-      if (cache) {
-        const stored = subtitleResponse(body);
-        stored.headers.set("Cache-Control", "public, max-age=3600");
-        await cache.put(key, stored).catch(() => {});
-      }
-      return subtitleResponse(body);
+    async function bytes(address, max, headers) {
+      const response = await fetchUpstream(address, { redirect: "manual", signal: AbortSignal.timeout(6000),
+        headers: { "User-Agent": "subtitle-client/1.0", ...headers } });
+      if (!response.ok) throw Error(response.status === 404 ? "not_found" : "source_unavailable");
+      return boundedBytes(response, max);
     }
-  }
-  // A missing SubDL key only matters when nothing else could be searched.
-  if (primaryError && primaryError.code === "subdl_unconfigured" && searched) primaryError = null;
-  const error = primaryError || otherError;
-  return error ? json(error.status, error.code) : json(404, "subtitle_unavailable");
+    const fetchJson = async (address, headers) =>
+      JSON.parse(new TextDecoder().decode(await bytes(address, 1024 * 1024, headers)));
+    const cachedJson = async (cachePath, ttlSeconds, address, headers) => {
+      const hit = await readMetaCache(cache, cachePath);
+      if (hit !== null) return hit;
+      return coalesceMap(inFlightMeta, cachePath, async () => {
+        const value = await fetchJson(address, headers);
+        await writeMetaCache(cache, cachePath, value, ttlSeconds, waitCtx);
+        return value;
+      });
+    };
+    let ids = null;
+    const ctx = { target, env, fetchUpstream, anime, tvdb: target.tvdb, bytes, cache, waitCtx,
+      json: fetchJson,
+      cachedJson,
+      // IMDb and TVDB ids need the TMDB token; without it the sources that need them are skipped.
+      externalIds: () => ids || (ids = !env.TMDB_TOKEN ? Promise.resolve({})
+        : cachedJson(`ext/${target.type}/${target.id}`, 86400,
+          "https://api.themoviedb.org/3/" + target.type + "/" + target.id + "/external_ids",
+          { Authorization: "Bearer " + env.TMDB_TOKEN }).catch(() => ({}))) };
+
+    // A chosen source is asked alone; Automatic walks the order.
+    let primaryError = null, otherError = null, searched = false;
+    for (const name of target.source ? usable.filter(name => name === target.source) : order) {
+      if (off.has(name)) continue;
+      const note = error => {
+        if (name === "subdl") primaryError = primaryError || error;
+        else otherError = error.code ? error : failure(502, "source_unavailable");
+      };
+      let candidates;
+      try { candidates = name === "subdl" ? await subdl(ctx) : await SOURCES[name].find(ctx); }
+      catch (error) { note(error); continue; }
+      if (!candidates) continue;
+      searched = true;
+      for (const candidate of candidates.slice(0, 8)) {
+        let found;
+        try { found = await candidate.load(target.seen); }
+        catch (error) { note(error); continue; }
+        if (!found) continue;
+        const text = found.text.replace(/^\uFEFF/, "");
+        if (!text || text.length > MAX_TEXT || !/\d\d:\d\d:\d\d[,.]\d{2,3}/.test(text)) {
+          note(failure(422, "unsupported_subtitle"));
+          continue;
+        }
+        // Different releases often carry one identical script; "another subtitle" must change something.
+        const same = "h" + hash((text.match(/^(?!\d+\s*$|WEBVTT).+$/gm) || []).join(""));
+        if (target.seen.has(same)) continue;
+        const body = JSON.stringify({ language: "en", format: /^WEBVTT/.test(text) ? "vtt" : "srt",
+          text, release: found.release, source: name === "subdl" ? "SubDL" : SOURCES[name].label,
+          ref: found.ref + "," + same });
+        remember(key.url, body);
+        if (cache) {
+          const stored = subtitleResponse(body);
+          stored.headers.set("Cache-Control", "public, max-age=3600");
+          const putTask = cache.put(key, stored);
+          if (waitCtx && typeof waitCtx.waitUntil === "function") waitCtx.waitUntil(putTask.catch(() => {}));
+          else await putTask.catch(() => {});
+        }
+        return subtitleResponse(body);
+      }
+    }
+    // A missing SubDL key only matters when nothing else could be searched.
+    if (primaryError && primaryError.code === "subdl_unconfigured" && searched) primaryError = null;
+    const error = primaryError || otherError;
+    return error ? json(error.status, error.code) : json(404, "subtitle_unavailable");
+  });
 }

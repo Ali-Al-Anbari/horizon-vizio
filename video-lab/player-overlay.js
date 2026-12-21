@@ -2587,7 +2587,7 @@
           || duration < (isMovie ? 1200 : 600) || duration > 43200) return showContextSkip(null);
       var path = isMovie ? "movie/" + currentEpisode.movieId
         : "tv/" + currentEpisode.showId + "/" + currentEpisode.season + "/" + currentEpisode.episode;
-      var key = path + "?duration=" + Math.round(duration * 1000);
+      var key = path + "?duration=" + (Math.round(duration) * 1000);
       if (!skipRequest || skipRequest.key !== key) {
         resetContextSkip();
         var lookup = { key: key, segments: [], controller: new AbortController() };

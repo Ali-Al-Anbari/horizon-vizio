@@ -5,7 +5,7 @@
 **Scope:** Active English Horizon ecosystem — Desktop, Mobile (iOS Safari / Android / PWA), Television (Vizio SmartCast & LG webOS 6.x), Horizon Watch (`universal-search/`), Video Lab (`video-lab/`), Anime integration, Subtitle pipeline, Cloudflare Workers & Durable Objects, and relevant Oracle infrastructure (`oracle-relay/`).  
 **Excluded:** Arabic content catalogs/player flows and the abandoned Home Launcher (`frontend/`, `controller/`), except where their shared code, assets, CSP, or server routes directly degrade or expose the active English ecosystem.  
 **Audit Posture:** Read-only investigation. No production code was modified, committed, pushed, or deployed.  
-**Implementation Status:** Phase 0 implemented in the working tree on top of `0dfaa6c` (uncommitted, undeployed). See [Section 11](#11-implementation-status). Phases 1–4 not started.
+**Implementation Status:** Phases 0–3 implemented and committed on `main`, not pushed or deployed. Phase 4 not started. See [Section 11](#11-implementation-status).
 
 ---
 
@@ -813,3 +813,71 @@ Modern Chrome stands in for Chromium 79 by serving the stylesheets without `aspe
 **Verification.** `node --test tests/*.test.js` 827/827; new real-Chrome tests `watch-long-season-e2e` 5, `video-lab-long-season-e2e` 3, `lg-compat-layout-e2e` 3, `watch-discover-empty-action-e2e` 2, `watch-lg-back-e2e` 2, `lg-boot-page-e2e` 2 all pass and fail on the previous code (the long-season "walk back" test also passes on the old code, as every card was attached); existing `watch-tv-layout`, `watch-checkpoint`, `watch-mobile-checkpoint`, `playback-reliability` and `watch-episode-menu` (served from a local static server) pass; 0 ES2015+ constructs added to `universal-search/*.js` / `video-lab/*.js`.
 
 **Physical-device checks still required.** Vizio SmartCast: open a 500-episode season and hold Right through it, the in-player drawer at 500 rows, search badge appearance without blur, focus transitions on the keyboard; LG webOS 6.x: card shapes and spacing on Home/Details/Episodes/Search/Settings, Back at the Watch root exits to the launcher, boot page with the network unplugged (needs a rebuilt `.ipk`); GPU frame rate with the resting card shadows, which this pass left in place.
+
+### Phase 3 — Mobile/PWA and subtitle hardening (implemented 2026-12-21, commits `2a401c1`, `2c31c8c`, `c5e7df4`, `9837bd4`, `bfc0e23`, `e5097f1`, `b555d48`, `52fbddc`, `f96670e`, `502a0dd`, `f660ec6`, `b2babbb`, `1ea39d4`, `cf18859`; not pushed/deployed)
+
+**Method.** Node unit tests, Miniflare (real `workerd`) for the Workers, and real Chrome plus Playwright WebKit with phone viewport, touch and user agent. Safe-area insets came from Chrome's `Emulation.setSafeAreaInsetsOverride`. **Everything here is simulated: no physical phone, tablet or TV was used, and the Phase 3 checks stubbed every provider** (the one existing anime-lab suite run for regression contacts the real KoToTV host). CPU times are Node 22.14 on a Mac, not Workers. Arabic Watch, the Home Launcher and the Pico firmware were not changed.
+
+#### Mobile and PWA (F-24, F-32)
+
+| Defect | Result | Evidence |
+|---|---|---|
+| **New finding.** The service worker answered `?v=` files cache-first and never refetched them, while `core.js`, `history-sections.js` and `lg-webos-adapter.js` had been edited under an unchanged version since the worker itself last changed: installed phones would have kept the pre-Phase-0 copies | Cached files refresh in the background; the three versions and the cache name are bumped | Old worker: still stale after three launches. New: fresh on the second; offline page still shown. Cost: conditional requests per launch 16 → 35 (19 background 304s on static assets) |
+| `no-store` responses (`/owner.*`) were written to the phone's cache; manifest precached without `?v=3` | Fixed | Unit |
+| Android TV boxes that name only their model got the phone layout, in Watch and in the player | Android counts as mobile only with a touch screen | Unit (SHIELD, Chromecast, Mi Box, Google TV, phone, tablet with mouse, iPhone) |
+| Any resize rebuilt the home shelves, returning a scrolled row to its first card | Touch layouts no longer rebuild | Row scroll 531 → 0 px before in Chrome and WebKit; kept after, across rotation and height changes |
+| `strm.cx` frames never received touches, so a blocked autoplay could not be started | Tappable until the picture moves (the frame is sandboxed: no popups or navigation) | Tap reaches the frame in Chrome and WebKit, portrait and landscape |
+| Vidy, Stellar and VidZen took the tap back on `play`, which also precedes a blocked autoplay | They wait for the clock to advance | Unit |
+| iPhone showed a permanently disabled Fullscreen button (no element fullscreen) | Hidden on touch devices without it | Unit |
+| Unload during an unconfirmed seek was later overwritten by "did not respond" (F-33.2) | Pending timers cleared | Unit |
+| A cutout on the right covered the search field and settings rows; back, history and settings buttons were 36–41 px | Gutter uses the larger inset; buttons 44 px; the `:has()` rule no longer takes its neighbour down with it | No control under 44 px or inside an inset in the measured views (portrait, symmetric and right-only landscape) |
+
+**Checked and deliberately not changed.**
+- **Right safe area on iPhone:** with the symmetric landscape insets iOS uses, nothing overlapped. Only the one-sided (Android-style) case did, and that is fixed.
+- **MegaPlay tap-to-start:** not enabled. Its frame cannot be sandboxed, and the player keeps clicks away from its ad script on purpose. Letting phone taps through is an owner decision.
+- **YapGrid tap-to-start:** it reports no playback state, so Horizon could not know when to take the controls back; it is built for the TV bridge.
+- **`vh` units and the keyboard scroll-residue timing:** emulation has no collapsing toolbar or iOS keyboard, so there was nothing to reproduce. Check on an iPhone.
+- **`:focus-visible`** only matters below iOS 15.4; **`check.js`** already handles 403, and its HLS line is accurate; the service worker's `Response.error()` is reached only if `offline.html` was never cached; backdrop blur and first-paint flash were not measured.
+
+#### Subtitles (F-17, F-18, F-34)
+
+- **Wrong results fixed:** audio layouts and season labels (`DDP5.1`, `Season.1`) are no longer read as episode numbers; all SubDL matches are ranked and kept, so "another version" has somewhere to go; ZIPs skip `__MACOSX`, other languages and forced/signs tracks and read ASS; the anime player picks a full English track, not signs/songs; HTML entities are decoded.
+- **Fixed after a review of the Phase 3 diff:** season labels (`S2 - 05`, `Show Season 2/`) are now read, so a multi-season archive no longer serves season one; titles containing `forced`, `French` after "The" or `Songs` are no longer filtered; missing files no longer use up the three attempts meant for a failing host; a source timeout answered `200` with a numeric code (older than Phase 3).
+- **Unreadable files fixed:** UTF-16, Windows-1252 and BOM-prefixed ASS decode; damaged or multi-stream XZ is handled or rejected.
+- **Cost** (`maintenance/benchmarks/subtitle-decode.mjs`): `assToVtt` 200 KB 6.0 → 4.0 ms, 1 MB 22.9 → 18.3 ms, 2.5 MB 56 → 46 ms; `unxz` time unchanged (2.5 MB about 68 ms) but its first allocation drops from 4 MiB to 8x the input (at least 64 KiB).
+- **Correction to the original finding:** the Workers Paid default CPU limit is 30 s (up to 5 min), not 50 ms; Free is 10 ms ([Cloudflare limits](https://developers.cloudflare.com/workers/platform/limits)). Large fansubs can still exceed the Free limit; they are far inside the Paid one.
+
+#### Playback checkpoints, PlayerBridge and pairing (F-06, F-30, F-31)
+
+| | Before | After |
+|---|---|---|
+| Reading 16 titles | 16 Durable Object requests over 14 objects, each creating a table | 1 request, 1 object, no table created |
+| Capacity | 256 rows per shard, then `429` for a week | 4,096 rows, oldest evicted |
+| One record outside the time window | Whole batch refused; the player dropped all of it | Usable records stored |
+| Bridge object restarted after its lease ran out | Closed the controller socket (`1012`) | Goes idle, stays connected |
+| Rotating a cookie just rotated elsewhere | `401 unpaired` | `200 paired` |
+
+Of F-30's other items (overlapping posts, missing abort, token lost at pairing and episode changes), the current code already handled them after the playback pass. Two points stay as designed: the first periodic write waits 60 s (pause, seek and leaving write at once), and `#checkpoint=` remains in the URL so a reload keeps it.
+
+**Deviations.**
+- No new Durable Object class: the single store has its own object name, and a class migration would block rollback. After a rollback the old code cannot see rows written to the new store.
+- No rate limit on checkpoint writes in code. An unauthenticated flood of about 4,096 writes could evict rows; a WAF rule is the fix. Old shards are still read for `v`-less tokens until they expire (7 days).
+- **PlayerBridge heartbeat not changed.** 2,880 messages a day bill as 144 requests (incoming WebSocket messages count 20:1, [pricing](https://developers.cloudflare.com/durable-objects/platform/pricing)). Auto-response needs a fixed string from the Pico, i.e. reflashing it, for little gain. Wake duration was not measured.
+- Session polling (100 ms while preparing, 2 s renewal while open) is bounded and left alone. The lab sample-media discard and its open relay paths (F-31.5) were not touched.
+
+#### Verification
+
+- `node --test tests/*.test.js`: 860/860 (827 before Phase 3).
+- Browser suites (`tests/*.mjs`, 28 files): 20 pass, 59 tests. `arabic-universal`, `horizon-integration`, `universal-search`, `watch-circular`, `watch-hero-debounce`, `watch-phase3c7` and `watch-phase3c8` fail at the same line on `268a26e`, so they are stale or already broken and cover nothing past that line. `video-lab-anime-lab` uses the live provider, timed out at 150 s with mixed partial results, and was not compared.
+- No ES2015+ syntax added to `universal-search/*.js` or `video-lab/*.js`; `wrangler deploy --dry-run` and the local release preflight pass for both Workers.
+
+#### Deploy notes
+
+Both Workers need deploying; the order does not matter. Installed phones pick the new service worker up on the second launch. A rollback of the Watch Worker loses sight of checkpoints written to the new store.
+
+#### Physical-device checks still required
+
+- **iPhone, Safari and Home Screen app:** after a deploy, launch twice and confirm the new version; tap-to-start on `strm.cx` and Vidy; shelf position across rotation; bottom navigation after using the search keyboard; hero and detail artwork with the toolbar showing.
+- **Android phone:** landscape with a camera cutout; tap-to-start.
+- **Android TV and LG:** TV layout. **Vizio:** the Pico bridge stays connected after long idle.
+

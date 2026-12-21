@@ -23,8 +23,16 @@ another version from it (identical scripts are skipped), then returns to the fir
 
 The choice is kept with the anime preference, and for general titles carried across episode changes like On/Off.
 
-Ranking: web and disc releases over TV captures, DVD screeners last, camera rips never. Anime prefers
-official simulcast scripts and skips signs-only tracks.
+Ranking: web and disc releases over TV captures, DVD screeners last, camera rips never (SubDL keeps a camera
+rip only as the last version). Anime prefers official simulcast scripts and skips signs-only tracks, on KoToTV
+as well. SubDL offers each matching file as another version, skips forced tracks, and gives up after three
+failed downloads.
+
+Episode numbers come from `S01E02`, `1x02`, `Episode 2` or a lone number; audio layouts such as `DDP5.1` and
+season labels do not count. ZIP packs are searched up to 2,000 entries, ignore macOS metadata, other languages
+and forced or signs tracks, and convert ASS when there is no SRT.
+
+Files may be UTF-8, UTF-16 or Windows-1252.
 
 ASS/SSA becomes WebVTT in the Worker: dialogue and overlapping lines are kept, on-screen text is kept in
 [brackets], drawings, karaoke, OP/ED lyrics and per-frame sign copies are dropped. Positions and styling are
@@ -77,8 +85,10 @@ Screenshots: `artifacts/subtitle-integration/`.
 - Vizio and LG untested, including remote focus across the source chips.
 - Season packs on TsukiHime are matched by file name; covered by tests, not exercised live.
 - Another version of a source is not remembered after leaving the episode; the source is.
-- XZ decoding took 7–40 ms in Node. On the Workers Free plan (10 ms CPU) a sign-heavy track could be cut off;
-  the next source then does not run, so switch TsukiHime off if that shows up.
+- XZ decoding plus ASS conversion takes about 3 ms of CPU for a 40 KB script, 11 ms for 200 KB and 47 ms for
+  1 MB in Node (`maintenance/benchmarks/subtitle-decode.mjs`). The Workers Free plan allows 10 ms per request
+  (Paid: 30 s by default), so on Free a large typeset track can be cut off before the next source runs; switch
+  TsukiHime off if that shows up.
 
 ## Deploy
 

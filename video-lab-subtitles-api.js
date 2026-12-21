@@ -1,9 +1,21 @@
 // Subtitle lookups stay server-side. Only authenticated Video Lab sessions may spend the SubDL quota.
 import "./video-lab/anime-mapping.js";
-import { SOURCES } from "./video-lab-subtitle-sources.js";
+import { SOURCES, decodeSubtitle, releaseScore } from "./video-lab-subtitle-sources.js";
+import { assToVtt } from "./video-lab-subtitle-ass.js";
 
 const MAX_DOWNLOAD = 2 * 1024 * 1024;
 const MAX_TEXT = 750 * 1024;
+const MAX_ASS = 4 * 1024 * 1024;
+const FORCED = /forced|foreign[ ._-]*parts/i;
+// A language named at the end of a file name. Two- and three-letter codes are words in titles
+// ("The Chi"), so they count only after something with a digit, such as S01E01 or a year.
+const TAIL = "(?:[ ._\\-\\])]+(?:sdh|hi|cc))*[\\])]?\\.(?:srt|vtt|ass|ssa)$";
+const OTHER_LANGUAGE = new RegExp("[ ._\\-\\[(](?:arabic|french|spanish|german|italian|portuguese|russian|dutch|polish"
+  + "|turkish|chinese|japanese|korean|swedish|norwegian|danish|finnish|hebrew|indonesian|vietnamese|thai|greek|czech"
+  + "|hungarian|romanian|persian|farsi|hindi)" + TAIL, "i");
+const OTHER_CODE = new RegExp("\\d.*[ ._\\-\\[(](?:ara|fre|fra|spa|ger|deu|ita|por|rus|dut|nld|pol|tur|chi|chs|cht|jpn"
+  + "|kor|swe|ar|fr|es|de|pt|ru|nl|pl|tr|zh|ja|ko)" + TAIL, "i");
+const PARTIAL_FILE = new RegExp("[ ._\\-\\[(](?:forced|foreign(?:[ ._-]*parts)?|signs?(?:[ ._&-]*songs?)?|songs|commentary)" + TAIL, "i");
 const memory = new Map();
 const shardCache = new Map();
 const inFlightMeta = new Map();
@@ -89,18 +101,32 @@ function isEnglish(lang) {
   return /^(?:en|eng|english)$/i.test(String(lang).trim());
 }
 
+// What a file name says about its episode. Audio layouts ("DDP5.1"), codecs, years and season labels
+// are removed first: read as episode numbers they served the wrong episode.
+function namedEpisode(name) {
+  const text = String(name || "").split("/").pop().replace(/\.(?:srt|vtt|ass|ssa|zip)$/i, "").replace(/[._]+/g, " ");
+  const exact = /(?:s|season )0*(\d{1,2})[ -]*(?:e|ep|episode )[ -]*0*(\d{1,4})(?!\d)/i.exec(text)
+    || /\b(\d{1,2})x(\d{2,3})(?!\d)/i.exec(text);
+  if (exact) return { season: Number(exact[1]), episode: Number(exact[2]) };
+  const rest = text.replace(/\[[^\]]*\]|\([^)]*\)/g, " ")
+    .replace(/\b(?:ddp?|dd\+|e?ac3|aac|dts(?:-?hd)?(?: ?ma)?|truehd|flac|opus|atmos)? ?[1-7] [01]\b/gi, " ")
+    .replace(/\b(?:season|series|s) ?\d{1,2}\b|\b[hx] ?26[45]\b|\b\d{3,4}[pi]\b|\b\d{1,2} ?bits?\b|\b(?:19|20)\d\d\b/gi, " ");
+  const only = /(?:\b(?:e|ep|episode)| - ) ?0*(\d{1,4})(?:v\d)?(?!\d)/i.exec(rest)
+    || /^ *0*(\d{1,4})(?:v\d)?(?= |$)/.exec(rest) || /(?:^| )0*(\d{1,4})(?:v\d)? *$/.exec(rest);
+  return only ? { season: null, episode: Number(only[1]) } : null;
+}
+
 function episodeMatch(entry, target, parent) {
   if (target.type !== "tv") return true;
   const s = Number(entry?.season) || Number(parent?.season) || null;
   const e = Number(entry?.episode) || null;
   if (s !== null && s !== target.season) return false;
-  if (e !== null && e === target.episode) return true;
-  const token = new RegExp("(?:s|season)[ ._-]*0?" + target.season
-    + "[ ._-]*(?:e|episode)[ ._-]*0?" + target.episode + "(?!\\d)", "i");
-  if (token.test(entry?.name || "") || token.test(entry?.release_name || "")) return true;
-  const epOnly = new RegExp("(?:e|episode)[ ._-]*0?" + target.episode + "(?!\\d)|\\b0?" + target.episode + "\\b", "i");
-  if (epOnly.test(entry?.name || "")) return true;
-  return false;
+  if (e === target.episode) return true;
+  const name = namedEpisode(entry?.name);
+  // An explicit SxxEyy in a name outranks everything else; a different listed episode stays different.
+  const exact = [name, namedEpisode(entry?.release_name)].find(found => found && found.season !== null);
+  if (exact) return exact.season === target.season && exact.episode === target.episode;
+  return e === null && !!name && name.episode === target.episode;
 }
 
 function rawPath(path) {
@@ -113,45 +139,49 @@ function rawPath(path) {
   } catch (_error) { return null; }
 }
 
-// Prefer exact episode files. A pack is usable only when unpack exposes that episode or as ZIP fallback.
-export function selectSubtitle(data, target) {
-  if (!data || data.status !== true || !Array.isArray(data.subtitles)) return null;
+// Exact episode files first, then episode rows, then season packs; within each, the release most
+// likely to share the stream's timing.
+export function rankSubtitles(data, target) {
+  if (!data || data.status !== true || !Array.isArray(data.subtitles)) return [];
   if (Array.isArray(data.results) && data.results.length > 0) {
     const matchingId = data.results.some(r => Number(r.tmdb_id) === target.id
       && (!r.type || r.type === target.type));
-    if (!matchingId) return null;
+    if (!matchingId) return [];
   }
   const matches = [];
+  const add = (path, zip, tier, hi, release) => {
+    const url = rawPath(path);
+    if (!url || FORCED.test(release) || FORCED.test(path)) return;
+    const quality = releaseScore(release);
+    matches.push({ url, zip, score: tier + (quality < 0 ? -1000 : quality) + (hi ? 0 : 5),
+      release: String(release || "").slice(0, 120) });
+  };
   for (const row of data.subtitles.slice(0, 30)) {
     if (!row || typeof row !== "object") continue;
     if (!isEnglish(row.language || row.lang)) continue;
     const files = Array.isArray(row.unpack_files) ? row.unpack_files : [];
-    for (const file of files.slice(0, 100)) {
+    for (const file of files.slice(0, 2000)) {
       if (target.type === "tv" && !episodeMatch(file, target, row)) continue;
-      if (!isEnglish(file.language || file.lang)) continue;
+      if (!isEnglish(file.language || file.lang) || FORCED.test(file.name || "")) continue;
       if (!/\.(?:srt|vtt)$/i.test(file.name || "") && !/^(?:srt|vtt)$/i.test(file.format || "")) continue;
-      const url = rawPath(file.url || file.download_link);
-      if (url) matches.push({ url, zip: false, score: 100 + (row.hi ? 0 : 5),
-        release: String(file.release_name || row.release_name || "").slice(0, 120) });
+      add(file.url || file.download_link, false, 200, row.hi, file.release_name || row.release_name || "");
     }
     const isSeasonPack = !!row.full_season;
     const rowSeason = Number(row.season);
     const seasonOk = target.type === "movie" || !rowSeason || rowSeason === target.season;
-    if (target.type === "movie" || episodeMatch(row, target, null) || (isSeasonPack && seasonOk)) {
+    const exact = target.type === "movie" || episodeMatch(row, target, null);
+    if (exact || (isSeasonPack && seasonOk)) {
       const rowPath = row.url || row.download_link;
-      const url = rawPath(rowPath);
-      const isZip = /\.zip$/i.test(rowPath || "") || isSeasonPack;
-      if (url) {
-        const score = (target.type === "movie" || episodeMatch(row, target, null))
-          ? (50 + (row.hi ? 0 : 5))
-          : (25 + (row.hi ? 0 : 5));
-        matches.push({ url, zip: isZip, score,
-          release: String(row.release_name || row.name || "").slice(0, 120) });
-      }
+      add(rowPath, /\.zip$/i.test(rowPath || "") || isSeasonPack, exact ? 100 : 0, row.hi, row.release_name || row.name || "");
     }
   }
   matches.sort((a, b) => b.score - a.score || a.url.localeCompare(b.url));
-  return matches[0] || null;
+  const seen = new Set();
+  return matches.filter(match => !seen.has(match.url) && seen.add(match.url));
+}
+
+export function selectSubtitle(data, target) {
+  return rankSubtitles(data, target)[0] || null;
 }
 
 async function boundedBytes(response, max) {
@@ -176,6 +206,24 @@ async function boundedBytes(response, max) {
   return bytes;
 }
 
+// How well a file inside an archive fits: -1 rules it out.
+function zipRank(path, target) {
+  const name = path.split("/").pop();
+  if (!/\.(?:srt|vtt|ass|ssa)$/i.test(name) || name.startsWith("._") || /(?:^|\/)__MACOSX\//i.test(path)
+      || OTHER_LANGUAGE.test(name) || OTHER_CODE.test(name) || PARTIAL_FILE.test(name)) return -1;
+  let rank = 0;
+  if (target.type === "tv") {
+    const folder = /(?:^|\/)(?:season|s)[ ._-]*0*(\d{1,2})\//i.exec(path);
+    const named = namedEpisode(name);
+    if (folder && Number(folder[1]) !== target.season) return -1;
+    if (!named || named.episode !== target.episode || (named.season !== null && named.season !== target.season)) return -1;
+    if (named.season !== null) rank += 8;
+  }
+  if (/\.(?:srt|vtt)$/i.test(name)) rank += 4;
+  if (/(?:^|[ ._\-\[(])(?:en|eng|english)[\])]?(?=[ ._\-]|$)/i.test(name)) rank += 2;
+  return rank + (/(?:^|[ ._\-\[(])(?:sdh|cc|hi)[\])]?(?=[ ._\-]|$)/i.test(name) ? 0 : 1);
+}
+
 // ZIP central directory avoids relying on local headers' optional data descriptors.
 export async function extractSubtitleZip(bytes, target) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -184,9 +232,10 @@ export async function extractSubtitleZip(bytes, target) {
     if (view.getUint32(p, true) === 0x06054b50) { end = p; break; }
   }
   if (end < 0) throw Error("invalid_zip");
-  const count = Math.min(100, view.getUint16(end + 10, true));
+  const count = Math.min(2000, view.getUint16(end + 10, true));
   let pos = view.getUint32(end + 16, true);
   const files = [];
+  let only = null, subtitles = 0;
   for (let i = 0; i < count; i++) {
     if (pos + 46 > bytes.length || view.getUint32(pos, true) !== 0x02014b50) break;
     const method = view.getUint16(pos + 10, true);
@@ -196,29 +245,32 @@ export async function extractSubtitleZip(bytes, target) {
     const extraLen = view.getUint16(pos + 30, true);
     const commentLen = view.getUint16(pos + 32, true);
     const offset = view.getUint32(pos + 42, true);
-    const name = new TextDecoder().decode(bytes.slice(pos + 46, pos + 46 + nameLen));
-    if (/\.(?:srt|vtt)$/i.test(name) && uncompressed <= MAX_TEXT && compressed <= MAX_DOWNLOAD)
-      files.push({ name, method, compressed, offset });
+    const name = new TextDecoder().decode(bytes.subarray(pos + 46, pos + 46 + nameLen));
     pos += 46 + nameLen + extraLen + commentLen;
+    const ass = /\.(?:ass|ssa)$/i.test(name);
+    // UTF-16 text is twice its length in bytes; the decoded length is checked again by the caller.
+    if (uncompressed > (ass ? MAX_ASS : 2 * MAX_TEXT) || compressed > MAX_DOWNLOAD) continue;
+    const file = { name, method, compressed, offset, ass, rank: zipRank(name, target) };
+    if (file.rank >= 0) files.push(file);
+    // A lone file for one language needs no episode label.
+    if (/\.(?:srt|vtt|ass|ssa)$/i.test(name) && !/(?:^|\/)(?:__MACOSX\/|\._)/i.test(name)) { subtitles++; only = file; }
   }
-  const token = target.type === "tv" ? new RegExp("(?:s|season)[ ._-]*0?" + target.season
-    + "[ ._-]*(?:e|episode)[ ._-]*0?" + target.episode + "(?!\\d)", "i") : null;
-  files.sort((a, b) => Number(!!token && token.test(b.name)) - Number(!!token && token.test(a.name))
-    || a.name.localeCompare(b.name));
-  const file = files.find(f => target.type === "movie" || token.test(f.name))
-    || (target.type === "tv" && files.length === 1
-      && !/(?:s|season)[ ._-]*\d+[ ._-]*(?:e|episode)[ ._-]*\d+/i.test(files[0].name)
-      ? files[0] : null);
+  files.sort((a, b) => b.rank - a.rank || a.name.localeCompare(b.name));
+  const file = files[0] || (target.type === "tv" && subtitles === 1 && !namedEpisode(only.name)
+    && !OTHER_LANGUAGE.test(only.name) && !OTHER_CODE.test(only.name) && !PARTIAL_FILE.test(only.name) ? only : null);
   if (!file) throw Error("no_episode_file");
   const start = file.offset;
   if (start + 30 > bytes.length || view.getUint32(start, true) !== 0x04034b50) throw Error("invalid_zip");
   const dataStart = start + 30 + view.getUint16(start + 26, true) + view.getUint16(start + 28, true);
-  const payload = bytes.slice(dataStart, dataStart + file.compressed);
+  let payload = bytes.subarray(dataStart, dataStart + file.compressed);
   if (payload.length !== file.compressed) throw Error("invalid_zip");
-  if (file.method === 0) return new TextDecoder("utf-8").decode(payload);
-  if (file.method !== 8 || typeof DecompressionStream === "undefined") throw Error("zip_method_unavailable");
-  const stream = new Blob([payload]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  return new TextDecoder("utf-8").decode(await boundedBytes(new Response(stream), MAX_TEXT));
+  if (file.method !== 0) {
+    if (file.method !== 8 || typeof DecompressionStream === "undefined") throw Error("zip_method_unavailable");
+    const stream = new Blob([payload]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    payload = await boundedBytes(new Response(stream), file.ass ? MAX_ASS : 2 * MAX_TEXT);
+  }
+  const text = decodeSubtitle(payload);
+  return file.ass ? assToVtt(text).vtt : text;
 }
 
 function failure(status, code) {
@@ -278,20 +330,18 @@ async function subdl({ target, env, fetchUpstream, cache, waitCtx }) {
       return parsed;
     });
   }
-  const chosen = selectSubtitle(result, target);
-  if (!chosen) return [];
-  const ref = "d" + hash(chosen.url);
-  return [{ async load(seen) {
+  return rankSubtitles(result, target).map(chosen => ({ async load(seen) {
+    const ref = "d" + hash(chosen.url);
     if (seen.has(ref)) return null;
     let text;
     try {
       const download = await fetchUpstream(chosen.url, { redirect: "manual", signal: AbortSignal.timeout(5000) });
       if (!download.ok) throw Error("download_unavailable");
       const bytes = await boundedBytes(download, MAX_DOWNLOAD);
-      text = chosen.zip ? await extractSubtitleZip(bytes, target) : new TextDecoder("utf-8").decode(bytes);
+      text = chosen.zip ? await extractSubtitleZip(bytes, target) : decodeSubtitle(bytes);
     } catch (_error) { throw failure(502, "download_unavailable"); }
     return { ref, release: chosen.release, text };
-  } }];
+  } }));
 }
 
 // The AniBridge shard shipped with the player decides what is anime and which episode it is.
@@ -403,11 +453,16 @@ export async function subtitleApi(request, env, authorized, fetchUpstream = fetc
       catch (error) { note(error); continue; }
       if (!candidates) continue;
       searched = true;
-      for (const candidate of candidates.slice(0, 8)) {
+      // A version already seen costs nothing, so only fetched files count against the eight. Three
+      // failed downloads mean the host is in trouble, not the file.
+      let fetched = 0, failed = 0;
+      for (const candidate of candidates) {
+        if (fetched === 8 || failed === 3) break;
         let found;
         try { found = await candidate.load(target.seen); }
-        catch (error) { note(error); continue; }
+        catch (error) { note(error); failed++; continue; }
         if (!found) continue;
+        fetched++;
         const text = found.text.replace(/^\uFEFF/, "");
         if (!text || text.length > MAX_TEXT || !/\d\d:\d\d:\d\d[,.]\d{2,3}/.test(text)) {
           note(failure(422, "unsupported_subtitle"));

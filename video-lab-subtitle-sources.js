@@ -14,6 +14,25 @@ const PARTIAL_TRACK = /sign|song|forced|commentary|lyric/i;
 
 const words = text => String(text || "").replace(/[._]+/g, " ");
 
+// Node decodes "windows-1252" as Latin-1 and the Workers runtime does not, so the 0x80-0x9F block
+// is mapped here; on the Workers runtime nothing is left to replace.
+const CP1252 = "\u20ac\u0081\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u008d\u017d\u008f"
+  + "\u0090\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\u009d\u017e\u0178";
+
+// Subtitle files arrive as UTF-8, UTF-16 (with or without a byte order mark) or Windows-1252.
+export function decodeSubtitle(bytes) {
+  const marked = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le"
+    : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : "";
+  const bare = bytes.length > 3 && !bytes[1] && !bytes[3] ? "utf-16le"
+    : bytes.length > 3 && !bytes[0] && !bytes[2] ? "utf-16be" : "";
+  if (marked || bare) return new TextDecoder(marked || bare).decode(bytes);
+  const text = new TextDecoder("utf-8").decode(bytes);
+  const bad = text.split("\ufffd").length - 1;
+  // A few damaged bytes in a UTF-8 file are no reason to reread all of it as Windows-1252.
+  if (!bad || bad <= (text.match(/[^\x00-\x7f\ufffd]/g) || []).length) return text;
+  return new TextDecoder("windows-1252").decode(bytes).replace(/[\x80-\x9f]/g, c => CP1252[c.charCodeAt(0) - 0x80]);
+}
+
 // Retail and web releases share timing with what the players stream; camera copies never do, and a
 // screener is only worth offering when nothing else exists.
 export function releaseScore(name) {
@@ -63,14 +82,14 @@ async function tsukihime(ctx) {
   const { anime, target } = ctx;
   if (!anime) return null;
   const getJson = (cachePath, ttl, addr) => ctx.cachedJson ? ctx.cachedJson(cachePath, ttl, addr) : ctx.json(addr);
-  let entry = null;
-  for (const [kind, id] of [["anilist", anime.anilistId], ["mal", anime.malId]]) {
+  let entry = null, episode = null;
+  // AniList and MAL split some series differently: the episode number follows whichever answered.
+  for (const [kind, id, number] of [["anilist", anime.anilistId, anime.anilistEpisode], ["mal", anime.malId, anime.malEpisode]]) {
     if (entry || !id) continue;
-    try { entry = await getJson(`tsuki/anime/${kind}/${id}`, 86400, TSUKI + "/animes/" + kind + "/" + id); }
+    try { entry = await getJson(`tsuki/anime/${kind}/${id}`, 86400, TSUKI + "/animes/" + kind + "/" + id); episode = number; }
     catch (error) { if (error.message !== "not_found") throw error; }
   }
   if (!Number.isSafeInteger(entry?.id)) return [];
-  const episode = anime.anilistId ? anime.anilistEpisode : anime.malEpisode;
   const usable = data => (data?.results || []).filter(t => t.state === "completed"
     && (t.sublangs || []).some(lang => /^en/i.test(lang)) && !NOT_THE_EPISODE.test(words(t.name)));
   let batch = false, list = [];
@@ -100,7 +119,7 @@ async function tsukihime(ctx) {
       const hex = track.id.toString(16).toUpperCase().padStart(8, "0");
       const packed = await ctx.bytes("https://storage.tsukihime.org/" + (detail.animetosho ? "tosho/" : "")
         + "attach/" + hex + "/" + track.id + ".xz", MAX_PACKED);
-      let text = new TextDecoder("utf-8").decode(unxz(packed, MAX_ASS));
+      let text = decodeSubtitle(unxz(packed, MAX_ASS));
       if (/^(ass|ssa)$/i.test(track.info.codec)) {
         const converted = assToVtt(text);
         // A full episode has far more spoken lines than this; fewer means a signs-only track.
@@ -115,7 +134,7 @@ async function tsukihime(ctx) {
 function direct(ctx, ref, release, url) {
   return { async load(seen) {
     if (seen.has(ref)) return null;
-    const text = new TextDecoder("utf-8").decode(await ctx.bytes(url, MAX_PACKED));
+    const text = decodeSubtitle(await ctx.bytes(url, MAX_PACKED));
     return { ref, release: String(release).slice(0, 120), text };
   } };
 }
@@ -141,8 +160,8 @@ async function subvault(ctx) {
     .filter(entry => entry.score >= 0)
     .sort((a, b) => b.score - a.score || b.row.downloadCount - a.row.downloadCount)
     .slice(0, 8)
-    .map(({ row }) => direct(ctx, "v" + String(row.subtitleId).toLowerCase(), row.version,
-      SUBVAULT + row.downloadUri));
+    .map(({ row }) => direct(ctx, "v" + String(row.subtitleId).toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 30),
+      row.version, SUBVAULT + row.downloadUri));
 }
 
 async function opensubtitles(ctx) {

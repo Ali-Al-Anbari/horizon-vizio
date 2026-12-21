@@ -19,10 +19,17 @@
     return hours * 3600 + minutes * 60 + seconds + millis / 1000;
   }
 
+  var ENTITIES = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " " };
+  function entity(match, name) {
+    if (name.charAt(0) !== "#") return ENTITIES.hasOwnProperty(name) ? ENTITIES[name] : match;
+    var code = name.charAt(1).toLowerCase() === "x" ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+  }
   function cleanText(value) {
     // Subtitle markup is data. Strip tags, retain line breaks, then render via textContent.
-    return value.replace(/\{\\[^}]*\}/g, "").replace(/<[^>]*>/g, "")
-      .replace(/\r/g, "").trim().slice(0, 500);
+    // Entities are decoded after the tags, so an escaped "<" stays visible text.
+    return value.replace(/\{\\[^}]*\}/g, "").replace(/<\/?[a-z][^<>]*>|<\d[\d:.]*>/gi, "")
+      .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, entity).replace(/\r/g, "").trim().slice(0, 500);
   }
 
   function parse(text) {
@@ -209,8 +216,9 @@
         if (myGeneration !== generation) return state();
         if (failure && failure.name === "AbortError") { loading = false; announce(); return state(); }
         loading = false; available = false; cues = []; error = failure.message || "subtitle_unavailable";
-        // No further alternative, or it could not be fetched: go back to the first one.
-        if (excluded.length) { excluded = []; wrapped = true; return load(); }
+        // No further alternative, or it could not be fetched: go back to the first one. An expired
+        // session is neither, and is reported so the viewer can connect again.
+        if (excluded.length && error !== "not_authorized") { excluded = []; wrapped = true; return load(); }
         // A chosen source that cannot deliver never costs the viewer their captions.
         if (choice !== "auto" && error !== "not_authorized") { missed = choice; choice = "auto"; return load(); }
         if (error === "subtitle_unavailable" || error === "subdl_unconfigured")

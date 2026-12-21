@@ -431,7 +431,9 @@
         return lookup(provider, request.track, request.startAt, sig).then(function (result) {
           if (mine !== generation) return;
           source = result;
-          var english = (result.subtitles || []).filter(function (row) { return /^english/i.test(row.label); })[0];
+          // A signs-and-songs or forced track is not the dialogue; the other sources do better.
+          var english = (result.subtitles || []).filter(function (row) {
+            return /^english/i.test(row.label) && !/sign|song|forced/i.test(row.label); })[0];
           env.subtitles(english ? english.url : null, english ? provider + "-" + request.track : "", request.track);
           adapter = adapters[provider](env, result, request.startAt, handlers(mine));
         });
@@ -562,6 +564,8 @@
         if (!response.ok) throw Error("subtitle_unavailable");
         return response.text();
       }).then(function (text) {
+        // Only SRT and WebVTT can be shown here; an ASS script would leave the screen without captions.
+        if (text.indexOf("-->") < 0) throw Error("unsupported_subtitle");
         guard.cleanup();
         return { ok: true, json: function () { return Promise.resolve({ text: text, release: "English", source: "KoToTV", ref: "own" }); } };
       }).catch(function (err) {

@@ -4339,3 +4339,18 @@ test("a pause before the first advancing timestamp leaves direct touch enabled",
   app.get("watch-exit").click();
   assert.equal(app.navigation.length, 1);
 });
+
+test("Unload during an unconfirmed seek is final: the abandoned seek cannot report a failure later", () => {
+  const app = setup({ search: "?type=movie&id=550&provider=vidy", progressStorage: progressStorage() });
+  app.get("player-frame").fire("load");
+  app.message(JSON.stringify({ type: "PLAYER_EVENT", data: { event: "timeupdate", currentTime: 100,
+    duration: 7200, id: "550", mediaType: "movie" } }), "https://www.vidy.st");
+  app.key("ArrowDown");
+  app.get("forward").click();
+  app.get("unload-provider").click();
+  const unloaded = app.get("player-loading").textContent;
+  assert.match(unloaded, /player unloaded/);
+  app.advance(30000);
+  assert.equal(app.get("player-loading").textContent, unloaded);
+  assert.equal(app.get("player-frame").src, "about:blank");
+});

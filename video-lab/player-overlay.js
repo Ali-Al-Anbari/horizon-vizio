@@ -3304,6 +3304,8 @@
     }
     function unloadFrame() {
       clearConnectionTimer();
+      clearLabPending();
+      clearVidzenPending();
       independentSubtitles.clear();
       checkpointCurrent();
       if (anime) { anime.destroy(); anime = null; }

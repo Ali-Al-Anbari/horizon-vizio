@@ -2142,6 +2142,13 @@
     var filterFetchToken = 0;
     function renderFilterResultsIfActive() {
       var filteredSec = get("watch-filtered-section"), emptySec = get("watch-filter-empty");
+      if (state.watchTab === "discover") {
+        // Discover filters rank client-side and loadDiscoverData owns the empty state (Retry, Select Seed, etc.);
+        // a recommendations repaint must not hide it or fetch movies with the movie filters.
+        filterAbort = abortController(filterAbort);
+        if (filteredSec) filteredSec.hidden = true;
+        return;
+      }
       if (state.watchTab === "for-you") {
         filterAbort = abortController(filterAbort);
         if (filteredSec) filteredSec.hidden = true;
@@ -4890,11 +4897,7 @@
           selectFilterOption(actEl.dataset.filterType, actEl.dataset.filterValue);
           return;
         }
-        if (actEl && actEl.id === "watch-filter-empty-clear") {
-          clearActiveFilters();
-          focus(get("filter-btn-genre"));
-          return;
-        }
+        // #watch-filter-empty-clear is Retry, Select Seed, Choose Another Seed or Clear Filters; its click handler decides.
         if (doc.activeElement === query) { if (state.query.trim()) { state.continueMode = false; searchNow(true); } else openKeyboard(); }
         else if (doc.activeElement && doc.activeElement.click) doc.activeElement.click();
         return;

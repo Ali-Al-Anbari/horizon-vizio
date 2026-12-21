@@ -35,22 +35,43 @@
   }
 }
 
-/* 2. Chromium 79 lacks `aspect-ratio:` (Chromium 88+) */
+/* 2. Chromium 79 lacks `aspect-ratio:` (Chromium 88+). A box with no height whose vertical padding is a percentage of
+   its width has the same shape at any width; the padding is split so text fallbacks stay centred, and images fill it. */
 @supports not (aspect-ratio: 1 / 1) {
   .home-card .poster-art,
-  body.watch-active .home-card .poster-art {
-    height: 158px;
+  body.watch-active .home-card .poster-art,
+  .episode-art {
+    height: 0;
+    min-height: 0;
+    padding-top: 28.125%;
+    padding-bottom: 28.125%;
   }
   .home-card-poster .poster-art,
   body.watch-active .home-card-poster .poster-art {
-    height: 280px;
+    height: 0;
+    min-height: 0;
+    padding-top: 75%;
+    padding-bottom: 75%;
   }
+  /* These carry a 1px border, which the content box adds to the padding. */
   .search-card .poster-art,
   .history-card .poster-art {
-    height: 270px;
+    height: 0;
+    min-height: 0;
+    padding-top: calc(75% - 1px);
+    padding-bottom: calc(75% - 1px);
   }
+  .home-card .poster-art img,
+  .episode-art img {
+    position: absolute;
+    top: 0;
+    left: 0;
+  }
+  /* A grid track grows to its content and would sit below the middle of the empty box; flex centres on the line. */
   .episode-art {
-    height: 185px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
 }
 
@@ -77,6 +98,48 @@ html.lg-no-flex-gap .settings-categories > * + * {
 }
 html.lg-no-flex-gap .settings-category-card > * + * {
   margin-left: 18px;
+}
+
+/* 3b. English Watch: flex-gap parity. Each rule gives a sibling the margin that `gap:` gives on other engines, with the
+   same value as search.css / identity.css. Scoped to lang="en"; the rules above still serve the Arabic layout. */
+html[lang="en"].lg-no-flex-gap:not(.hz-mobile) .watch-home-row.is-virtualized > .home-card + .home-card,
+html[lang="en"].lg-no-flex-gap:not(.hz-mobile) .watch-home-track.is-virtualized > .home-card + .home-card {
+  margin-left: 0; /* virtualized cards are absolutely positioned; the carousel already places them */
+}
+html[lang="en"].lg-no-flex-gap:not(.hz-mobile) .watch-rail > .rail-action + .rail-action,
+html[lang="en"].lg-no-flex-gap:not(.hz-mobile) .settings-categories > * + * {
+  margin-top: 0; /* identity.css sets gap:0 here */
+}
+html[lang="en"].lg-no-flex-gap:not(.hz-mobile) body.watch-desktop-pointer .watch-rail > .rail-action + .rail-action {
+  margin-top: 4px;
+}
+html[lang="en"].lg-no-flex-gap:not(.hz-mobile) body.watch-desktop-pointer .settings-categories > * + * {
+  margin-top: 10px;
+}
+html[lang="en"].lg-no-flex-gap:not(.hz-mobile) .detail-actions > button + button {
+  margin-left: clamp(8px, .75vw, 14px);
+}
+html[lang="en"].lg-no-flex-gap:not(.hz-mobile) .detail-actions button:not(.detail-feedback) + .detail-feedback {
+  margin-left: calc(1.6vw + clamp(8px, .75vw, 14px)); /* identity.css margin plus the gap it sits on top of */
+}
+html[lang="en"].lg-no-flex-gap:not(.hz-mobile) .detail-actions .detail-feedback > * + * {
+  margin-left: .45rem;
+}
+html[lang="en"].lg-no-flex-gap:not(.hz-mobile) .settings-category-card > * + * {
+  margin-left: 20px;
+}
+html[lang="en"].lg-no-flex-gap:not(.hz-mobile) .episode-list > * + *,
+html[lang="en"].lg-no-flex-gap:not(.hz-mobile) .detail-rec-list > * + * {
+  margin-left: clamp(14px, 1.3vw, 24px);
+}
+html[lang="en"].lg-no-flex-gap:not(.hz-mobile) .search-field > * + * {
+  margin-left: .9rem;
+}
+html[lang="en"].lg-no-flex-gap:not(.hz-mobile) .focused-episode-meta > * + * {
+  margin-left: .55rem;
+}
+html[lang="en"].lg-no-flex-gap:not(.hz-mobile) .season-selector-btn > * + * {
+  margin-left: calc(.55rem + 2px); /* the chevron's own 2px margin sits on top of the gap */
 }
 
 /* 4. Arabic RTL isolation & Horizon Player / Provider Selector styles */

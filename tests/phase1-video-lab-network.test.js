@@ -272,3 +272,46 @@ test("episode-menu aborts superseded season fetches, player-overlay rounds SkipD
   assert.equal(canPlayCalls, callsAfterFirst, "second diagnostics instance on same host must reuse cached static capability probes");
   assert.equal(d1.snapshot().html5, d2.snapshot().html5);
 });
+
+test("QA regressions: subtitleFetch 10s timeout falls back to subdl and pre-aborted createWatchCatalog signal makes zero fetches", async () => {
+  const playerCode = readFileSync(new URL("../video-lab/anime-player.js", import.meta.url), "utf8");
+  const catCode = readFileSync(new URL("../video-lab/episode-catalog.js", import.meta.url), "utf8");
+  const window = {};
+  runInNewContext(playerCode, { window, URLSearchParams, Map, WeakMap, Date, Math, Object, Array, Number, String, Boolean, RegExp, Error, Promise, AbortController, isFinite });
+  runInNewContext(catCode, { window, URLSearchParams, Map, WeakMap, Date, Math, Object, Array, Number, String, Boolean, RegExp, Error, Promise, AbortController, isFinite });
+
+  // 1. subtitleFetch 10s internal timeout (without outer signal abort) falls back to subdl
+  let subdlCalled = 0;
+  const fakeClock = {
+    AbortController,
+    setTimeout(fn) { fn(); return 1; }, // immediately fire 10s timeout
+    clearTimeout() {},
+    fetch(_url, init) {
+      return new Promise((_, reject) => {
+        if (init && init.signal && init.signal.aborted) {
+          const e = new Error("Aborted"); e.name = "AbortError"; reject(e);
+        }
+      });
+    },
+  };
+  const outer = new AbortController();
+  const subFetch = window.HorizonAnime.subtitleFetch(fakeClock, () => {
+    subdlCalled += 1;
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ text: "fallback", source: "SubDL", ref: "s1" }) });
+  }, () => "https://player.kototv.to/sub.vtt");
+  const res = await subFetch("api/subtitles?type=tv&tmdb_id=1&season=1&episode=1", { signal: outer.signal });
+  assert.equal(subdlCalled, 1, "internal 10s timeout must fall back to subdl instead of wedging");
+  assert.equal((await res.json()).source, "SubDL");
+
+  // 2. Pre-aborted signal in createWatchCatalog makes 0 upstream fetches
+  let catFetches = 0;
+  const cat = window.HorizonEpisodes.createWatchCatalog({
+    AbortController,
+    fetch: () => { catFetches += 1; return Promise.resolve({ ok: true, json: () => Promise.resolve({ episodes: [] }) }); },
+    setTimeout: () => 1, clearTimeout: () => {},
+  }, 2190, { resolve: async () => ({ kind: "unknown" }), current: async () => null });
+  const preAborted = new AbortController();
+  preAborted.abort();
+  await assert.rejects(() => cat.season(1, preAborted.signal), { name: "AbortError" });
+  assert.equal(catFetches, 0, "pre-aborted signal must not start an upstream fetch");
+});

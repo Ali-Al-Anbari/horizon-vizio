@@ -68,7 +68,12 @@ async function coalesce(key, factory) {
     const res = await existing;
     return res instanceof Response ? res.clone() : res;
   }
-  const promise = Promise.resolve().then(factory);
+  const promise = Promise.resolve().then(async () => {
+    const workCtrl = new AbortController();
+    const workTimer = setTimeout(() => workCtrl.abort(), 5000);
+    try { return await factory(workCtrl.signal); }
+    finally { clearTimeout(workTimer); }
+  });
   inFlight.set(key, promise);
   try {
     const res = await promise;
@@ -1259,9 +1264,9 @@ export async function api(request, env, options = {}) {
         + (genre ? `&with_genres=${genre}` : "")
         + yearParams;
       if (rating || length) {
-        shape = async value => {
+        shape = async (value, sig) => {
           const list = (Array.isArray(value.results) ? value.results : []).filter(r => Number.isInteger(r.id) && r.id > 0 && !r.adult).slice(0, 15);
-          const settled = await Promise.allSettled(list.map(r => tmdbJson(fetcher, env, `/tv/${r.id}?language=en-US&append_to_response=content_ratings`, controller.signal)));
+          const settled = await Promise.allSettled(list.map(r => tmdbJson(fetcher, env, `/tv/${r.id}?language=en-US&append_to_response=content_ratings`, sig || controller.signal)));
           if (list.length > 0 && !settled.some(r => r.status === "fulfilled")) {
             const rateLimited = settled.find(r => r.reason && r.reason.status === 429);
             if (rateLimited) throw rateLimited.reason;
@@ -1327,8 +1332,8 @@ export async function api(request, env, options = {}) {
       const edgePath = `/edge/recommendations?seeds=${encodeURIComponent(sortedSeeds)}&avoid=${encodeURIComponent(sortedAvoids)}`;
       const edgeHit = await readEdgeCache(edgePath);
       if (edgeHit) return edgeHit;
-      const value = await coalesce("rec:" + cacheKey, () => recommendTmdb(fetcher, env,
-        recommendationSeedsValue, recommendationAvoidsValue, controller.signal));
+      const value = await coalesce("rec:" + cacheKey, sig => recommendTmdb(fetcher, env,
+        recommendationSeedsValue, recommendationAvoidsValue, sig));
       lruSet(recommendationCache, cacheKey, { at: Date.now(), value }, 24);
       const reply = json(200, value, ttl);
       await writeEdgeCache(edgePath, reply, ttl, ctx);
@@ -1366,8 +1371,8 @@ export async function api(request, env, options = {}) {
         lruSet(discoverCache, baseKey, { at: Date.now(), value: parsed }, 40);
         return json(200, filterAvoids(await recheckDegradedAi(parsed)), ttl);
       }
-      const value = await coalesce("disc:" + baseKey, () => discoverSimilarTmdb(fetcher, env,
-        discoverParams.type, discoverParams.id, discoverParams.target, [], controller.signal, discoverParams.aiMode));
+      const value = await coalesce("disc:" + baseKey, sig => discoverSimilarTmdb(fetcher, env,
+        discoverParams.type, discoverParams.id, discoverParams.target, [], sig, discoverParams.aiMode));
       lruSet(discoverCache, baseKey, { at: Date.now(), value }, 40);
       if (!value.ai || value.ai.status === "ok" || value.ai.status === "disabled") {
         await writeEdgeCache(edgePath, json(200, value, ttl), ttl, ctx);
@@ -1421,7 +1426,7 @@ export async function api(request, env, options = {}) {
       const edgePath = `/edge/search?type=${encodeURIComponent(search.type)}&q=${encodeURIComponent(search.query.toLocaleLowerCase())}`;
       const edgeHit = await readEdgeCache(edgePath);
       if (edgeHit) return edgeHit;
-      const value = await coalesce("search:" + key, () => searchTmdb(fetcher, env, search.query, search.type, controller.signal));
+      const value = await coalesce("search:" + key, sig => searchTmdb(fetcher, env, search.query, search.type, sig));
       lruSet(searchCache, key, { at: Date.now(), value }, 40);
       const reply = json(200, value, ttl);
       await writeEdgeCache(edgePath, reply, ttl, ctx);
@@ -1432,9 +1437,9 @@ export async function api(request, env, options = {}) {
     const edgePath = "/edge" + url.pathname + canonicalQs;
     const edgeHit = await readEdgeCache(edgePath);
     if (edgeHit) return edgeHit;
-    return await coalesce("route:" + edgePath, async () => {
+    return await coalesce("route:" + edgePath, async sig => {
       const response = await fetcher(TMDB + path, { headers: {
-        Authorization: `Bearer ${env.TMDB_TOKEN}`, Accept: "application/json" }, signal: controller.signal });
+        Authorization: `Bearer ${env.TMDB_TOKEN}`, Accept: "application/json" }, signal: sig });
       if (!response.ok) {
         if (response.status === 429) {
           const seconds = Number(response.headers.get("Retry-After"));
@@ -1444,7 +1449,7 @@ export async function api(request, env, options = {}) {
         return json(response.status === 404 ? 404 : 502,
           { error: response.status === 404 ? "not_found" : "metadata_unavailable" });
       }
-      const reply = json(200, await shape(await response.json()), ttl);
+      const reply = json(200, await shape(await response.json(), sig), ttl);
       // The player on the Video Lab origin reads public episode metadata.
       if (/^\/api\/(title|season)\/tv\//.test(url.pathname)) reply.headers.set("Access-Control-Allow-Origin", "*");
       await writeEdgeCache(edgePath, reply, ttl, ctx);

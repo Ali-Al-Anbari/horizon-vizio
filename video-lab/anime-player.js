@@ -534,7 +534,7 @@
         return { ok: true, json: function () { return Promise.resolve({ text: text, release: "English", source: "KoToTV", ref: "own" }); } };
       }).catch(function (err) {
         guard.cleanup();
-        if (err && err.name === "AbortError") throw err;
+        if (init && init.signal && init.signal.aborted) throw err;
         return picked ? missing() : subdl(url, init);
       });
     };

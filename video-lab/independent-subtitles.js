@@ -206,7 +206,8 @@
         loading = false;
         renderCurrentCue(); announce(); return state();
       }).catch(function (failure) {
-        if (myGeneration !== generation || (failure && failure.name === "AbortError")) return state();
+        if (myGeneration !== generation) return state();
+        if (failure && failure.name === "AbortError") { loading = false; announce(); return state(); }
         loading = false; available = false; cues = []; error = failure.message || "subtitle_unavailable";
         // No further alternative, or it could not be fetched: go back to the first one.
         if (excluded.length) { excluded = []; wrapped = true; return load(); }

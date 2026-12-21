@@ -89,4 +89,5 @@ test("superseded Watch fetches use AbortController and player return avoids dupl
   assert.match(searchSource, /var prefetchedDetail = arguments\[3\], openEpisodes = arguments\[4\]/);
   assert.doesNotMatch(searchSource, /loadDetailRecommendations\(/);
   assert.match(searchSource, /existing\.dataset\.requestedSrc === targetSrc/);
+  assert.match(searchSource, /timeoutErr\.name = "TimeoutError"/);
 });

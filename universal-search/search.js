@@ -710,7 +710,7 @@
       });
       var request = options.request || root.fetch.bind(root);
       var controller = new AbortController();
-      var onAbort = null;
+      var onAbort = null, timedOut = false;
       if (signal) {
         if (signal.aborted) controller.abort();
         else {
@@ -718,7 +718,7 @@
           signal.addEventListener("abort", onAbort);
         }
       }
-      var timer = clock.setTimeout(function () { controller.abort(); }, 6000);
+      var timer = clock.setTimeout(function () { timedOut = true; controller.abort(); }, 6000);
       return request(path, { credentials: "same-origin", signal: controller.signal })
         .then(function (response) { if (!response.ok) {
           var error = Error("metadata_unavailable"); error.status = response.status;
@@ -726,6 +726,14 @@
           error.retryAfter = Number.isFinite(retry) ? Math.max(0, Math.min(60, Math.ceil(retry))) : 0;
           throw error;
         } return response.json(); })
+        .catch(function (err) {
+          if (timedOut) {
+            var timeoutErr = Error("metadata_timeout");
+            timeoutErr.name = "TimeoutError";
+            throw timeoutErr;
+          }
+          throw err;
+        })
         .finally(function () {
           clock.clearTimeout(timer);
           if (signal && onAbort) signal.removeEventListener("abort", onAbort);
@@ -2754,8 +2762,8 @@
       if (previewHistoryMode) return;
       var seen = Object.create(null);
       var needsCatalog = [];
-      core.groupedHistory(rows).forEach(function (row) {
-        if (!row || row.type !== "tv" || seen[row.id]) return;
+      core.groupedHistory(rows).slice(0, 8).forEach(function (row) {
+        if (!row || row.type !== "tv" || seen[row.id] || core.isContinueHidden(local, row)) return;
         var target = core.canonicalEpisodeTarget(rows, row.id, local);
         if (core.isEpisodeCompleted(row) || (target && (target.completed || !target.hasCatalog))) {
           seen[row.id] = true;
@@ -2779,7 +2787,12 @@
       });
       if (pending.length) {
         Promise.all(pending).then(function () {
-          if (!disposed && updatedCount > 0 && state.view === "watch") renderHomepage();
+          if (!disposed && updatedCount > 0 && state.view === "watch") {
+            var latestRows = previewRows || core.readHistory(local);
+            paintHomepage(core.homepageContinueCandidates(latestRows, local).filter(function (row) {
+              return !core.isContinueHidden(local, row);
+            }), true);
+          }
         });
       }
     }

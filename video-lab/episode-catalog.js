@@ -253,6 +253,11 @@
   function createWatchCatalog(clock, showId, fallback) {
     var cache = {};
     function request(path, signal) {
+      if (signal && signal.aborted) {
+        var preAborted = new Error("aborted");
+        preAborted.name = "AbortError";
+        return Promise.reject(preAborted);
+      }
       var entry = cache[path];
       if (!entry) {
         var controller = clock.AbortController ? new clock.AbortController() : null;
@@ -284,11 +289,6 @@
       if (!signal) {
         entry.waiters += 1;
         return entry.promise;
-      }
-      if (signal.aborted) {
-        var abortedErr = new Error("aborted");
-        abortedErr.name = "AbortError";
-        return Promise.reject(abortedErr);
       }
       entry.waiters += 1;
       var released = false;

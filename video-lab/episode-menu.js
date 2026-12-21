@@ -12,6 +12,9 @@
     var seasons = [];
     var shown = current.season;
     var rows = [];
+    var episodes = [], win = null;
+    // A season of hundreds of episodes attaches a window around the one playing and grows it near either edge.
+    var WINDOW_MIN = 60, WINDOW_SPAN = 40, WINDOW_LEAD = 12, WINDOW_CHUNK = 30, WINDOW_EDGE = 8;
     var token = 0;
     var open = false;
     var menuAbort = null;
@@ -62,9 +65,9 @@
         [Number(date[2]) - 1] + " " + Number(date[3]) + ", " + date[1]);
       return parts.join(" · ");
     }
-    function row(episode) {
+    function row(episode, read) {
       var playing = shown === current.season && episode.number === current.episode;
-      var saved = options.progress(shown, episode.number);
+      var saved = read(shown, episode.number);
       var button = make("button", "episode-row" + (playing ? " is-playing" : ""));
       button.type = "button";
       if (playing) button.setAttribute("aria-current", "true");
@@ -96,8 +99,48 @@
       });
       var item = make("li");
       item.appendChild(button);
-      list.appendChild(item);
-      rows.push(button);
+      return item;
+    }
+    // One read of the saved progress serves every row of a render.
+    function progressReader() {
+      return options.progressReader ? options.progressReader() : options.progress;
+    }
+    function addRows(from, to, atStart) {
+      var read = progressReader(), frag = doc.createDocumentFragment(), made = [];
+      for (var i = from; i < to; i += 1) {
+        var item = row(episodes[i], read);
+        frag.appendChild(item);
+        made.push(item.firstChild);
+      }
+      if (atStart) {
+        var height = list.scrollHeight;
+        list.insertBefore(frag, list.firstChild);
+        rows = made.concat(rows);
+        list.scrollTop += list.scrollHeight - height; // the rows on screen do not move
+      } else {
+        list.appendChild(frag);
+        rows = rows.concat(made);
+      }
+    }
+    function grow(forward) {
+      if (!win) return false;
+      if (forward) {
+        if (win.end >= episodes.length) return false;
+        var to = Math.min(episodes.length, win.end + WINDOW_CHUNK);
+        addRows(win.end, to, false);
+        win.end = to;
+      } else {
+        if (win.start <= 0) return false;
+        var from = Math.max(0, win.start - WINDOW_CHUNK);
+        addRows(from, win.start, true);
+        win.start = from;
+      }
+      return true;
+    }
+    function growToScroll() {
+      if (!win) return;
+      if (list.scrollTop + list.clientHeight > list.scrollHeight - list.clientHeight) grow(true);
+      if (list.scrollTop < list.clientHeight) grow(false);
     }
     function failed(number, request) {
       if (!open || request !== token) return;
@@ -113,6 +156,8 @@
       var sig = menuAbort ? menuAbort.signal : undefined;
       shown = number;
       rows = [];
+      episodes = [];
+      win = null;
       list.textContent = "";
       header();
       status("Loading episodes…");
@@ -123,15 +168,21 @@
         if (!open || request !== token) return;
         seasons = numbers;
         header();
-        return catalog.season(number, sig).then(function (episodes) {
+        return catalog.season(number, sig).then(function (loaded) {
           if (!open || request !== token) return;
+          episodes = loaded;
           status(episodes.length ? "" : "No episodes have aired in this season yet.");
-          var start = 0;
+          var start = 0, from = 0, to = episodes.length;
           episodes.forEach(function (episode, index) {
             if (number === current.season && episode.number === current.episode) start = index;
-            row(episode);
           });
-          focusRow(start);
+          if (to > WINDOW_MIN) {
+            from = Math.max(0, Math.min(start - WINDOW_LEAD, to - WINDOW_SPAN));
+            to = Math.min(to, from + WINDOW_SPAN);
+            win = { start: from, end: to };
+          }
+          addRows(from, to, false);
+          focusRow(start - from);
         });
       }).catch(function (err) {
         if (err && err.name === "AbortError") return;
@@ -142,6 +193,7 @@
       var next = seasons[seasons.indexOf(shown) + direction];
       if (next !== undefined) show(next);
     }
+    list.addEventListener("scroll", growToScroll);
     get("episode-season-previous").addEventListener("click", function () { step(-1); });
     get("episode-season-next").addEventListener("click", function () { step(1); });
     return {
@@ -158,11 +210,15 @@
         panel.hidden = true;
         list.textContent = "";
         rows = [];
+        episodes = [];
+        win = null;
       },
       key: function (name, repeat) {
         if (name === "ArrowUp" || name === "ArrowDown") {
-          var at = rows.indexOf(doc.activeElement);
-          focusRow(at < 0 ? 0 : at + (name === "ArrowDown" ? 1 : -1));
+          var at = rows.indexOf(doc.activeElement), down = name === "ArrowDown";
+          if (win && at >= 0 && (down ? at > rows.length - WINDOW_EDGE : at < WINDOW_EDGE) && grow(down))
+            at = rows.indexOf(doc.activeElement);
+          focusRow(at < 0 ? 0 : at + (down ? 1 : -1));
         } else if (repeat) return;
         else if (name === "ArrowLeft") step(-1);
         else if (name === "ArrowRight") step(1);

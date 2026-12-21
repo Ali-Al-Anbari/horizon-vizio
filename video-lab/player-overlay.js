@@ -289,18 +289,22 @@
       }
       activitySample = { position: position, at: stamp };
     }
+    function validPlayerProgress(record) {
+      if (!record || !Number.isFinite(record.position) || record.position <= 0
+          || !Number.isFinite(record.duration) || record.duration <= 0 || record.duration > 10000000
+          || record.position > record.duration + 2
+          || !Number.isFinite(record.updatedAt) || PROGRESS_PROVIDERS.indexOf(record.provider) < 0
+          || record.provider !== "vidbolt" && record.duration < (isMovie ? 1200 : 600)) return null;
+      return { position: Math.min(record.position, record.duration), duration: record.duration,
+        updatedAt: record.updatedAt, provider: record.provider, completed: record.completed === true };
+    }
+    function playerProgressItems() {
+      var parsed = JSON.parse(playerProgressStorage && playerProgressStorage.getItem(PLAYER_PROGRESS_KEY) || "null");
+      return parsed && parsed.version === 1 && Array.isArray(parsed.items) ? parsed.items : [];
+    }
     function readPlayerProgress(identity) {
       try {
-        var parsed = JSON.parse(playerProgressStorage && playerProgressStorage.getItem(PLAYER_PROGRESS_KEY) || "null");
-        var record = parsed && parsed.version === 1 && Array.isArray(parsed.items)
-          ? parsed.items.find(function (entry) { return entry && entry.identity === identity; }) : null;
-        if (!record || !Number.isFinite(record.position) || record.position <= 0
-            || !Number.isFinite(record.duration) || record.duration <= 0 || record.duration > 10000000
-            || record.position > record.duration + 2
-            || !Number.isFinite(record.updatedAt) || PROGRESS_PROVIDERS.indexOf(record.provider) < 0
-            || record.provider !== "vidbolt" && record.duration < (isMovie ? 1200 : 600)) return null;
-        return { position: Math.min(record.position, record.duration), duration: record.duration,
-          updatedAt: record.updatedAt, provider: record.provider, completed: record.completed === true };
+        return validPlayerProgress(playerProgressItems().find(function (entry) { return entry && entry.identity === identity; }));
       } catch (_error) { return null; }
     }
     function clearPlayerProgress(identity) {
@@ -448,6 +452,20 @@
         var saved = readPlayerProgress("tv:" + currentEpisode.showId + ":" + season + ":" + number);
         return season === currentEpisode.season && number === currentEpisode.episode
           ? confirmedProgressRecord() || saved : saved;
+      },
+      // Reads the saved progress once and answers per episode, for lists of hundreds of rows.
+      progressReader: function () {
+        var byIdentity = Object.create(null);
+        try {
+          playerProgressItems().forEach(function (entry) {
+            if (entry && typeof entry.identity === "string" && !(entry.identity in byIdentity)) byIdentity[entry.identity] = entry;
+          });
+        } catch (_error) {}
+        return function (season, number) {
+          var saved = validPlayerProgress(byIdentity["tv:" + currentEpisode.showId + ":" + season + ":" + number]);
+          return season === currentEpisode.season && number === currentEpisode.episode
+            ? confirmedProgressRecord() || saved : saved;
+        };
       },
       onSelect: function (target) { launchEpisode(target); },
       onFallback: function () { transitionTo(episodeListUrl()); },

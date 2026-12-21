@@ -27,6 +27,64 @@
   var HISTORY_BACKUP_KEY = "horizon-universal-search-history-backup-v1";
   var HISTORY_DELETIONS_KEY = "horizon-watch-history-deletions-v1";
   var ACTIVE_EPISODES_KEY = "horizon-watch-active-episodes-v1";
+  var MAX_CATALOG_SHOWS = 120;
+  var MAX_CATALOG_SEASON_EPISODES = 2000;
+  var MAX_CATALOG_TOTAL_EPISODES = 5000;
+  var MAX_BROWSED_SEASONS = 200;
+  var MAX_ACTIVE_EPISODES = 200;
+  var MAX_HIDDEN_CONTINUE = 200;
+  var MAX_HISTORY_DELETIONS = 300;
+  var storageParseCache = typeof WeakMap === "function" ? new WeakMap() : null;
+  function readCached(storage, key, parser, fallback) {
+    if (!storage || typeof storage.getItem !== "function") return fallback();
+    var raw;
+    try { raw = storage.getItem(key); } catch (_error) { return fallback(); }
+    if (!raw) return fallback();
+    var bucket = storageParseCache ? storageParseCache.get(storage) : null;
+    if (bucket && bucket[key] && bucket[key].raw === raw) return bucket[key].value;
+    var value;
+    try { value = parser(raw); } catch (_error) { return fallback(); }
+    if (storageParseCache) {
+      if (!bucket) { bucket = Object.create(null); storageParseCache.set(storage, bucket); }
+      bucket[key] = { raw: raw, value: value };
+    }
+    return value;
+  }
+  function cloneRow(row) {
+    if (!row) return row;
+    var copy = Object.assign({}, row);
+    if (row.progress) copy.progress = Object.assign({}, row.progress);
+    return copy;
+  }
+  function pruneMapByTimestamp(map, maxEntries) {
+    var keys = Object.keys(map);
+    if (keys.length <= maxEntries) return map;
+    keys.sort(function (a, b) {
+      return (Number.isFinite(map[b]) ? map[b] : 0) - (Number.isFinite(map[a]) ? map[a] : 0);
+    });
+    var pruned = {};
+    for (var i = 0; i < maxEntries; i += 1) pruned[keys[i]] = map[keys[i]];
+    return pruned;
+  }
+  function pruneShowsByAt(shows, maxEntries) {
+    var keys = Object.keys(shows);
+    if (keys.length <= maxEntries) return shows;
+    keys.sort(function (a, b) {
+      var aAt = shows[a] && Number.isFinite(shows[a].at) ? shows[a].at : 0;
+      var bAt = shows[b] && Number.isFinite(shows[b].at) ? shows[b].at : 0;
+      return bAt - aAt;
+    });
+    var pruned = {};
+    for (var i = 0; i < maxEntries; i += 1) pruned[keys[i]] = shows[keys[i]];
+    return pruned;
+  }
+  function pruneMapByRecency(map, maxEntries) {
+    var keys = Object.keys(map);
+    if (keys.length <= maxEntries) return map;
+    var pruned = {};
+    for (var i = keys.length - maxEntries; i < keys.length; i += 1) pruned[keys[i]] = map[keys[i]];
+    return pruned;
+  }
   var APP_NAMES = { "Amazon Prime Video": "Prime Video", "Disney Plus": "Disney+",
     "Plex": "Plex", "YouTube": "YouTube" };
   function positive(value) { return typeof value === "number" && isFinite(value) && value % 1 === 0
@@ -87,24 +145,37 @@
     return row.type + ":" + row.id + (row.type === "tv" ? ":" + row.season + ":" + row.episode : "");
   }
   function readAllHistory(storage) {
-    try {
-      var parsed = JSON.parse(storage.getItem(HISTORY_KEY));
-      if (!parsed || (parsed.version !== 1 && parsed.version !== 2) || !Array.isArray(parsed.items)) return [];
-      var sm = sectionsMod();
-      if (sm) {
-        return sm.migrateHistoryRows(parsed.items, function (row) {
-          return item(row.type, row.id, row.title, row.season, row.episode, row.subtitle, row.at, row);
-        });
-      }
+    if (!storage || typeof storage.getItem !== "function") return [];
+    var raw;
+    try { raw = storage.getItem(HISTORY_KEY); } catch (_error) { return []; }
+    if (!raw) return [];
+    var sm = sectionsMod();
+    var cacheKey = HISTORY_KEY + (sm ? ":s" : ":b");
+    var bucket = storageParseCache ? storageParseCache.get(storage) : null;
+    if (bucket && bucket[cacheKey] && bucket[cacheKey].raw === raw) return bucket[cacheKey].value.map(cloneRow);
+    var parsed;
+    try { parsed = JSON.parse(raw); } catch (_error) { return []; }
+    if (!parsed || (parsed.version !== 1 && parsed.version !== 2) || !Array.isArray(parsed.items)) return [];
+    var rows;
+    if (sm) {
+      rows = sm.migrateHistoryRows(parsed.items, function (row) {
+        return item(row.type, row.id, row.title, row.season, row.episode, row.subtitle, row.at, row);
+      });
+    } else {
       var seen = {};
-      return parsed.items.slice(0, 120).map(function (row) {
+      rows = parsed.items.slice(0, 120).map(function (row) {
         return item(row.type, row.id, row.title, row.season, row.episode, row.subtitle, row.at, row);
       }).filter(Boolean).sort(function (a, b) { return b.at - a.at; }).filter(function (row) {
         var key = historyKey(row);
         if (seen[key]) return false;
         seen[key] = true; return true;
       }).slice(0, 100);
-    } catch (_error) { return []; }
+    }
+    if (storageParseCache) {
+      if (!bucket) { bucket = Object.create(null); storageParseCache.set(storage, bucket); }
+      bucket[cacheKey] = { raw: raw, value: rows };
+    }
+    return rows.map(cloneRow);
   }
   function readHistory(storage, optSection) {
     var all = readAllHistory(storage);
@@ -112,34 +183,56 @@
     if (!sm) return all;
     return sm.filterRowsBySection(all, resolveSection(storage, optSection)).slice(0, 100);
   }
-  function writeHistory(storage, entry, optSection) {
+  function writeHistoryBatch(storage, entries, optSection) {
     var sm = sectionsMod();
-    if (!entry) return readHistory(storage, optSection);
-    entry = item(entry.type, entry.id, entry.title, entry.season, entry.episode, entry.subtitle, entry.at, entry);
-    if (!entry) return readHistory(storage, optSection);
+    if (!Array.isArray(entries) || !entries.length) return readHistory(storage, optSection);
+    var valid = [];
+    for (var i = 0; i < entries.length; i += 1) {
+      var raw = entries[i];
+      if (!raw) continue;
+      var built = item(raw.type, raw.id, raw.title, raw.season, raw.episode, raw.subtitle, raw.at, raw);
+      if (built) valid.push(built);
+    }
+    if (!valid.length) return readHistory(storage, optSection);
     if (sm) {
-      var sec = (optSection === "arabic" || optSection === "english")
-        ? optSection
-        : (entry.section === "arabic" || entry.section === "english" ? entry.section : resolveSection(storage));
-      var merged = sm.upsertSectionRow(readAllHistory(storage), entry, sec);
+      var merged = readAllHistory(storage);
+      var lastSec = resolveSection(storage, optSection);
+      for (var j = 0; j < valid.length; j += 1) {
+        var entry = valid[j];
+        var sec = (optSection === "arabic" || optSection === "english")
+          ? optSection
+          : (entry.section === "arabic" || entry.section === "english" ? entry.section : resolveSection(storage));
+        lastSec = sec;
+        merged = sm.upsertSectionRow(merged, entry, sec);
+      }
       try { storage.setItem(HISTORY_KEY, JSON.stringify({ version: 2, items: merged })); }
       catch (_error) { /* Vizio storage may be unavailable; current session still works. */ }
-      return sm.filterRowsBySection(merged, sec).slice(0, 100);
+      return sm.filterRowsBySection(merged, lastSec).slice(0, 100);
     }
-    var previous = readHistory(storage).find(function (row) { return historyKey(row) === historyKey(entry); });
-    if (!entry.progress && previous && previous.progress) entry.progress = previous.progress;
-    if (entry.manualWatched === null && previous) entry.manualWatched = previous.manualWatched;
-    if (previous && previous.manualOnly) entry.manualOnly = true;
-    if (entry.progress && previous && previous.progress
-        && previous.progress.updatedAt > entry.progress.updatedAt) {
-      entry.progress = previous.progress;
-      entry.at = Math.min(entry.at, previous.at);
+    var rows = readAllHistory(storage);
+    for (var k = 0; k < valid.length; k += 1) {
+      var nextEntry = valid[k];
+      var key = historyKey(nextEntry);
+      var previous = rows.find(function (row) { return historyKey(row) === key; });
+      if (!nextEntry.progress && previous && previous.progress) nextEntry.progress = previous.progress;
+      if (nextEntry.manualWatched === null && previous) nextEntry.manualWatched = previous.manualWatched;
+      if (previous && previous.manualOnly) nextEntry.manualOnly = true;
+      if (nextEntry.progress && previous && previous.progress
+          && previous.progress.updatedAt > nextEntry.progress.updatedAt) {
+        nextEntry.progress = previous.progress;
+        nextEntry.at = Math.min(nextEntry.at, previous.at);
+      }
+      rows = rows.filter(function (row) { return historyKey(row) !== key; });
+      rows.unshift(nextEntry);
     }
-    var rows = readHistory(storage).filter(function (row) { return historyKey(row) !== historyKey(entry); });
-    rows.unshift(entry); rows.sort(function (a, b) { return b.at - a.at; }); rows = rows.slice(0, 100);
+    rows.sort(function (a, b) { return b.at - a.at; });
+    rows = rows.slice(0, 100);
     try { storage.setItem(HISTORY_KEY, JSON.stringify({ version: 2, items: rows })); }
     catch (_error) { /* Vizio storage may be unavailable; current session still works. */ }
     return rows;
+  }
+  function writeHistory(storage, entry, optSection) {
+    return entry ? writeHistoryBatch(storage, [entry], optSection) : readHistory(storage, optSection);
   }
   // Deleting history must not leave the deleted titles behind in the migration backup,
   // the checkpoint tokens, or the browse caches. Tombstones stay: they only hold ids and
@@ -183,6 +276,7 @@
         var sec = resolveSection(storage, optSection);
         var res = sm.clearSectionRows(readAllHistory(storage), sec);
         res.removed.forEach(function (row) { deleted[historyKey(row, sec)] = Date.now(); });
+        deleted = pruneMapByTimestamp(deleted, MAX_HISTORY_DELETIONS);
         storage.setItem(HISTORY_KEY, JSON.stringify({ version: 2, items: res.kept }));
         storage.setItem(HISTORY_DELETIONS_KEY, JSON.stringify({ version: 1, items: deleted }));
         try {
@@ -197,18 +291,21 @@
         return;
       }
       readHistory(storage).forEach(function (row) { deleted[historyKey(row)] = Date.now(); });
+      deleted = pruneMapByTimestamp(deleted, MAX_HISTORY_DELETIONS);
       storage.setItem(HISTORY_KEY, JSON.stringify({ version: 2, items: [] }));
       storage.setItem(HISTORY_DELETIONS_KEY, JSON.stringify({ version: 1, items: deleted }));
-      storage.removeItem(ACTIVE_EPISODES_KEY);
+      dropKey(storage, ACTIVE_EPISODES_KEY);
     } catch (_error) {} }
   function backupHistory(storage) {
     try { if (!storage.getItem(HISTORY_BACKUP_KEY) && storage.getItem(HISTORY_KEY))
       storage.setItem(HISTORY_BACKUP_KEY, storage.getItem(HISTORY_KEY)); } catch (_error) {}
   }
   function historyDeletions(storage) {
-    try { var parsed = JSON.parse(storage.getItem(HISTORY_DELETIONS_KEY) || "null");
+    var map = readCached(storage, HISTORY_DELETIONS_KEY, function (raw) {
+      var parsed = JSON.parse(raw);
       return parsed && parsed.version === 1 && parsed.items && typeof parsed.items === "object" ? parsed.items : {};
-    } catch (_error) { return {}; }
+    }, function () { return {}; });
+    return Object.assign({}, map);
   }
   function mergeEnglishCheckpoint(storage, launch, sample) {
     var progress = progressRecord(sample);
@@ -266,6 +363,7 @@
       try {
         var deleted = historyDeletions(storage);
         res.removed.forEach(function (row) { deleted[historyKey(row, sec)] = Date.now(); });
+        deleted = pruneMapByTimestamp(deleted, MAX_HISTORY_DELETIONS);
         storage.setItem(HISTORY_KEY, JSON.stringify({ version: 2, items: res.kept }));
         storage.setItem(HISTORY_DELETIONS_KEY, JSON.stringify({ version: 1, items: deleted }));
         if (allTitle && type === "tv") sm.deleteSectionActiveEpisode(storage, ACTIVE_EPISODES_KEY, id, sec);
@@ -280,6 +378,7 @@
       rows.filter(function (row) { return kept.indexOf(row) < 0; }).forEach(function (row) {
         deleted[historyKey(row)] = Date.now();
       });
+      deleted = pruneMapByTimestamp(deleted, MAX_HISTORY_DELETIONS);
       storage.setItem(HISTORY_KEY, JSON.stringify({ version: 2, items: kept }));
       storage.setItem(HISTORY_DELETIONS_KEY, JSON.stringify({ version: 1, items: deleted }));
       if (allTitle && type === "tv") {
@@ -313,7 +412,8 @@
     catch (_error) { return false; }
   }
   function hiddenContinue(storage) {
-    try { var parsed = JSON.parse(storage.getItem(HIDDEN_CONTINUE_KEY) || "null");
+    var items = readCached(storage, HIDDEN_CONTINUE_KEY, function (raw) {
+      var parsed = JSON.parse(raw);
       if (!parsed || !parsed.items || typeof parsed.items !== "object") return {};
       if (parsed.version === 2) return parsed.items;
       if (parsed.version !== 1) return {};
@@ -321,16 +421,19 @@
       Object.keys(parsed.items).forEach(function (key) {
         if (Number.isFinite(parsed.items[key])) migrated[key] = Math.max(now, parsed.items[key]);
       });
-      storage.setItem(HIDDEN_CONTINUE_KEY, JSON.stringify({ version: 2, items: migrated }));
+      try { storage.setItem(HIDDEN_CONTINUE_KEY, JSON.stringify({ version: 2, items: migrated })); } catch (_e) {}
       return migrated;
-    } catch (_error) { return {}; }
+    }, function () { return {}; });
+    return Object.assign({}, items);
   }
   function setContinueHidden(storage, row, hidden, optSection) {
     if (!row || !positive(row.id)) return false;
     var sm = sectionsMod(), sec = resolveSection(storage, optSection);
     var items = hiddenContinue(storage), key = sm ? sm.sectionTitleKey(row, sec) : (row.type + ":" + row.id);
-    if (hidden) items[key] = Date.now();
-    else {
+    if (hidden) {
+      items[key] = Date.now();
+      items = pruneMapByTimestamp(items, MAX_HIDDEN_CONTINUE);
+    } else {
       delete items[key];
       if (sm && sec === "english") delete items[row.type + ":" + row.id];
     }
@@ -390,23 +493,31 @@
     return groupedHistory(rows.filter(function (row) { return !!row.progress; })).slice(0, 12);
   }
   function readEpisodeCatalog(storage, showId) {
-    try { var data = JSON.parse(storage.getItem(EPISODE_CATALOG_KEY) || "null");
-      var entry = data && data.version === 1 && data.shows && data.shows[String(showId)];
-      return entry && Array.isArray(entry.seasons) && entry.seasons.length <= 100
-        && entry.seasons.reduce(function (total, s) { return total + (s && s.count || 0); }, 0) <= 2000
-        && entry.seasons.every(function (s) { return s && positive(s.number) && s.number <= 10000
-          && positive(s.count) && s.count <= 1000; }) ? entry : null;
-    } catch (_error) { return null; }
+    var shows = readCached(storage, EPISODE_CATALOG_KEY, function (raw) {
+      var data = JSON.parse(raw);
+      return data && data.version === 1 && data.shows && typeof data.shows === "object" ? data.shows : null;
+    }, function () { return null; });
+    var entry = shows && shows[String(showId)];
+    if (!entry || !Array.isArray(entry.seasons) || entry.seasons.length > 100
+        || entry.seasons.reduce(function (total, s) { return total + (s && s.count || 0); }, 0) > MAX_CATALOG_TOTAL_EPISODES
+        || !entry.seasons.every(function (s) { return s && positive(s.number) && s.number <= 10000
+          && positive(s.count) && s.count <= MAX_CATALOG_SEASON_EPISODES; })) return null;
+    return { at: entry.at, seasons: entry.seasons.map(function (s) { return { number: s.number, count: s.count }; }) };
   }
   function writeEpisodeCatalog(storage, showId, seasons, at) {
     if (!positive(showId) || !Array.isArray(seasons)) return false;
     var valid = seasons.slice(0, 100).filter(function (s) { return s && positive(s.number) && s.number <= 10000
-      && positive(s.count) && s.count <= 1000; })
+      && positive(s.count) && s.count <= MAX_CATALOG_SEASON_EPISODES; })
       .map(function (s) { return { number: s.number, count: s.count }; });
-    if (!valid.length) return false;
-    try { var data = JSON.parse(storage.getItem(EPISODE_CATALOG_KEY) || "null");
-      var shows = data && data.version === 1 && data.shows && typeof data.shows === "object" ? data.shows : {};
+    if (!valid.length || valid.reduce(function (total, s) { return total + s.count; }, 0) > MAX_CATALOG_TOTAL_EPISODES) return false;
+    try {
+      var cachedShows = readCached(storage, EPISODE_CATALOG_KEY, function (raw) {
+        var data = JSON.parse(raw);
+        return data && data.version === 1 && data.shows && typeof data.shows === "object" ? data.shows : {};
+      }, function () { return {}; });
+      var shows = Object.assign({}, cachedShows);
       shows[String(showId)] = { at: at || Date.now(), seasons: valid };
+      shows = pruneShowsByAt(shows, MAX_CATALOG_SHOWS);
       storage.setItem(EPISODE_CATALOG_KEY, JSON.stringify({ version: 1, shows: shows })); return true;
     } catch (_error) { return false; }
   }
@@ -414,13 +525,14 @@
     if (!positive(showId) || !storage || typeof storage.getItem !== "function") return null;
     var sm = sectionsMod();
     if (sm) return sm.readSectionActiveEpisode(storage, ACTIVE_EPISODES_KEY, showId, resolveSection(storage, optSection));
-    try {
-      var data = JSON.parse(storage.getItem(ACTIVE_EPISODES_KEY));
-      var value = data && data.version === 1 && data.shows && data.shows[String(showId)];
-      return value && positive(value.season) && positive(value.episode) && Number.isFinite(value.at)
-        ? { season: value.season, episode: value.episode, at: value.at }
-        : null;
-    } catch (_error) { return null; }
+    var shows = readCached(storage, ACTIVE_EPISODES_KEY, function (raw) {
+      var data = JSON.parse(raw);
+      return data && data.version === 1 && data.shows && typeof data.shows === "object" ? data.shows : null;
+    }, function () { return null; });
+    var value = shows && shows[String(showId)];
+    return value && positive(value.season) && positive(value.episode) && Number.isFinite(value.at)
+      ? { season: value.season, episode: value.episode, at: value.at }
+      : null;
   }
   function writeActiveEpisode(storage, showId, entry, optSection) {
     if (!positive(showId) || !storage || typeof storage.setItem !== "function" || !entry
@@ -428,13 +540,17 @@
     var sm = sectionsMod();
     if (sm) return sm.writeSectionActiveEpisode(storage, ACTIVE_EPISODES_KEY, showId, entry, resolveSection(storage, optSection));
     try {
-      var data = JSON.parse(storage.getItem(ACTIVE_EPISODES_KEY) || "null");
-      var shows = data && data.version === 1 && data.shows && typeof data.shows === "object" ? data.shows : {};
+      var cachedShows = readCached(storage, ACTIVE_EPISODES_KEY, function (raw) {
+        var data = JSON.parse(raw);
+        return data && data.version === 1 && data.shows && typeof data.shows === "object" ? data.shows : {};
+      }, function () { return {}; });
+      var shows = Object.assign({}, cachedShows);
       shows[String(showId)] = {
         season: entry.season,
         episode: entry.episode,
         at: Number.isFinite(entry.at) ? entry.at : Date.now()
       };
+      shows = pruneShowsByAt(shows, MAX_ACTIVE_EPISODES);
       storage.setItem(ACTIVE_EPISODES_KEY, JSON.stringify({ version: 1, shows: shows }));
       return true;
     } catch (_error) { return false; }
@@ -656,16 +772,24 @@
   }).slice(0, 6); }
   function readBrowsedSeason(storage, showId) {
     if (!positive(showId)) return null;
-    try { var data = JSON.parse(storage.getItem(BROWSED_SEASONS_KEY));
-      var value = data && data.version === 1 && data.shows && data.shows[String(showId)];
-      return validSeason(value) ? value : null;
-    } catch (_error) { return null; }
+    var shows = readCached(storage, BROWSED_SEASONS_KEY, function (raw) {
+      var data = JSON.parse(raw);
+      return data && data.version === 1 && data.shows && typeof data.shows === "object" ? data.shows : null;
+    }, function () { return null; });
+    var value = shows && shows[String(showId)];
+    return validSeason(value) ? value : null;
   }
   function writeBrowsedSeason(storage, showId, season) {
     if (!positive(showId) || !validSeason(season)) return false;
-    try { var data = JSON.parse(storage.getItem(BROWSED_SEASONS_KEY));
-      var shows = data && data.version === 1 && data.shows && typeof data.shows === "object" ? data.shows : {};
+    try {
+      var cachedShows = readCached(storage, BROWSED_SEASONS_KEY, function (raw) {
+        var data = JSON.parse(raw);
+        return data && data.version === 1 && data.shows && typeof data.shows === "object" ? data.shows : {};
+      }, function () { return {}; });
+      var shows = Object.assign({}, cachedShows);
+      delete shows[String(showId)];
       shows[String(showId)] = season;
+      shows = pruneMapByRecency(shows, MAX_BROWSED_SEASONS);
       storage.setItem(BROWSED_SEASONS_KEY, JSON.stringify({ version: 1, shows: shows })); return true;
     } catch (_error) { return false; }
   }
@@ -713,20 +837,21 @@
       .map(function (entry) { return entry.row; });
   }
   function readPrefs(storage) {
-    try {
-      var parsed = JSON.parse(storage.getItem(PREFS_KEY));
+    return readCached(storage, PREFS_KEY, function (raw) {
+      var parsed = JSON.parse(raw);
       return parsed && parsed.version === 1 && Array.isArray(parsed.ids)
         ? parsed.ids.filter(positive).slice(0, 50) : [];
-    } catch (_error) { return []; }
+    }, function () { return []; }).slice();
   }
   function writePrefs(storage, ids) {
     try { storage.setItem(PREFS_KEY, JSON.stringify({ version: 1, ids: ids.filter(positive).slice(0, 50) })); }
     catch (_error) { /* Local preference is optional. */ }
   }
   function readSubtitlePref(storage) {
-    try { var value = JSON.parse(storage.getItem(SUBTITLE_KEY));
+    return readCached(storage, SUBTITLE_KEY, function (raw) {
+      var value = JSON.parse(raw);
       return value && value.version === 1 && value.mode === "on" ? "on" : "off";
-    } catch (_error) { return "off"; }
+    }, function () { return "off"; });
   }
   function writeSubtitlePref(storage, mode) {
     if (mode !== "on" && mode !== "off") return;
@@ -738,10 +863,10 @@
   function readLibraryPref(storage) {
     // Mobile is English-only; the stored (possibly synced) Arabic preference is left untouched.
     if (mobileWatch()) return "standard";
-    try {
-      var value = JSON.parse(storage.getItem(CONTENT_LIBRARY_KEY));
+    return readCached(storage, CONTENT_LIBRARY_KEY, function (raw) {
+      var value = JSON.parse(raw);
       return value && value.version === 1 && value.mode === "arabic" ? "arabic" : "standard";
-    } catch (_error) { return "standard"; }
+    }, function () { return "standard"; });
   }
   function writeLibraryPref(storage, mode) {
     if (mode !== "standard" && mode !== "arabic") return;
@@ -755,13 +880,11 @@
     return null;
   }
   function readControlShadingPref(storage) {
-    try {
-      var raw = storage && storage.getItem(CONTROL_SHADING_KEY);
-      if (!raw) return CONTROL_SHADING_DEFAULT;
+    return readCached(storage, CONTROL_SHADING_KEY, function (raw) {
       var parsed = JSON.parse(raw);
       return parsed && parsed.version === 1 && validControlShading(parsed.preset)
         ? parsed.preset : CONTROL_SHADING_DEFAULT;
-    } catch (_error) { return CONTROL_SHADING_DEFAULT; }
+    }, function () { return CONTROL_SHADING_DEFAULT; });
   }
   function writeControlShadingPref(storage, preset) {
     var valid = validControlShading(preset);
@@ -904,7 +1027,7 @@
     readBrowsedSeason: readBrowsedSeason, writeBrowsedSeason: writeBrowsedSeason,
     readEpisodeCatalog: readEpisodeCatalog, writeEpisodeCatalog: writeEpisodeCatalog,
     progressRecord: progressRecord, validHandoff: validHandoff, item: item,
-    readHistory: readHistory, writeHistory: writeHistory, clearHistory: clearHistory,
+    readHistory: readHistory, writeHistory: writeHistory, writeHistoryBatch: writeHistoryBatch, clearHistory: clearHistory,
     mergeEnglishCheckpoint: mergeEnglishCheckpoint,
     clearProgress: clearProgress, groupedHistory: groupedHistory,
     homeRows: homeRows, homepageHistory: homepageHistory,

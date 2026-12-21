@@ -38,15 +38,59 @@
     var session = options.sessionStorage;
     try { if (!local) local = root.localStorage; } catch (_error) { local = null; }
     try { if (!session) session = root.sessionStorage; } catch (_error) { session = null; }
-    function safeStorage(backing) { var values = {};
-      return { getItem: function (key) { if (Object.prototype.hasOwnProperty.call(values, key)) return values[key];
-          try { return backing ? backing.getItem(key) : null; } catch (_error) { return null; } },
+    function safeStorage(backing) {
+      var values = Object.create(null);
+      var readCache = Object.create(null);
+      var hasCache = Object.create(null);
+      return {
+        getItem: function (key) {
+          if (Object.prototype.hasOwnProperty.call(values, key)) return values[key];
+          if (hasCache[key]) return readCache[key];
+          try {
+            var raw = backing ? backing.getItem(key) : null;
+            readCache[key] = raw;
+            hasCache[key] = true;
+            return raw;
+          } catch (_error) { return null; }
+        },
         setItem: function (key, value) {
-          try { if (backing) { backing.setItem(key, value); delete values[key]; return; } } catch (_error) {}
-          values[key] = String(value);
-        } }; }
+          var str = String(value);
+          try {
+            if (backing) {
+              backing.setItem(key, str);
+              delete values[key];
+              readCache[key] = str;
+              hasCache[key] = true;
+              return true;
+            }
+          } catch (_error) {}
+          values[key] = str;
+          readCache[key] = str;
+          hasCache[key] = true;
+          return false;
+        },
+        removeItem: function (key) {
+          delete values[key];
+          readCache[key] = null;
+          hasCache[key] = true;
+          try { if (backing && typeof backing.removeItem === "function") backing.removeItem(key); } catch (_error) {}
+        },
+        isPersisted: function (key) {
+          return !Object.prototype.hasOwnProperty.call(values, key);
+        },
+        invalidate: function (key) {
+          if (key) { delete readCache[key]; delete hasCache[key]; }
+          else { readCache = Object.create(null); hasCache = Object.create(null); }
+        }
+      };
+    }
     local = safeStorage(previewHistoryMode ? null : local);
     session = safeStorage(session);
+    if (clock && typeof clock.addEventListener === "function") {
+      clock.addEventListener("storage", function (event) {
+        local.invalidate(event && event.key ? event.key : null);
+      });
+    }
     if (previewScenario === "multi-ratings" && previewHistoryMode && recommendations) {
       recommendations.setFeedback(local, "movie", 157336, "liked");
       recommendations.setFeedback(local, "tv", 70523, "liked");
@@ -265,8 +309,9 @@
         var asset = type + ":" + id;
         var items = checkpointAccess().filter(function (item) { return item.asset !== asset; });
         items.unshift({ token: token, asset: asset, at: Date.now() });
-        local.setItem(checkpointKey, JSON.stringify(items.slice(0, 16)));
-        if (checkpointAccess()[0] && checkpointAccess()[0].token === token) return url + "#checkpoint=" + token;
+        var persisted = local.setItem(checkpointKey, JSON.stringify(items.slice(0, 16)));
+        if (persisted !== false && (!local.isPersisted || local.isPersisted(checkpointKey))
+            && checkpointAccess()[0] && checkpointAccess()[0].token === token) return url + "#checkpoint=" + token;
       } catch (_error) {}
       return url;
     }
@@ -2338,7 +2383,7 @@
         var timer = clock.setTimeout(function () { controller.abort(); }, 6500);
         return request(path, { credentials: "same-origin", signal: controller.signal })
           .finally(function () { clock.clearTimeout(timer); });
-      });
+      }, { skipRank: true });
       recommendationPending = task;
       setRowsLoading(!recommendationPayload);
       task.then(function (bundle) {
@@ -3746,10 +3791,12 @@
         state.episodes = Array.isArray(value.episodes) ? value.episodes : [];
         var list = get("episode-list");
         list.replaceChildren();
+        var historySnapshot = core.readHistory(local);
+        var frag = doc.createDocumentFragment ? doc.createDocumentFragment() : list;
         state.episodes.forEach(function (ep) {
-          list.appendChild(makeEpisodeCard(ep, number));
+          frag.appendChild(makeEpisodeCard(ep, number, historySnapshot));
         });
-        syncStartedMarks();
+        if (frag !== list) list.appendChild(frag);
         text("episode-status", state.episodes.length ? "" : "No aired episodes returned for this season.");
         renderActions();
         var primary = get("detail-actions").querySelector(".detail-primary");
@@ -3779,7 +3826,7 @@
       });
       saveView();
     }
-    function makeEpisodeCard(ep, seasonNumber) {
+    function makeEpisodeCard(ep, seasonNumber, historySnapshot) {
       var card = button("", function () { launchEpisode(seasonNumber, ep.number); }, "episode-play");
       card.dataset.season = String(seasonNumber);
       card.dataset.episode = String(ep.number);
@@ -3818,7 +3865,7 @@
       }
       card.setAttribute("aria-label", (contentLibrary === "arabic" ? localize("Season " + seasonNumber + " · Episode " + ep.number)
         : "Season " + seasonNumber + ", episode " + ep.number) + ": " + ep.title);
-      updateEpisodeProgress(card, core.readHistory(local));
+      updateEpisodeProgress(card, historySnapshot || core.readHistory(local));
 
       card.addEventListener("focus", function () {
         updateFocusedEpisodeInfo(ep, seasonNumber);
@@ -4691,13 +4738,21 @@
     function setTrailerVolume(value) {
       heroPreferences.trailerVolume = Math.max(0, Math.min(100, Math.round(value)));
       saveHeroPreferences();
-      renderSettings();
+      var volOut = get("settings-trailer-volume-value");
+      if (volOut) volOut.textContent = heroPreferences.trailerVolume + "%";
+      var volIn = get("settings-trailer-volume");
+      if (volIn) volIn.value = heroPreferences.trailerVolume;
+      if (typeof updateSettingsSummaries === "function") updateSettingsSummaries();
       if (root.HorizonHeroTrailer) root.HorizonHeroTrailer.beep(heroPreferences.trailerVolume);
     }
     function setTrailerDelay(value) {
       heroPreferences.trailerDelay = Math.max(3, Math.min(20, Math.round(Number(value))));
       saveHeroPreferences();
-      renderSettings();
+      var delOut = get("settings-trailer-delay-value");
+      if (delOut) delOut.textContent = heroPreferences.trailerDelay + " sec";
+      var delIn = get("settings-trailer-delay");
+      if (delIn) delIn.value = heroPreferences.trailerDelay;
+      if (typeof updateSettingsSummaries === "function") updateSettingsSummaries();
     }
     if (get("settings-trailers")) {
       get("settings-trailers").addEventListener("click", function () {
@@ -5027,6 +5082,7 @@
       else if (homeMotion) finishHorizontalMotion();
     });
     doc.addEventListener("visibilitychange", function () {
+      if (!doc.hidden && local && local.invalidate) local.invalidate();
       if (trailer) {
         if (doc.hidden) trailer.stop();
         else if (state.view === "watch" && homeHeroEntry) trailer.show(homeHeroEntry.row);
@@ -5035,6 +5091,7 @@
       if (!doc.hidden) syncPlaybackCheckpoints();
     });
     clock.addEventListener("pageshow", function (event) {
+      if (local && local.invalidate) local.invalidate();
       if (event.persisted) { disposed = false; lastCheckpointRead = 0; launchingEpisode = false;
         if (trailer && state.view === "watch" && homeHeroEntry) trailer.show(homeHeroEntry.row); }
       syncPlaybackCheckpoints();
@@ -5070,21 +5127,30 @@
         var acceptedEpisodeProgress = acceptedHandoff ? returned.progress : null;
         core.writeSubtitlePref(local, returned.subtitle);
         pendingEpisodeFocus = { season: returned.season, episode: returned.episode };
-        var old = core.readHistory(local || { getItem: function () { return null; } })
-          .find(function (row) { return row.type === "tv" && row.id === returned.id; });
-        var episodeRow = core.readHistory(local).find(function (row) { return row.type === "tv" && row.id === returned.id
+        var currentHistory = core.readHistory(local || { getItem: function () { return null; } });
+        var old = currentHistory.find(function (row) { return row.type === "tv" && row.id === returned.id; });
+        var episodeRow = currentHistory.find(function (row) { return row.type === "tv" && row.id === returned.id
           && row.season === returned.season && row.episode === returned.episode; });
+        var pendingBatch = [];
+        var seenInBatch = Object.create(null);
+        function priorEpisode(s, e) {
+          var key = s + ":" + e;
+          return seenInBatch[key] || currentHistory.find(function (row) { return row.type === "tv" && row.id === returned.id
+            && row.season === s && row.episode === e; });
+        }
         if (acceptedHandoff && (old || returned.showTitle)) returned.episodeTrail.forEach(function (entry) {
-          var prior = core.readHistory(local).find(function (row) { return row.type === "tv" && row.id === returned.id
-            && row.season === entry.season && row.episode === entry.episode; });
-          if (!prior) core.writeHistory(local, core.item("tv", returned.id, old && old.title || returned.showTitle,
-            entry.season, entry.episode, returned.subtitle, Date.now(), old || {}));
+          var prior = priorEpisode(entry.season, entry.episode);
+          if (!prior) {
+            var builtTrail = core.item("tv", returned.id, old && old.title || returned.showTitle,
+              entry.season, entry.episode, returned.subtitle, Date.now(), old || {});
+            if (builtTrail) { seenInBatch[entry.season + ":" + entry.episode] = builtTrail; pendingBatch.push(builtTrail); }
+          }
         });
         if (acceptedHandoff && (old || returned.showTitle)) returned.progressBatch.forEach(function (entry) {
-          var prior = core.readHistory(local).find(function (row) { return row.type === "tv" && row.id === returned.id
-            && row.season === entry.season && row.episode === entry.episode; });
-          core.writeHistory(local, core.item("tv", returned.id, old && old.title || returned.showTitle, entry.season, entry.episode,
-            returned.subtitle, entry.progress.updatedAt, Object.assign({}, old || {}, prior || {}, { progress: entry.progress })));
+          var prior = priorEpisode(entry.season, entry.episode);
+          var builtProg = core.item("tv", returned.id, old && old.title || returned.showTitle, entry.season, entry.episode,
+            returned.subtitle, entry.progress.updatedAt, Object.assign({}, old || {}, prior || {}, { progress: entry.progress }));
+          if (builtProg) { seenInBatch[entry.season + ":" + entry.episode] = builtProg; pendingBatch.push(builtProg); }
         });
         if (acceptedEpisodeProgress) core.restoreContinueAfterPlayback(local, { type: "tv", id: returned.id },
           acceptedHandoff.at, returned.activityAt, acceptedEpisodeProgress, "english");
@@ -5101,9 +5167,11 @@
             && previousActive.at <= episodeRow.progress.updatedAt
             ? episodeRow.progress.updatedAt : null;
           var writtenAt = (acceptedEpisodeProgress && acceptedEpisodeProgress.updatedAt) || existingCompletedAt || Date.now();
-          core.writeHistory(local, core.item("tv", returned.id,
+          var builtFinal = core.item("tv", returned.id,
             old && old.title || returned.showTitle || "TV Show", returned.season, returned.episode,
-            returned.subtitle, writtenAt, returnedArtwork));
+            returned.subtitle, writtenAt, returnedArtwork);
+          if (builtFinal) pendingBatch.push(builtFinal);
+          if (pendingBatch.length) core.writeHistoryBatch(local, pendingBatch);
           if (acceptedHandoff || acceptedEpisodeProgress) {
             if (!previousActive || previousActive.at <= writtenAt) core.writeActiveEpisode(local, returned.id, {
               season: returned.season,
@@ -5111,6 +5179,8 @@
               at: writtenAt
             });
           }
+        } else if (pendingBatch.length) {
+          core.writeHistoryBatch(local, pendingBatch);
         }
         if (!core.readEpisodeCatalog(local, returned.id)) {
           api("/api/title/tv/" + returned.id).then(function (detail) {

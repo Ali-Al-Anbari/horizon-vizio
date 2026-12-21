@@ -4,12 +4,17 @@
   var FEEDBACK_KEY = "horizon-watch-feedback-v1";
   var CACHE_MS = 10 * 60 * 1000;
   var candidateCache = new Map();
+  var feedbackParseCache = typeof WeakMap === "function" ? new WeakMap() : null;
   function key(type, id) { return (type === "movie" || type === "tv") && Number.isInteger(id)
     && id > 0 && id <= 999999999 ? type + ":" + id : null; }
   function readFeedback(storage) {
     try {
       var raw = storage && storage.getItem(FEEDBACK_KEY);
       if (!raw) return { version: 1, revision: 0, ratings: {} };
+      var cached = feedbackParseCache ? feedbackParseCache.get(storage) : null;
+      if (cached && cached.raw === raw) {
+        return { version: 1, revision: cached.value.revision, ratings: Object.assign({}, cached.value.ratings) };
+      }
       var value = JSON.parse(raw), ratings = {};
       if (!value || value.version !== 1 || !value.ratings || typeof value.ratings !== "object"
           || Array.isArray(value.ratings)) return { version: 1, revision: 0, ratings: {} };
@@ -19,8 +24,10 @@
             && (value.ratings[identity] === "liked" || value.ratings[identity] === "disliked"))
           ratings[identity] = value.ratings[identity];
       });
-      return { version: 1, revision: Number.isSafeInteger(value.revision) && value.revision >= 0
+      var parsed = { version: 1, revision: Number.isSafeInteger(value.revision) && value.revision >= 0
         ? value.revision : 0, ratings: ratings };
+      if (feedbackParseCache) feedbackParseCache.set(storage, { raw: raw, value: parsed });
+      return { version: 1, revision: parsed.revision, ratings: Object.assign({}, parsed.ratings) };
     } catch (_error) { return { version: 1, revision: 0, ratings: {} }; }
   }
   function setFeedback(storage, type, id, state) {
@@ -34,10 +41,16 @@
         if (stored && stored.version !== 1) return false; // Preserve data from a newer schema.
       }
       var value = readFeedback(storage);
-      if (!Object.prototype.hasOwnProperty.call(value.ratings, identity)
-          && state !== "neutral" && Object.keys(value.ratings).length >= 500) return false;
-      if (state === "neutral") delete value.ratings[identity];
-      else value.ratings[identity] = state;
+      if (state === "neutral") {
+        delete value.ratings[identity];
+      } else {
+        delete value.ratings[identity];
+        var existingKeys = Object.keys(value.ratings);
+        while (existingKeys.length >= 500) {
+          delete value.ratings[existingKeys.shift()];
+        }
+        value.ratings[identity] = state;
+      }
       value.revision += 1;
       storage.setItem(FEEDBACK_KEY, JSON.stringify(value));
       return true;
@@ -135,7 +148,7 @@
     var now = Number.isFinite(options.now) ? options.now : Date.now();
     var limit = Math.max(0, Math.min(24, Number.isInteger(options.limit) ? options.limit : 12));
     var rows = Array.isArray(history) ? history : [], ratings = feedback && feedback.ratings || {};
-    var profile = tasteProfile(rows, feedback, payload, now);
+    var profile = options.profile || tasteProfile(rows, feedback, payload, now);
     var positive = profile.positive, seeds = {};
     var seedDetailsByKey = {};
     (payload && Array.isArray(payload.seeds) ? payload.seeds : []).forEach(function (seed) {
@@ -294,13 +307,14 @@
   function selectRows(history, feedback, payload, options) {
     options = options || {};
     var now = Number.isFinite(options.now) ? options.now : Date.now();
-    var top = rank(history, feedback, payload, { now: now,
+    var sharedProfile = tasteProfile(history, feedback, payload, now);
+    var top = rank(history, feedback, payload, { now: now, profile: sharedProfile,
       limit: Number.isInteger(options.topLimit) ? options.topLimit : 8 });
     var reserved = top.map(function (row) { return row.type + ":" + row.id; });
     var seedDetails = Array.isArray(payload && payload.seeds) ? payload.seeds : [];
     var candidates = Array.isArray(payload && payload.candidates) ? payload.candidates : [];
     var ratings = feedback && feedback.ratings || {};
-    var positive = signals(history, feedback, now);
+    var positive = sharedProfile.positive;
     var because = [], seed = null;
     for (var i = 0; i < positive.length; i++) {
       var signal = positive[i], identity = signal.type + ":" + signal.id;
@@ -316,7 +330,7 @@
         return source.seed === identity && (source.kind === "recommendation" || source.kind === "similar");
       }) }); });
       var found = rank(history, feedback, { seeds: seedDetails, avoids: payload.avoids,
-        candidates: related }, { now: now, reserved: reserved,
+        candidates: related }, { now: now, profile: sharedProfile, reserved: reserved,
         seedDiversityWeight: 0,
         limit: Number.isInteger(options.becauseLimit) ? options.becauseLimit : 12 })
         .filter(function (candidate) { return candidate.score > 0; });
@@ -514,7 +528,8 @@
     if (seedQuery(currentHistory, currentFeedback, now) !== seeds) {
       return loadBundle(storage, fetcher, options);
     }
-    return { payload: payload, failed: failed, results: rank(currentHistory, currentFeedback, payload, options) };
+    return { payload: payload, failed: failed,
+      results: options.skipRank ? null : rank(currentHistory, currentFeedback, payload, options) };
   }
   async function load(storage, fetcher, options) {
     return (await loadBundle(storage, fetcher, options)).results;

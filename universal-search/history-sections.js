@@ -4,6 +4,37 @@
   var SECTION_ENGLISH = "english";
   var SECTION_ARABIC = "arabic";
   var ARABIC_ONLY_PROVIDERS = ["roya_tv", "akwam_relay"];
+  var MAX_ACTIVE_EPISODES = 200;
+  var sectionParseCache = typeof WeakMap === "function" ? new WeakMap() : null;
+
+  function cachedRawJson(storage, key, fallback) {
+    if (!storage || typeof storage.getItem !== "function") return fallback;
+    var raw;
+    try { raw = storage.getItem(key); } catch (_error) { return fallback; }
+    if (!raw) return fallback;
+    var bucket = sectionParseCache ? sectionParseCache.get(storage) : null;
+    if (bucket && bucket[key] && bucket[key].raw === raw) return bucket[key].value;
+    var parsed;
+    try { parsed = JSON.parse(raw); } catch (_error) { return fallback; }
+    if (sectionParseCache) {
+      if (!bucket) { bucket = Object.create(null); sectionParseCache.set(storage, bucket); }
+      bucket[key] = { raw: raw, value: parsed };
+    }
+    return parsed;
+  }
+
+  function pruneShowsByAt(shows, maxEntries) {
+    var keys = Object.keys(shows);
+    if (keys.length <= maxEntries) return shows;
+    keys.sort(function (a, b) {
+      var aAt = shows[a] && Number.isFinite(shows[a].at) ? shows[a].at : 0;
+      var bAt = shows[b] && Number.isFinite(shows[b].at) ? shows[b].at : 0;
+      return bAt - aAt;
+    });
+    var pruned = {};
+    for (var i = 0; i < maxEntries; i += 1) pruned[keys[i]] = shows[keys[i]];
+    return pruned;
+  }
 
   function normalizeSection(value) {
     if (value === SECTION_ARABIC) return SECTION_ARABIC;
@@ -14,14 +45,10 @@
     var key = contentLibraryKey || "horizon-watch-content-library-v1";
     if (!storage || typeof storage.getItem !== "function") return SECTION_ENGLISH;
     if (root.HorizonWatchMobile && root.HorizonWatchMobile.enabled) return SECTION_ENGLISH; // mobile is English-only
-    try {
-      var parsed = JSON.parse(storage.getItem(key) || "null");
-      return parsed && parsed.version === 1 && parsed.mode === SECTION_ARABIC
-        ? SECTION_ARABIC
-        : SECTION_ENGLISH;
-    } catch (_error) {
-      return SECTION_ENGLISH;
-    }
+    var parsed = cachedRawJson(storage, key, null);
+    return parsed && parsed.version === 1 && parsed.mode === SECTION_ARABIC
+      ? SECTION_ARABIC
+      : SECTION_ENGLISH;
   }
 
   /**
@@ -173,18 +200,14 @@
   function readSectionActiveEpisode(storage, activeKey, showId, section) {
     if (!storage || typeof storage.getItem !== "function") return null;
     var sec = normalizeSection(section);
-    try {
-      var data = JSON.parse(storage.getItem(activeKey) || "null");
-      if (!data || data.version !== 1 || !data.shows || typeof data.shows !== "object") return null;
-      var scoped = data.shows[sectionActiveEpisodeKey(showId, sec)];
-      // Legacy bare showId key applies only to English section so Arabic never inherits English state
-      var value = scoped || (sec === SECTION_ENGLISH ? data.shows[String(showId)] : null);
-      return value && Number(value.season) > 0 && Number(value.episode) > 0 && Number.isFinite(value.at)
-        ? { season: value.season, episode: value.episode, at: value.at, section: sec }
-        : null;
-    } catch (_error) {
-      return null;
-    }
+    var data = cachedRawJson(storage, activeKey, null);
+    if (!data || data.version !== 1 || !data.shows || typeof data.shows !== "object") return null;
+    var scoped = data.shows[sectionActiveEpisodeKey(showId, sec)];
+    // Legacy bare showId key applies only to English section so Arabic never inherits English state
+    var value = scoped || (sec === SECTION_ENGLISH ? data.shows[String(showId)] : null);
+    return value && Number(value.season) > 0 && Number(value.episode) > 0 && Number.isFinite(value.at)
+      ? { season: value.season, episode: value.episode, at: value.at, section: sec }
+      : null;
   }
 
   function writeSectionActiveEpisode(storage, activeKey, showId, entry, section) {
@@ -192,14 +215,16 @@
         || !entry || !(Number(entry.season) > 0) || !(Number(entry.episode) > 0)) return false;
     var sec = normalizeSection(section);
     try {
-      var data = JSON.parse(storage.getItem(activeKey) || "null");
-      var shows = data && data.version === 1 && data.shows && typeof data.shows === "object" ? data.shows : {};
+      var data = cachedRawJson(storage, activeKey, null);
+      var shows = data && data.version === 1 && data.shows && typeof data.shows === "object"
+        ? Object.assign({}, data.shows) : {};
       shows[sectionActiveEpisodeKey(showId, sec)] = {
         season: entry.season,
         episode: entry.episode,
         at: Number.isFinite(entry.at) ? entry.at : Date.now(),
         section: sec
       };
+      shows = pruneShowsByAt(shows, MAX_ACTIVE_EPISODES);
       storage.setItem(activeKey, JSON.stringify({ version: 1, shows: shows }));
       return true;
     } catch (_error) {

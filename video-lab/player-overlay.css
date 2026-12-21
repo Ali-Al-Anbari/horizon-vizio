@@ -396,6 +396,8 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 @supports not (inset: 0) {
   .watch-player:not(.watch-touch) #player-frame,
   .watch-player:not(.watch-touch) .overlay { top: 0; left: 0; bottom: 0; right: 0; }
+  .watch-player:not(.watch-touch) .diagnostics-panel { top: 3vh; right: 3vw; bottom: 3vh; left: 3vw; }
+  .watch-player:not(.watch-touch) .timeline-track.is-scrubbable::before { top: -18px; right: -9px; bottom: -18px; left: -9px; }
   .watch-player:not(.watch-touch) .primary button { width: 5vw; height: 5vw; }
   .watch-player:not(.watch-touch) .primary #rewind,
   .watch-player:not(.watch-touch) .primary #forward { width: 5.4vw; height: 5.4vw; }

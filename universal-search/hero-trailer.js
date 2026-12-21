@@ -11,6 +11,40 @@
   var GIVE_UP_MS = 10000;
   var CROP = 100; // px pushed past the top and bottom edges to hide YouTube's title and logo bars
 
+  var ytApiPromise = null;
+  function loadYouTubeApi(doc) {
+    if (root.YT && root.YT.Player) return Promise.resolve(root.YT);
+    if (ytApiPromise) return ytApiPromise;
+    ytApiPromise = new Promise(function (resolve, reject) {
+      var prev = root.onYouTubeIframeAPIReady;
+      var settled = false;
+      var timer = setTimeout(function () {
+        if (!settled) { settled = true; reject(new Error("YouTube IFrame API timed out")); }
+      }, 8000);
+      root.onYouTubeIframeAPIReady = function () {
+        if (typeof prev === "function") { try { prev(); } catch (_e) {} }
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          if (root.YT && root.YT.Player) resolve(root.YT);
+          else reject(new Error("YT.Player missing"));
+        }
+      };
+      var script = doc.createElement("script");
+      script.src = "https://www.youtube.com/iframe_api";
+      script.async = true;
+      script.onerror = function () {
+        if (!settled) { settled = true; clearTimeout(timer); reject(new Error("Failed to load YouTube IFrame API")); }
+      };
+      (doc.head || doc.body || doc.documentElement).appendChild(script);
+    }).catch(function (error) {
+      ytApiPromise = null; // a failed load must not stick: playback uses this loader too
+      throw error;
+    });
+    return ytApiPromise;
+  }
+  root.HorizonLoadYouTubeApi = loadYouTubeApi;
+
   // resolve(row) gives a promise of a YouTube id or null. volume() gives 0..100, or -1 when trailers are off.
   function create(doc, clock, host, resolve, volume, delaySeconds) {
     var key = "", frame = null, player = null, timers = [], generation = 0;

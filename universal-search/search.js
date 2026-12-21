@@ -5106,7 +5106,15 @@
     }
     if (contentLibraryBtn) {
       contentLibraryBtn.addEventListener("click", function () {
-        setContentLibrary(contentLibrary === "arabic" ? "standard" : "arabic");
+        var next = contentLibrary === "arabic" ? "standard" : "arabic";
+        // An English launch did not download the Arabic scripts: remember the choice and start over with them.
+        // shortcut: with storage full or blocked the choice cannot survive the reload.
+        if (next === "arabic" && !arabicCatalog && !options.mock && clock.location && clock.location.reload) {
+          core.writeLibraryPref(local, next);
+          clock.location.reload();
+          return;
+        }
+        setContentLibrary(next);
       });
     }
     var subpageBack = get("settings-subpage-back");
@@ -5474,6 +5482,8 @@
     } catch (_error) { /* Storage and history are optional on the TV browser. */ }
     if (!restoringReturnDetails) { setView("watch"); renderHomepage(); focusHomeTarget(); }
     syncPlaybackCheckpoints();
+    // webOS keeps its splash up until the app reports ready.
+    try { if (root.PalmSystem && root.PalmSystem.stageReady) root.PalmSystem.stageReady(); } catch (_error) {}
     if (finePointer && root.history && root.history.replaceState) {
       try { root.history.replaceState({ horizonWatchView: state.view, depth: 0 }, "", nav.href);
         historyReady = true;

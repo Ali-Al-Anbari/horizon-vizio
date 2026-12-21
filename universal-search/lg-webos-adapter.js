@@ -72,40 +72,6 @@
     return Math.floor(whole / 60) + ":" + (whole % 60 < 10 ? "0" : "") + (whole % 60);
   }
 
-  var ytApiPromise = null;
-  function loadYouTubeApi(doc) {
-    if (root.YT && root.YT.Player) return Promise.resolve(root.YT);
-    if (ytApiPromise) return ytApiPromise;
-    ytApiPromise = new Promise(function (resolve, reject) {
-      var prev = root.onYouTubeIframeAPIReady;
-      var settled = false;
-      var timer = setTimeout(function () {
-        if (!settled) { settled = true; reject(new Error("YouTube IFrame API timed out")); }
-      }, 8000);
-      root.onYouTubeIframeAPIReady = function () {
-        if (typeof prev === "function") { try { prev(); } catch (_e) {} }
-        if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          if (root.YT && root.YT.Player) resolve(root.YT);
-          else reject(new Error("YT.Player missing"));
-        }
-      };
-      var script = doc.createElement("script");
-      script.src = "https://www.youtube.com/iframe_api";
-      script.async = true;
-      script.onerror = function () {
-        if (!settled) { settled = true; clearTimeout(timer); reject(new Error("Failed to load YouTube IFrame API")); }
-      };
-      (doc.head || doc.body || doc.documentElement).appendChild(script);
-    }).catch(function (error) {
-      ytApiPromise = null; // a failed load must not stick: playback uses this loader too
-      throw error;
-    });
-    return ytApiPromise;
-  }
-  root.HorizonLoadYouTubeApi = loadYouTubeApi;
-
   var hlsLibPromise = null;
   function loadHlsLibrary(doc) {
     if (root.Hls) return Promise.resolve(root.Hls);
@@ -175,6 +141,13 @@
     if (staleToggle && staleToggle.parentNode) staleToggle.parentNode.removeChild(staleToggle);
     var staleView = doc.getElementById("arabic-view");
     if (staleView && staleView.parentNode) staleView.parentNode.removeChild(staleView);
+
+    var controls = doc.createElement("link");
+    controls.rel = "stylesheet";
+    controls.href = "horizon-video-lab-controls.css?v=vl-4";
+    var identity = doc.querySelector && doc.querySelector('link[href^="identity.css"]');
+    if (identity && identity.parentNode) identity.parentNode.insertBefore(controls, identity);
+    else if (doc.head) doc.head.appendChild(controls);
 
     // Build the Horizon-owned full-screen Video Lab overlay.
     var overlay = doc.getElementById("lg-player-overlay");
@@ -1373,7 +1346,7 @@
       stage.appendChild(mount);
 
       var sess = state.playerSession;
-      loadYouTubeApi(doc).then(function (YT) {
+      root.HorizonLoadYouTubeApi(doc).then(function (YT) {
         if (!state.playerOpen || state.playerSession !== sess) return;
         ytPlayer = new YT.Player("lg-yt-player-mount", {
           width: "1920",

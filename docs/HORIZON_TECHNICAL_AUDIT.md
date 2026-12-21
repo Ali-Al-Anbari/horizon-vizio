@@ -650,8 +650,67 @@ Not run / not comparable: `universal-search-e2e`, `watch-circular-e2e`, `arabic-
 
 Deploy Watch before Video Lab (Watch now accepts same-origin checkpoint writes and enforces the `/lab` allowlist; Video Lab only gains headers, the lease getter and the `TMDB_TOKEN` declaration). `secrets.required` will fail the Video Lab deploy if `TMDB_TOKEN` were ever absent; it is currently present.
 
-### Unresolved / deferred
+### Unresolved / deferred (after Phase 0)
 
 - **F-06** unauthenticated checkpoint storage lockout/DO fan-out is unchanged (Phase 3: needs its own DO class and eviction). Allowing the Watch origin does not widen it (Origin was already spoofable by non-browser clients).
 - Watch `/owner` still relies on the external Access policy; `TEAM_DOMAIN/ACCESS_AUD/OWNER_EMAIL` are not declared for Watch because their deployed state was not verified.
-- AI budget is isolate-local (see F-05). F-07 edge caching, F-01, F-03, F-08, F-13, F-14, F-16–F-18, F-21, F-23, F-24, F-26, F-27, F-29–F-36: not started (Phases 1–4).
+- AI budget is isolate-local (see F-05). Phases 2–4 remain unstarted.
+
+---
+
+### Phase 1 — Network and Caching (implemented 2026-12-21, commits `c0f392e`, `b8ce2e9`, `fd78588`, `1b9b751`, `592a696`; not pushed/deployed)
+
+Each finding was independently validated against the post-Phase-0 codebase (`e699020`) before implementation. Arabic Watch and the abandoned Home Launcher were excluded from optimization while preserving their existing functionality.
+
+| ID / Area | Status | What changed / deviation from the audit |
+|---|---|---|
+| **F-01** Watch startup fan-out, coalescing & cancellation | **Fixed** | Deferred `enrichCandidateRuntimesForTab` off `for-you` boot to `tv`/`movies` tab activation with bounded concurrency (4 workers instead of 16 parallel). Fixed a recursive cascade in `ensureContinueCatalogs` that previously re-triggered `renderHomepage()` and fetched catalogs for every show in history (6 at a time); now scopes to the top 8 non-hidden Continue candidates, routes through `homeDetail()`, and reconciles Continue cards once in place after `Promise.all` settles. Upgraded `homeDetailCache` to LRU (100 entries) with automatic eviction on failed/null responses so 429/timeout never poisons the session. Deduplicated player-return restoration (`returned` / `returnedMovie`): eliminated duplicate `/api/title`, duplicate `/api/season`, background `/api/recommendations`, and background `/api/search` (deferred until Back to Search). Added `AbortController` cancellation across `openDetails`, `loadSeason`, `resolveNextContinue`/`lookupNextEpisode`, `renderFilterResultsIfActive`, `loadDiscoverData`, and `refreshRecommendations` (distinguishing internal 6 s `TimeoutError` from caller `AbortError`), guarded `renderDetailArt` against redundant `<img>` teardown, removed dead `loadDetailRecommendations`, and gated `hero-trailer.js` `resolve(row)` behind `SETTLE_MS` (300 ms) so rapid D-pad skimming makes 0 `/api/title` calls (preserving existing 3 s–20 s trailer priming semantics; iframe priming window stays Phase 2 F-13). |
+| **F-03** Redundant `localStorage` reads, `JSON.parse` & quota bounds | **Fixed** | Added microtask-scoped read-through caching + `removeItem()` + `isPersisted()` + `storage`/`visibilitychange`/`pageshow` invalidation in `safeStorage` (`search.js`), ensuring zero stale reads across same-document external `localStorage` writes. Added `WeakMap` raw-string-keyed parsed caches returning cloned objects in `core.js`, `history-sections.js`, and `recommendations.js`. Added `core.writeHistoryBatch()` so player-return `episodeTrail`/`progressBatch`/final writes serialize once instead of per-episode. Cached `readHistory` once per `loadSeason()` with `DocumentFragment` append; added `skipRank: true` to `recommendations.loadBundle()` and shared profile reuse inside `selectRows()`/`rank()`. Updated trailer volume/delay Settings controls in place instead of full `renderSettings()` rebuilds. Bounded `BROWSED_SEASONS_KEY` (200), `ACTIVE_EPISODES_KEY` (200), `HIDDEN_CONTINUE_KEY` (200), `HISTORY_DELETIONS_KEY` (300), `EPISODE_CATALOG_KEY` (120 shows, raised per-season/total limits to 2,000/5,000 for long-running anime), and `FEEDBACK_KEY` (LRU eviction at 500 instead of failing). |
+| **F-07 / F-08 / F-21 / F-35** Watch Worker edge caching, coalescing & resilience | **Fixed** | Added Cloudflare `caches.default` (via `ctx.waitUntil` forwarded from `watch-worker-entry.js`) and per-job-deadline `inFlight` coalescing across `/api/title/*` (24 h), `/api/season/*` (30 m), `/api/providers/*` (15 m), `/api/skips/*` (1 h + 24 h `external_ids`), `/api/discover` (10 m), `/api/recommendations` (10 m, sorted keys), `/api/discover-similar` (20 m), and `/api/search` (2 m). Never caches `/api/pair/*`, `/api/owner/*`, `/api/arabic/relay-*`, `403`, `429`, `404`, or `5xx` responses; cache keys contain no tokens or cookies. Decoupled `avoid` from `/api/discover-similar` cache keys and filtered post-cache (with automatic degraded-AI re-check so circuit-breaker cooldowns and recovery work without stale fallback caching). Upgraded L1 isolate Maps to true LRU. Stratified the 20 Workers AI embedding slots across `recommendation`/`similar`/`discovery`/`cross_media`, validated all 384 vector entries with `Number.isFinite`, and attached `.catch(() => {})` on timeout. Prevented empty-result cache poisoning on total upstream failure in `discoverSimilarTmdb` and TV `/api/discover` (`rating`/`length`). Switched `/api/search` expansion probes to `Promise.allSettled` (degrading gracefully on 5xx while preserving HTTP 429 + `Retry-After` propagation). Rejected malformed `year` values (`2024s`), added `X-Content-Type-Options: nosniff` + `Referrer-Policy: no-referrer` to `/api/skips/*`, and enforced a 4 MB streaming byte cap on `loadShoofAflamIndex`. |
+| **F-20 / F-26 / F-36** Video Lab Worker caching, hardening & client cancellation | **Fixed** | Forwarded `ctx` from `video-lab-preview-worker.js` to `subtitleApi` and `animeApi`. In `video-lab-anime-api.js` (strictly post-auth): added `caches.default` + `inFlight` coalescing for KoToTV MAL→ID (24 h + L1 LRU), episode lists (30 m), and `strm` availability (5 m) while keeping signed `/embed/.../status` stream URLs always fresh; enforced `redirect: "manual"`, 512 KB JSON byte cap, positive safe integer `row.id`, exact `new URL().origin` check for `player.kototv.to`, and deduplicated AniList/short title search queries. In `video-lab-subtitles-api.js` & `video-lab-subtitle-sources.js` (strictly post-auth): added isolate LRU cache (8 shards) for `anime-map/N.json`, secret-free `caches.default` + coalescing for intermediate public metadata (`external_ids`, SubDL search JSON, TsukiHime lookups/torrents, Subvault show/list, OpenSubtitles list), and post-auth response coalescing while preserving `Cache-Control: private, max-age=3600` to clients. On the Video Lab client: cached parsed `anime-map/N.json` shards per `clock` across `mapping()`/`resolver()`, wired `AbortController` + timeouts in `anime-player.js`, preserved AniSkip intro marker across `setTrack()`, wired `AbortController` in `independent-subtitles.js` (preserving `sources`/`listed` across variant-only track switches and cleanly falling back on 10 s embedded track timeout), wired refcounted `AbortController` cancellation in `episode-catalog.js` + `episode-menu.js`, rounded SkipDB duration query in `player-overlay.js` to whole seconds (`Math.round(duration) * 1000`), and cached static browser capability probes per `host` in `player-diagnostics.js`. |
+
+#### Before-and-After Benchmarks (Comparable Workloads)
+
+*Environment: Desktop Chrome 1920×1080 with Vizio SmartCast UA and 6× CPU throttle (mocked HTTP API, 25 seeded v2 `vidbolt` TV history rows, 50-episode season, 8-episode player return trail/batch) for client metrics; Node 22 with mocked `caches.default` and upstream fetch counters for Worker metrics. **Not physical TV measurements**; Chrome throttled wall-clock and V8 script times exhibit run-to-run scheduling jitter and are reported alongside exact deterministic operation counts.*
+
+| Workload / Metric | Before (`e699020`) | After (`592a696`) | Change |
+|---|---:|---:|---:|
+| **Watch Boot** (25 TV history rows, `for-you`): Total API calls | 31 | **8** | **-74.2%** |
+| **Watch Boot**: `/api/title/:type/:id` calls | 29 | **6** | **-79.3%** |
+| **Watch Boot**: `localStorage.getItem` calls | 2,251 | **27** | **-98.8%** |
+| **Watch Boot**: `localStorage.setItem` calls | 15 | **6** | **-60.0%** |
+| **Watch Boot**: `JSON.parse` calls | 2,230 | **11** | **-99.5%** |
+| **Watch Boot**: Throttled wall time (Chrome 6× CPU) | 1,847 ms | 1,519–1,755 ms | ~5–18% faster (jittery) |
+| **Watch TV Tab Switch**: `localStorage.getItem` / `JSON.parse` | 119 / 118 | **12 / 2** | **-89.9% / -98.3%** |
+| **Watch 50-Ep Details Open**: API / `lsGet` / `JSON.parse` | 2 / 134 / 131 | **1 / 16 / 0** | **-50% / -88.1% / -100%** |
+| **Watch Player Return** (8-ep trail + 8-ep progress batch): Total API calls | 29 | **3** | **-89.7%** |
+| **Watch Player Return**: `/api/title/tv/:id` / `/api/season` calls | 5 / 2 | **1 / 1** | **-80.0% / -50.0%** |
+| **Watch Player Return**: Unnecessary `/api/search` + `/api/recommendations` | 2 | **0** | **-100%** |
+| **Watch Player Return**: `lsGet` / `lsSet` / `JSON.parse` | 537 / 34 / 528 | **22 / 9 / 10** | **-95.9% / -73.5% / -98.1%** |
+| **Watch Worker**: 5 sequential `/api/title` upstream calls | 5 | **1** | **-80.0%** |
+| **Watch Worker**: 5 concurrent `/api/title` stampede upstream calls | 5 | **1** | **-80.0%** |
+| **Watch Worker**: 5 sequential `/api/season` upstream calls | 5 | **1** | **-80.0%** |
+| **Watch Worker**: 5 sequential `/api/skips` upstream calls | 10 | **2** | **-80.0%** |
+| **Watch Worker**: 3 `/api/discover-similar` (different `avoid`) upstream calls | 12 | **4** | **-66.7%** |
+| **Anime API**: 5 concurrent cold KoToTV stampede upstream calls | 35 | **11** | **-68.6%** (5 fresh `/status` kept) |
+| **Anime API**: 3 warm sequential KoToTV upstream calls | 6 | **3** | **-50.0%** (0 episode list calls) |
+| **Subtitles API**: 2 versions (`?not=...`) metadata calls (`external_ids` + list + shard) | 6 (2+2+2) | **3 (1+1+1)** | **-50.0%** (100% metadata hit on retry) |
+
+*(Note: `watchTvTabSwitch` API calls increased from 1 to 12 in the synthetic benchmark because `enrichCandidateRuntimesForTab` was intentionally moved off `for-you` boot onto the `tv` tab where `Short Episodes` actually renders, running at bounded concurrency 4 instead of 16 on startup.)*
+
+#### Verification
+
+| Check | Result |
+|---|---|
+| `node --test tests/*.test.js` | **797 / 797** passing (21 new Phase 1 tests across `tests/phase1-storage.test.js`, `tests/phase1-watch-network.test.js`, `tests/phase1-watch-worker-cache.test.js`, `tests/phase1-video-lab-network.test.js`) |
+| Browser E2E (Chrome + Miniflare): `watch-checkpoint-e2e.mjs`, `watch-mobile-checkpoint-e2e.mjs`, `watch-discover-e2e.mjs`, `watch-tv-layout-e2e.mjs`, `watch-episode-menu-e2e.mjs`, `video-lab-subtitle-sync-e2e.mjs`, `watch-cinematic-e2e.mjs` | All pass (note: initial `watch-checkpoint-e2e.mjs` run caught a real cross-script `safeStorage` cache staleness bug that was resolved via microtask-scoped cache invalidation; an intermittent test timing race between `send({ type: "pause" })` and `Escape` in `watch-checkpoint-e2e.mjs` line 231 remains pre-existing in the E2E harness) |
+| `wrangler deploy --dry-run` (Watch & Video Lab) | Clean (`watch`: 252.41 KiB / 67.70 KiB gzip; `video-lab`: 147.34 KiB / 37.68 KiB gzip) |
+| `maintenance/check-media-release.mjs local watch` & `local video-lab` | Both PASS |
+| ES5 / Chromium 79 syntax check on all changed `universal-search/*.js` & `video-lab/*.js` lines | 0 ES6+ violations |
+| Independent read-only QA & security review of `e699020..1b9b751` | Verified privacy/cache-key safety, auth ordering, ES5 compliance, and Arabic preservation; identified 2 medium timeout-vs-abort defects and 3 minor defects, all fixed and covered by regression tests in `592a696` |
+
+#### Outstanding / Needs Physical-Device or Live Verification
+
+- **Physical TV & Mobile sign-off:** Confirm Vizio SmartCast (VQD50R-1007), LG NANO90 (webOS 6.x), and iPhone Safari/PWA cold startup, rapid D-pad browsing, TV/Movies tab switching, player return, subtitle "Try another version", and KoToTV/strm anime resolution against deployed staging workers.
+- **Live Cloudflare edge cache hit rates:** After manual deploy, verify `caches.default` hit behavior on Watch (`/api/title/*`, `/api/season/*`, `/api/skips/*`, `/api/discover-similar`) and Video Lab (`/api/anime-source`, `/api/subtitles`) via live smoke tests.
+- **Deferred to Phases 2–4 (explicitly out of Phase 1 scope):** `hls.js` buffer tuning and playback resilience (F-14, F-17, F-23, F-24), hero YouTube iframe priming window (F-13), LG CSS/461 overhaul (F-15, F-28), 500-ep DOM virtualization & CSS containment (F-16, F-18), `sw.js` overhaul (F-31), DO class split (F-06), and asset lazy-loading/monolith split (F-22, F-27, F-33–F-35).

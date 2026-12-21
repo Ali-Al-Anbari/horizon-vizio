@@ -4354,3 +4354,11 @@ test("Unload during an unconfirmed seek is final: the abandoned seek cannot repo
   assert.equal(app.get("player-loading").textContent, unloaded);
   assert.equal(app.get("player-frame").src, "about:blank");
 });
+
+test("a phone without element fullscreen shows no dead Fullscreen button", () => {
+  const open = options => setup({ search: "?type=movie&id=550&provider=vidbolt&from=search", ...options })
+    .get("watch-fullscreen");
+  assert.equal(open({ audioSession: {}, fullscreenOutcome: "unsupported" }).hidden, true);
+  assert.equal(open({ audioSession: {} }).hidden, false);
+  assert.equal(open({ desktop: true, fullscreenOutcome: "unsupported" }).disabled, true, "desktop keeps the explanation");
+});

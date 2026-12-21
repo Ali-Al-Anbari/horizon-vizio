@@ -133,6 +133,9 @@
     var desktopFullscreenButton = get("watch-fullscreen");
     var fullscreenWasActive = false;
     var fullscreenExitAt = -Infinity;
+    // iPhone Safari fullscreens only video elements, never the player shell.
+    var fullscreenUnsupported = doc.fullscreenEnabled === false
+      || !playerShell.requestFullscreen && !playerShell.webkitRequestFullscreen;
     if (touchWatch) playerShell.classList.add("watch-touch");
     // iOS: "ambient" keeps playback out of Now Playing (Dynamic Island); the accepted cost is that silent mode mutes it.
     var audioSession = touchWatch && /iPhone|iPad|iPod|Macintosh/.test(playerUa) && clock.navigator.audioSession || null;
@@ -738,7 +741,7 @@
       else recoverBtn.textContent = recoverText;
       recoverBtn.title = recoverText;
       recoverBtn.setAttribute("aria-label", recoverText);
-      desktopFullscreenButton.hidden = !desktopWatch;
+      desktopFullscreenButton.hidden = !desktopWatch || touchWatch && fullscreenUnsupported;
       get("watch-exit").hidden = false;
       get("watch-exit").title = route.fromSearch ? "Exit to Watch" : "Exit to Video Lab";
       get("watch-exit").setAttribute("aria-label", get("watch-exit").title);
@@ -4233,8 +4236,7 @@
     if (desktopWatch) {
       listen(doc, "fullscreenchange", syncDesktopFullscreen);
       listen(doc, "webkitfullscreenchange", syncDesktopFullscreen);
-      desktopFullscreenButton.disabled = doc.fullscreenEnabled === false
-        || !playerShell.requestFullscreen && !playerShell.webkitRequestFullscreen;
+      desktopFullscreenButton.disabled = fullscreenUnsupported;
       if (desktopFullscreenButton.disabled)
         desktopFullscreenButton.title = "Fullscreen is unavailable in this browser";
       syncDesktopFullscreen();

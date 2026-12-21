@@ -60,7 +60,7 @@ const OWNER_ASSETS = new Map([
 ]);
 
 export default {
-  fetch(request, env) {
+  fetch(request, env, ctx) {
     const path = new URL(request.url).pathname;
     if (path.startsWith("/lab/")) return labRoute(request, env);
     if (path === "/api/playback-checkpoints/write" || path === "/api/playback-checkpoints/read")
@@ -75,6 +75,6 @@ export default {
         "X-Frame-Options": "DENY",
       } });
     }
-    return worker.fetch(request, env);
+    return worker.fetch(request, env, ctx);
   },
 };

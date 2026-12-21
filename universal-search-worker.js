@@ -11,12 +11,102 @@ const arabicSearchCache = new Map();
 const recommendationCache = new Map();
 const discoverCache = new Map();
 const embeddingCache = new Map();
+const inFlight = new Map();
 const SEARCH_LIMIT = 18;
 const ARABIC_SEARCH_LIMIT = 24;
 const EXPANSIONS = "etaoinsh"; // Common next letters, including continuations such as t and h.
 const SEARCH_CACHE_MS = 5 * 60 * 1000;
 const SHOOFAFLAM_CACHE_MS = 6 * 60 * 60 * 1000;
+const SHOOFAFLAM_MAX_BYTES = 4 * 1024 * 1024;
 let shoofAflamCache = { at: 0, titles: null, platformsBySlug: null, promise: null };
+
+function lruGet(map, key) {
+  if (!map.has(key)) return undefined;
+  const value = map.get(key);
+  map.delete(key);
+  map.set(key, value);
+  return value;
+}
+
+function lruSet(map, key, value, max) {
+  if (map.has(key)) map.delete(key);
+  while (map.size >= max) map.delete(map.keys().next().value);
+  map.set(key, value);
+}
+
+function edgeCache() {
+  return typeof caches !== "undefined" && caches && caches.default ? caches.default : null;
+}
+
+function edgeKey(keyPath) {
+  return new Request("https://horizon-edge-cache.internal" + keyPath, { method: "GET" });
+}
+
+async function readEdgeCache(keyPath) {
+  const cache = edgeCache();
+  if (!cache) return null;
+  try {
+    const hit = await cache.match(edgeKey(keyPath));
+    return hit ? hit.clone() : null;
+  } catch { return null; }
+}
+
+async function writeEdgeCache(keyPath, response, ttl, ctx) {
+  const cache = edgeCache();
+  if (!cache || !response || response.status !== 200 || !ttl) return;
+  const copy = response.clone();
+  try {
+    const task = cache.put(edgeKey(keyPath), copy);
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(task.catch(() => {}));
+    else await task.catch(() => {});
+  } catch {}
+}
+
+async function coalesce(key, factory) {
+  const existing = inFlight.get(key);
+  if (existing) {
+    const res = await existing;
+    return res instanceof Response ? res.clone() : res;
+  }
+  const promise = Promise.resolve().then(factory);
+  inFlight.set(key, promise);
+  try {
+    const res = await promise;
+    return res instanceof Response ? res.clone() : res;
+  } finally {
+    if (inFlight.get(key) === promise) inFlight.delete(key);
+  }
+}
+
+async function readJsonBounded(response, maxBytes) {
+  const cl = Number(response.headers && response.headers.get("content-length"));
+  if (Number.isFinite(cl) && cl > maxBytes) throw new Error("response_too_large");
+  if (!response.body || typeof response.body.getReader !== "function") {
+    const text = await response.text();
+    if (new TextEncoder().encode(text).byteLength > maxBytes) throw new Error("response_too_large");
+    return JSON.parse(text);
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      try { await reader.cancel(); } catch {}
+      throw new Error("response_too_large");
+    }
+    chunks.push(value);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(merged));
+}
 
 const GENRE_NAMES = {
   12: "Adventure", 14: "Fantasy", 16: "Animation", 18: "Drama", 27: "Horror",
@@ -46,10 +136,7 @@ function nextUtcMidnightWithJitter() {
 }
 
 function cacheVector(key, vec) {
-  if (embeddingCache.size >= 250) {
-    embeddingCache.delete(embeddingCache.keys().next().value);
-  }
-  embeddingCache.set(key, vec);
+  lruSet(embeddingCache, key, vec, 250);
 }
 
 function formatSemanticDoc(item) {
@@ -147,6 +234,36 @@ function resolveAiMode(env, url, request, options = {}) {
   return requestedMode;
 }
 
+function selectStratifiedCandidates(candidates, limit) {
+  if (!Array.isArray(candidates) || candidates.length <= limit) return candidates || [];
+  const bucketsByKind = { recommendation: [], similar: [], discovery: [], cross_media: [], other: [] };
+  const order = ["recommendation", "similar", "discovery", "cross_media", "other"];
+  candidates.forEach(cand => {
+    const primaryKind = cand && Array.isArray(cand.sources) && cand.sources[0] && cand.sources[0].kind;
+    if (primaryKind && bucketsByKind[primaryKind]) bucketsByKind[primaryKind].push(cand);
+    else bucketsByKind.other.push(cand);
+  });
+  const chosen = [];
+  const seen = new Set();
+  const cursors = { recommendation: 0, similar: 0, discovery: 0, cross_media: 0, other: 0 };
+  while (chosen.length < limit) {
+    let progressed = false;
+    for (const kind of order) {
+      const list = bucketsByKind[kind];
+      while (cursors[kind] < list.length && seen.has(list[cursors[kind]])) cursors[kind] += 1;
+      if (cursors[kind] < list.length) {
+        const cand = list[cursors[kind]++];
+        seen.add(cand);
+        chosen.push(cand);
+        progressed = true;
+        if (chosen.length >= limit) break;
+      }
+    }
+    if (!progressed) break;
+  }
+  return chosen;
+}
+
 async function applyAiEmbeddings(env, seed, candidates, effectiveAiMode) {
   if (effectiveAiMode === "off" || !candidates || !candidates.length) {
     return { mode: "off", status: "disabled" };
@@ -173,10 +290,10 @@ async function applyAiEmbeddings(env, seed, candidates, effectiveAiMode) {
 
   const startTime = Date.now();
   const candidateLimit = 20; // Bounded batch for budget safety
-  const targetCandidates = candidates.slice(0, candidateLimit);
+  const targetCandidates = selectStratifiedCandidates(candidates, candidateLimit);
 
   const seedKey = `v1:${seed.type}:${seed.id}:${(seed.overview || "").slice(0, 40)}`;
-  let seedVec = embeddingCache.get(seedKey);
+  let seedVec = lruGet(embeddingCache, seedKey);
 
   const toFetch = [];
   const textToIndex = new Map();
@@ -191,7 +308,7 @@ async function applyAiEmbeddings(env, seed, candidates, effectiveAiMode) {
 
   targetCandidates.forEach((cand, i) => {
     const cKey = `v1:${cand.type}:${cand.id}:${(cand.overview || "").slice(0, 40)}`;
-    const cVec = embeddingCache.get(cKey);
+    const cVec = lruGet(embeddingCache, cKey);
     if (cVec) {
       cand._cachedVec = cVec;
     } else {
@@ -209,7 +326,8 @@ async function applyAiEmbeddings(env, seed, candidates, effectiveAiMode) {
   if (toFetch.length > 0) {
     let timer;
     try {
-      const aiPromise = env.AI.run("@cf/baai/bge-small-en-v1.5", { text: toFetch });
+      const aiPromise = Promise.resolve(env.AI.run("@cf/baai/bge-small-en-v1.5", { text: toFetch }));
+      aiPromise.catch(() => {});
       const timeoutPromise = new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error("ai_inference_timeout")), 2500);
       });
@@ -232,7 +350,7 @@ async function applyAiEmbeddings(env, seed, candidates, effectiveAiMode) {
       for (let k = 0; k < fetchIndices.length; k++) {
         const item = fetchIndices[k];
         const vec = vectors[item.fetchIndex];
-        if (!Array.isArray(vec) || !Number.isFinite(vec[0]) || vec.length !== 384) {
+        if (!Array.isArray(vec) || vec.length !== 384 || !vec.every(Number.isFinite)) {
           throw new Error("invalid_vector_dimensions");
         }
         if (item.type === "seed") {
@@ -496,6 +614,13 @@ async function discoverSimilarTmdb(fetcher, env, type, id, target, avoids, signa
   }
 
   const settled = await Promise.allSettled(queries.map(q => tmdbJson(fetcher, env, q.path, signal)));
+  if (queries.length > 0 && !settled.some(r => r.status === "fulfilled")) {
+    const rateLimited = settled.find(r => r.reason && r.reason.status === 429);
+    if (rateLimited) throw rateLimited.reason;
+    const err = new Error("metadata_unavailable");
+    err.status = 502;
+    throw err;
+  }
   const candidates = new Map();
   const avoidKeys = new Set((avoids || []).map(a => a.key));
 
@@ -629,6 +754,12 @@ async function tmdbJson(fetcher, env, path, signal) {
   }
   return response.json();
 }
+async function settleSearchProbes(requests) {
+  const settled = await Promise.allSettled(requests);
+  const rateLimited = settled.find(r => r.status === "rejected" && r.reason && r.reason.status === 429);
+  if (rateLimited) throw rateLimited.reason;
+  return settled.filter(r => r.status === "fulfilled").map(r => r.value);
+}
 async function searchTmdb(fetcher, env, query, filter, signal) {
   const endpoint = filter === "all" ? "multi" : filter;
   const path = (text, page) => `/search/${endpoint}?query=${encodeURIComponent(text)}&include_adult=false&language=en-US&page=${page}`;
@@ -641,7 +772,7 @@ async function searchTmdb(fetcher, env, query, filter, signal) {
     const requests = [...EXPANSIONS].map(letter =>
       tmdbJson(fetcher, env, path(query + letter, 1), signal));
     if (Number(first.total_pages) > 1) requests.push(tmdbJson(fetcher, env, path(query, 2), signal));
-    const pages = await Promise.all(requests);
+    const pages = await settleSearchProbes(requests);
     pages.forEach(page => candidates.push(...results(page, filter)));
   } else {
     const count = Math.min(3, Number.isInteger(first.total_pages) ? first.total_pages : 1);
@@ -652,7 +783,7 @@ async function searchTmdb(fetcher, env, query, filter, signal) {
     if (query.length >= 5 && query.length <= 6 && /^[a-z]+$/i.test(query))
       requests.push(tmdbJson(fetcher, env, path(query.slice(0, 4), 1), signal));
     if (requests.length) {
-      const pages = await Promise.all(requests);
+      const pages = await settleSearchProbes(requests);
       pages.forEach(page => candidates.push(...results(page, filter)));
     }
   }
@@ -735,8 +866,9 @@ async function loadShoofAflamIndex(fetcher, signal) {
           fetcher(`${SHOOFAFLAM_BASE}/api/platforms.json`, { headers: { Accept: "application/json" }, signal: innerCtrl.signal })
         ]);
         if (titlesRes.status !== "fulfilled" || !titlesRes.value.ok) return { titles: [], platformsBySlug: {} };
-        const rawTitles = await titlesRes.value.json();
-        const rawPlats = platRes.status === "fulfilled" && platRes.value.ok ? await platRes.value.json() : [];
+        const rawTitles = await readJsonBounded(titlesRes.value, SHOOFAFLAM_MAX_BYTES);
+        const rawPlats = platRes.status === "fulfilled" && platRes.value.ok
+          ? await readJsonBounded(platRes.value, 512 * 1024) : [];
         const platformsBySlug = {};
         if (Array.isArray(rawPlats)) {
           for (const p of rawPlats) {
@@ -994,7 +1126,7 @@ export async function api(request, env, options = {}) {
   if (request.method !== "GET") return json(405, { error: "method_not_allowed" });
   if (!env.TMDB_TOKEN) return json(503, { error: "metadata_unconfigured" });
   if (limited(request, Date.now())) return json(429, { error: "rate_limited" }, 0, 10);
-  if (url.pathname.startsWith("/api/skips/")) return skipSegments(url, env, options.fetch || fetch);
+  if (url.pathname.startsWith("/api/skips/")) return skipSegments(url, env, options.fetch || fetch, options.ctx);
   let path, shape, ttl;
   if (url.pathname === "/api/recommendations") {
     if ([...url.searchParams.keys()].some(k => !["seeds", "avoid"].includes(k))
@@ -1085,7 +1217,7 @@ export async function api(request, env, options = {}) {
     const genre = url.searchParams.get("with_genres");
     if (genre && !/^[0-9,]{1,50}$/.test(genre)) return json(400, { error: "invalid_query" });
     const year = url.searchParams.get("year");
-    if (year && !/^(19|20)\d{2}s?$|^older$/.test(year)) return json(400, { error: "invalid_query" });
+    if (year && !/^(?:(?:19|20)\d{2}|2020s|2010s|2000s|older)$/.test(year)) return json(400, { error: "invalid_query" });
     const length = url.searchParams.get("length");
     if (length && !["short", "medium", "long"].includes(length)) return json(400, { error: "invalid_query" });
     const rating = url.searchParams.get("rating");
@@ -1130,6 +1262,13 @@ export async function api(request, env, options = {}) {
         shape = async value => {
           const list = (Array.isArray(value.results) ? value.results : []).filter(r => Number.isInteger(r.id) && r.id > 0 && !r.adult).slice(0, 15);
           const settled = await Promise.allSettled(list.map(r => tmdbJson(fetcher, env, `/tv/${r.id}?language=en-US&append_to_response=content_ratings`, controller.signal)));
+          if (list.length > 0 && !settled.some(r => r.status === "fulfilled")) {
+            const rateLimited = settled.find(r => r.reason && r.reason.status === 429);
+            if (rateLimited) throw rateLimited.reason;
+            const err = new Error("metadata_unavailable");
+            err.status = 502;
+            throw err;
+          }
           const matching = [];
           settled.forEach((res, i) => {
             if (res.status !== "fulfilled") return;
@@ -1163,7 +1302,7 @@ export async function api(request, env, options = {}) {
     const kind = parts[2], type = parts[3], id = positive(parts[4]);
     if (url.search || !id || !TYPES.has(type) || parts.length !== (kind === "season" ? 6 : 5))
       return json(400, { error: "invalid_route" });
-    if (kind === "title") { path = `/${type}/${id}?language=en-US&append_to_response=${type === "tv" ? "external_ids,credits,content_ratings,videos" : "credits,release_dates,videos"}`; shape = value => detail(value, type); ttl = 1800; }
+    if (kind === "title") { path = `/${type}/${id}?language=en-US&append_to_response=${type === "tv" ? "external_ids,credits,content_ratings,videos" : "credits,release_dates,videos"}`; shape = value => detail(value, type); ttl = 86400; }
     else if (kind === "providers") { path = `/${type}/${id}/watch/providers`; shape = value => providers(value, type, id); ttl = 900; }
     else if (kind === "season" && type === "tv") {
       const number = positive(parts[5], 100);
@@ -1175,38 +1314,72 @@ export async function api(request, env, options = {}) {
     } else return json(400, { error: "invalid_route" });
   }
   const fetcher = options.fetch || fetch;
+  const ctx = options.ctx || null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
   try {
     if (recommendationSeedsValue) {
-      const cacheKey = recommendationSeedsValue.map(seed => seed.key).join(",") + "|"
-        + recommendationAvoidsValue.map(seed => seed.key).join(",");
-      const cached = recommendationCache.get(cacheKey);
+      const sortedSeeds = recommendationSeedsValue.map(seed => seed.key).slice().sort().join(",");
+      const sortedAvoids = recommendationAvoidsValue.map(seed => seed.key).slice().sort().join(",");
+      const cacheKey = sortedSeeds + "|" + sortedAvoids;
+      const cached = lruGet(recommendationCache, cacheKey);
       if (cached && Date.now() - cached.at < 10 * 60 * 1000) return json(200, cached.value, ttl);
-      const value = await recommendTmdb(fetcher, env, recommendationSeedsValue,
-        recommendationAvoidsValue, controller.signal);
-      if (recommendationCache.size >= 24) recommendationCache.delete(recommendationCache.keys().next().value);
-      recommendationCache.set(cacheKey, { at: Date.now(), value });
-      return json(200, value, ttl);
+      const edgePath = `/edge/recommendations?seeds=${encodeURIComponent(sortedSeeds)}&avoid=${encodeURIComponent(sortedAvoids)}`;
+      const edgeHit = await readEdgeCache(edgePath);
+      if (edgeHit) return edgeHit;
+      const value = await coalesce("rec:" + cacheKey, () => recommendTmdb(fetcher, env,
+        recommendationSeedsValue, recommendationAvoidsValue, controller.signal));
+      lruSet(recommendationCache, cacheKey, { at: Date.now(), value }, 24);
+      const reply = json(200, value, ttl);
+      await writeEdgeCache(edgePath, reply, ttl, ctx);
+      return reply;
     }
     if (discoverParams) {
-      const cacheKey = `${discoverParams.type}:${discoverParams.id}:${discoverParams.target}:${discoverParams.aiMode}|`
-        + (discoverParams.avoids || []).map(s => s.key).join(",");
-      const cached = discoverCache.get(cacheKey);
-      if (cached && Date.now() - cached.at < 15 * 60 * 1000) return json(200, cached.value, ttl);
-      const value = await discoverSimilarTmdb(fetcher, env, discoverParams.type, discoverParams.id,
-        discoverParams.target, discoverParams.avoids, controller.signal, discoverParams.aiMode);
-      if (discoverCache.size >= 40) discoverCache.delete(discoverCache.keys().next().value);
-      discoverCache.set(cacheKey, { at: Date.now(), value });
-      return json(200, value, ttl);
+      const filterAvoids = payload => {
+        if (!discoverParams.avoids || !discoverParams.avoids.length) return payload;
+        const avoidKeys = new Set(discoverParams.avoids.map(s => s.key));
+        return { ...payload, candidates: (payload.candidates || []).filter(c => !avoidKeys.has(`${c.type}:${c.id}`)) };
+      };
+      const baseKey = `${discoverParams.type}:${discoverParams.id}:${discoverParams.target}:${discoverParams.aiMode}`;
+      const edgePath = `/edge/discover-similar/${discoverParams.type}/${discoverParams.id}/${discoverParams.target}/${discoverParams.aiMode}`;
+      const recheckDegradedAi = async value => {
+        if (discoverParams.aiMode !== "off" && value && value.ai
+            && (value.ai.status === "fallback_statistical" || value.ai.status === "circuit_broken")) {
+          const freshCandidates = (value.candidates || []).map(c => ({ ...c }));
+          const aiDiag = await applyAiEmbeddings(env, value.seed, freshCandidates, discoverParams.aiMode);
+          const refreshed = { seed: value.seed, candidates: freshCandidates, ai: aiDiag };
+          if (aiDiag && aiDiag.status === "ok") {
+            lruSet(discoverCache, baseKey, { at: Date.now(), value: refreshed }, 40);
+            await writeEdgeCache(edgePath, json(200, refreshed, ttl), ttl, ctx);
+          }
+          return refreshed;
+        }
+        return value;
+      };
+      const cached = lruGet(discoverCache, baseKey);
+      if (cached && Date.now() - cached.at < 15 * 60 * 1000) {
+        return json(200, filterAvoids(await recheckDegradedAi(cached.value)), ttl);
+      }
+      const edgeHit = await readEdgeCache(edgePath);
+      if (edgeHit) {
+        const parsed = await edgeHit.json();
+        lruSet(discoverCache, baseKey, { at: Date.now(), value: parsed }, 40);
+        return json(200, filterAvoids(await recheckDegradedAi(parsed)), ttl);
+      }
+      const value = await coalesce("disc:" + baseKey, () => discoverSimilarTmdb(fetcher, env,
+        discoverParams.type, discoverParams.id, discoverParams.target, [], controller.signal, discoverParams.aiMode));
+      lruSet(discoverCache, baseKey, { at: Date.now(), value }, 40);
+      if (!value.ai || value.ai.status === "ok" || value.ai.status === "disabled") {
+        await writeEdgeCache(edgePath, json(200, value, ttl), ttl, ctx);
+      }
+      return json(200, filterAvoids(value), ttl);
     }
     if (arabicSearch) {
       const key = `${arabicSearch.type}:${normalizeArabicText(arabicSearch.query)}`;
-      const cached = arabicSearchCache.get(key);
+      const cached = lruGet(arabicSearchCache, key);
       if (cached && Date.now() - cached.at < SEARCH_CACHE_MS) return json(200, cached.value, ttl);
       const value = await searchArabicMultiSource(fetcher, env, arabicSearch.query, arabicSearch.type, controller.signal, options);
-      if (arabicSearchCache.size >= 40) arabicSearchCache.delete(arabicSearchCache.keys().next().value);
-      arabicSearchCache.set(key, { at: Date.now(), value });
+      lruSet(arabicSearchCache, key, { at: Date.now(), value }, 40);
       return json(200, value, ttl);
     }
     if (arabicDetail) {
@@ -1243,28 +1416,40 @@ export async function api(request, env, options = {}) {
     }
     if (search) {
       const key = `${search.type}:${search.query.toLocaleLowerCase()}`;
-      const cached = searchCache.get(key);
+      const cached = lruGet(searchCache, key);
       if (cached && Date.now() - cached.at < SEARCH_CACHE_MS) return json(200, cached.value, ttl);
-      const value = await searchTmdb(fetcher, env, search.query, search.type, controller.signal);
-      if (searchCache.size >= 40) searchCache.delete(searchCache.keys().next().value);
-      searchCache.set(key, { at: Date.now(), value });
-      return json(200, value, ttl);
+      const edgePath = `/edge/search?type=${encodeURIComponent(search.type)}&q=${encodeURIComponent(search.query.toLocaleLowerCase())}`;
+      const edgeHit = await readEdgeCache(edgePath);
+      if (edgeHit) return edgeHit;
+      const value = await coalesce("search:" + key, () => searchTmdb(fetcher, env, search.query, search.type, controller.signal));
+      lruSet(searchCache, key, { at: Date.now(), value }, 40);
+      const reply = json(200, value, ttl);
+      await writeEdgeCache(edgePath, reply, ttl, ctx);
+      return reply;
     }
-    const response = await fetcher(TMDB + path, { headers: {
-      Authorization: `Bearer ${env.TMDB_TOKEN}`, Accept: "application/json" }, signal: controller.signal });
-    if (!response.ok) {
-      if (response.status === 429) {
-        const seconds = Number(response.headers.get("Retry-After"));
-        return json(429, { error: "rate_limited" }, 0,
-          Number.isFinite(seconds) ? Math.max(1, Math.min(60, Math.ceil(seconds))) : 10);
+    const sortedSearch = [...url.searchParams.entries()].sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
+    const canonicalQs = sortedSearch.length ? "?" + new URLSearchParams(sortedSearch).toString() : "";
+    const edgePath = "/edge" + url.pathname + canonicalQs;
+    const edgeHit = await readEdgeCache(edgePath);
+    if (edgeHit) return edgeHit;
+    return await coalesce("route:" + edgePath, async () => {
+      const response = await fetcher(TMDB + path, { headers: {
+        Authorization: `Bearer ${env.TMDB_TOKEN}`, Accept: "application/json" }, signal: controller.signal });
+      if (!response.ok) {
+        if (response.status === 429) {
+          const seconds = Number(response.headers.get("Retry-After"));
+          return json(429, { error: "rate_limited" }, 0,
+            Number.isFinite(seconds) ? Math.max(1, Math.min(60, Math.ceil(seconds))) : 10);
+        }
+        return json(response.status === 404 ? 404 : 502,
+          { error: response.status === 404 ? "not_found" : "metadata_unavailable" });
       }
-      return json(response.status === 404 ? 404 : 502,
-        { error: response.status === 404 ? "not_found" : "metadata_unavailable" });
-    }
-    const reply = json(200, await shape(await response.json()), ttl);
-    // The player on the Video Lab origin reads public episode metadata.
-    if (/^\/api\/(title|season)\/tv\//.test(url.pathname)) reply.headers.set("Access-Control-Allow-Origin", "*");
-    return reply;
+      const reply = json(200, await shape(await response.json()), ttl);
+      // The player on the Video Lab origin reads public episode metadata.
+      if (/^\/api\/(title|season)\/tv\//.test(url.pathname)) reply.headers.set("Access-Control-Allow-Origin", "*");
+      await writeEdgeCache(edgePath, reply, ttl, ctx);
+      return reply;
+    });
   } catch (error) {
     if (error.status === 429) return json(429, { error: "rate_limited" }, 0, error.retryAfter);
     if (error.status) return json(error.status === 404 ? 404 : 502,
@@ -1274,9 +1459,12 @@ export async function api(request, env, options = {}) {
   finally { clearTimeout(timer); }
 }
 
-async function skipSegments(url, env, fetcher) {
+async function skipSegments(url, env, fetcher, ctx = null) {
   const reply = (status, segments = []) => Response.json({ segments }, { status, headers: {
-    "Access-Control-Allow-Origin": "*", "Cache-Control": status === 200 ? "public, max-age=300" : "no-store",
+    "Access-Control-Allow-Origin": "*",
+    "Cache-Control": status === 200 ? "public, max-age=3600" : "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
   } });
   const match = /^\/api\/skips\/(movie|tv)\/([1-9]\d{0,8})(?:\/([1-9]\d{0,3})\/([1-9]\d{0,3}))?$/.exec(url.pathname);
   const rawDuration = url.searchParams.get("duration");
@@ -1284,34 +1472,60 @@ async function skipSegments(url, env, fetcher) {
   if (!match || (match[1] === "tv") !== Boolean(match[3]) || !/^\d{1,8}$/.test(rawDuration || "")
       || milliseconds < 5000 || milliseconds > 43200000 || [...url.searchParams].length !== 1) return reply(400);
   const [, type, id, season, episode] = match;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4500);
-  try {
-    const ids = await tmdbJson(fetcher, env, `/${type}/${id}/external_ids`, controller.signal);
-    if (!/^tt\d{5,12}$/.test(ids?.imdb_id || "")) return reply(200);
-    const query = new URLSearchParams({ imdb_id: ids.imdb_id, duration: String(milliseconds / 1000), adjust: "none" });
-    if (type === "tv") { query.set("season", season); query.set("episode", episode); }
-    const response = await fetcher("https://api.skipdb.tv/api/segments?" + query, {
-      headers: { Accept: "application/json" }, signal: controller.signal, redirect: "error",
-    });
-    if (!response.ok) return reply(503);
-    const value = await response.json();
-    if (value?.imdb_id !== ids.imdb_id || (type === "tv"
-      ? value.season !== Number(season) || value.episode !== Number(episode)
-      : value.season != null || value.episode != null)) return reply(200);
-    const segments = ["intro", "recap"].flatMap(kind => {
-      const segment = value.segments?.[kind];
-      if (segment?.match !== "exact" || segment.adjusted !== false || !Number.isFinite(segment.offset_ms)
-          || Math.abs(segment.offset_ms) > 2000 || !Number.isFinite(segment.confidence)
-          || segment.confidence < 0.8 || segment.confidence > 1
-          || !Number.isSafeInteger(segment.start_ms) || !Number.isSafeInteger(segment.end_ms)
-          || segment.start_ms < 0 || segment.end_ms - segment.start_ms < 5000
-          || segment.end_ms - segment.start_ms > 300000 || segment.end_ms >= milliseconds) return [];
-      return [{ kind, start: segment.start_ms / 1000, end: segment.end_ms / 1000 }];
-    });
-    return reply(200, segments.sort((a, b) => a.end - b.end || a.start - b.start));
-  } catch { return reply(503); }
-  finally { clearTimeout(timer); }
+  const edgePath = `/edge/skips/${type}/${id}/${season || 0}/${episode || 0}?duration=${milliseconds}`;
+  const edgeHit = await readEdgeCache(edgePath);
+  if (edgeHit) return edgeHit;
+  return coalesce("skip:" + edgePath, async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    try {
+      const extEdgePath = `/edge/external-ids/${type}/${id}`;
+      let ids = null;
+      const extHit = await readEdgeCache(extEdgePath);
+      if (extHit) {
+        try { ids = await extHit.json(); } catch { ids = null; }
+      }
+      if (!ids) {
+        ids = await tmdbJson(fetcher, env, `/${type}/${id}/external_ids`, controller.signal);
+        if (ids && typeof ids === "object") {
+          await writeEdgeCache(extEdgePath, json(200, { imdb_id: ids.imdb_id || null }, 86400), 86400, ctx);
+        }
+      }
+      if (!/^tt\d{5,12}$/.test(ids?.imdb_id || "")) {
+        const emptyRes = reply(200);
+        await writeEdgeCache(edgePath, emptyRes, 3600, ctx);
+        return emptyRes;
+      }
+      const query = new URLSearchParams({ imdb_id: ids.imdb_id, duration: String(milliseconds / 1000), adjust: "none" });
+      if (type === "tv") { query.set("season", season); query.set("episode", episode); }
+      const response = await fetcher("https://api.skipdb.tv/api/segments?" + query, {
+        headers: { Accept: "application/json" }, signal: controller.signal, redirect: "error",
+      });
+      if (!response.ok) return reply(503);
+      const value = await response.json();
+      if (value?.imdb_id !== ids.imdb_id || (type === "tv"
+        ? value.season !== Number(season) || value.episode !== Number(episode)
+        : value.season != null || value.episode != null)) {
+        const emptyRes = reply(200);
+        await writeEdgeCache(edgePath, emptyRes, 3600, ctx);
+        return emptyRes;
+      }
+      const segments = ["intro", "recap"].flatMap(kind => {
+        const segment = value.segments?.[kind];
+        if (segment?.match !== "exact" || segment.adjusted !== false || !Number.isFinite(segment.offset_ms)
+            || Math.abs(segment.offset_ms) > 2000 || !Number.isFinite(segment.confidence)
+            || segment.confidence < 0.8 || segment.confidence > 1
+            || !Number.isSafeInteger(segment.start_ms) || !Number.isSafeInteger(segment.end_ms)
+            || segment.start_ms < 0 || segment.end_ms - segment.start_ms < 5000
+            || segment.end_ms - segment.start_ms > 300000 || segment.end_ms >= milliseconds) return [];
+        return [{ kind, start: segment.start_ms / 1000, end: segment.end_ms / 1000 }];
+      });
+      const okRes = reply(200, segments.sort((a, b) => a.end - b.end || a.start - b.start));
+      await writeEdgeCache(edgePath, okRes, 3600, ctx);
+      return okRes;
+    } catch { return reply(503); }
+    finally { clearTimeout(timer); }
+  });
 }
 export {
   aiCircuitBreaker,
@@ -1325,6 +1539,6 @@ export {
   arabicSearchCache,
   normalizeArabicText
 };
-export default { fetch(request, env) {
-  return new URL(request.url).pathname.startsWith("/api/") ? api(request, env) : env.ASSETS.fetch(request);
+export default { fetch(request, env, ctx) {
+  return new URL(request.url).pathname.startsWith("/api/") ? api(request, env, { ctx }) : env.ASSETS.fetch(request);
 } };

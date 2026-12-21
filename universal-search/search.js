@@ -906,6 +906,11 @@
         homeMotion.mode = "target";
       }
     }
+    function emptyTabTarget() {
+      var retry = get("watch-filter-empty-clear"), strip = get("watch-filter-strip");
+      if (retry && !retry.closest("[hidden]")) return retry;
+      return strip && !strip.hidden ? strip.querySelector(".filter-chip:not([hidden])") : null;
+    }
     function startEdgeMotion(group, direction) {
       if (state.view !== "watch" || homeMotion || !hoverPointer) return;
       var controller = homeCarousels[group];
@@ -916,6 +921,7 @@
       var maximum = short ? controller.cards.length - 1 : Infinity;
       if (direction < 0 && current <= minimum || direction > 0 && current >= maximum) return;
       cancelHoverHero(); invalidatePendingHomeHero();
+      controller.row.style.removeProperty("--hold-outline");
       controller.row.classList.add("is-hold-scrolling");
       var now = clock.performance && clock.performance.now ? clock.performance.now() : Date.now();
       homeMotion = { controller: controller, group: group, mode: "edge", passive: true,
@@ -1153,6 +1159,7 @@
       var poster = focused && focused.querySelector ? focused.querySelector(".poster-art") : null;
       var posterHeight = poster ? poster.getBoundingClientRect().height : (controller.width * 1.5);
       row.style.setProperty("--hold-outline-height", posterHeight + "px");
+      row.style.setProperty("--hold-outline", '""');
       row.classList.add("is-hold-scrolling");
 
       track.style.transition = "none";
@@ -4502,8 +4509,8 @@
           else if (key === "ArrowUp") focus(railButtons[Math.max(0, railIndex - 1)]);
           else if (key === "ArrowRight") {
             var remembered = tabLastContent[state.watchTab] || homeLastContent;
-            focus(resolveHomeSelection(remembered)
-              || (remembered && nearestHomeButton(remembered.group)) || first);
+            focus(resolveHomeSelection(remembered) || (remembered && nearestHomeButton(remembered.group))
+              || firstHomeButton() || emptyTabTarget() || first);
           }
           return;
         }
@@ -4842,6 +4849,9 @@
         } else if (heroPreferences.hold && homeMotion.mode === "hold" && event.repeat
             && key === (homeMotion.direction > 0 ? "ArrowRight" : "ArrowLeft")) {
           event.preventDefault(); renewHoldInactivity(); return;
+        } else if (!event.repeat && heroPreferences.carouselMovement !== "glide"
+            && (key === "ArrowLeft" || key === "ArrowRight")) {
+          finishHorizontalMotion();
         }
       }
       if (key === "ArrowLeft" || key === "ArrowRight") {
@@ -4854,7 +4864,8 @@
           }
         }
       }
-      var editing = doc.activeElement === query || !!(doc.activeElement && doc.activeElement.isContentEditable);
+      var editing = doc.activeElement === query || doc.activeElement === get("history-search-input")
+        || !!(doc.activeElement && doc.activeElement.isContentEditable);
       if (nativeEditingKey(event, editing, finePointer)) return;
       if (finePointer && event.key === "Backspace" && !editing) return;
       if (key === "Back") {
@@ -5357,6 +5368,7 @@
       var returned = core.returnEpisode(nav.search);
       var returnedMovie = core.returnMovie(nav.search);
       restoringReturnDetails = !!((returned || returnedMovie) && (!saved || saved.view !== "watch"));
+      var returnSource = saved && ["history", "watch"].indexOf(saved.source) >= 0 ? saved.source : "search";
       if (returned) {
         var acceptedHandoff = consumePlaybackHandoff(returned, "tv");
         var acceptedEpisodeProgress = acceptedHandoff ? returned.progress : null;
@@ -5452,7 +5464,7 @@
           if (!old) core.writeHistory(local, core.item("tv", returned.id, value.title,
             returned.season, returned.episode, returned.subtitle, Date.now(), value));
           openDetails(value, { season: returned.season, episode: returned.episode }, null, value, restoreEpisodes);
-          state.detailSource = saved && saved.source === "history" ? "history" : "search";
+          state.detailSource = returnSource;
           syncRail();
         }, function () {
           setView("watch"); renderHomepage(); focusHomeTarget();
@@ -5470,7 +5482,7 @@
               progress: acceptedMovieProgress || existingMovie && existingMovie.progress || null
             })));
           openDetails(value, null, null, value);
-          state.detailSource = saved && saved.source === "history" ? "history" : "search";
+          state.detailSource = returnSource;
           syncRail();
         }, function () {
           setView("watch"); renderHomepage(); focusHomeTarget();

@@ -1473,7 +1473,7 @@ body.watch-active .watch-home-row.is-virtualized { overflow-x: hidden; }
 body.watch-active .watch-home-row.is-hold-scrolling .watch-home-track { transition: none !important; }
 body.watch-active .watch-home-row.is-hold-scrolling { position: relative; }
 body.watch-active .watch-home-row.is-hold-scrolling::after {
-  content: ""; position: absolute; z-index: 3; pointer-events: none;
+  content: var(--hold-outline, none); position: absolute; z-index: 3; pointer-events: none;
   top: 11px; left: var(--watch-gutter); width: var(--hold-outline-width);
   height: var(--hold-outline-height); border-radius: 8px;
   outline: 2px solid #fff; outline-offset: 3px;

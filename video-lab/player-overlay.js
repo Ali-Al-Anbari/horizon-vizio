@@ -10,7 +10,7 @@
     NATIVE_FOCUS: "NATIVE_FOCUS",
   };
   var PREVIEW_ORIGIN = "https://horizon-video-lab-preview.ali-al-anbari.workers.dev";
-  var CONTROL_IDS = ["rewind", "play-pause", "forward", "previous-episode", "subtitles", "episodes", "next-episode", "manual-end", "provider-choice", "unload-provider", "diagnostics-open", "recover-provider", "experiment-play", "experiment-pause", "experiment-back", "experiment-forward", "experiment-volume", "experiment-unmute", "experiment-focus", "experiment-skip", "watch-exit", "watch-fullscreen", "audio-language", "vidzen-server", "skip-segment"];
+  var CONTROL_IDS = ["rewind", "play-pause", "forward", "previous-episode", "subtitles", "episodes", "next-episode", "manual-end", "provider-choice", "unload-provider", "diagnostics-open", "recover-provider", "watch-exit", "watch-fullscreen", "audio-language", "vidzen-server", "skip-segment"];
   var LEGACY_MASK_SIZE_KEY = "horizon-video-lab-mask-size-v1";
   var CONTROL_SHADING_PRESETS = {
     off: { top: 0, bottom: 0 },
@@ -66,12 +66,8 @@
     var capture = get("remote-capture");
     var overlay = get("overlay");
     var controls = CONTROL_IDS.map(get);
-    var diagnosticButtons = [get("diagnostics-close"), get("compat-quality"),
-      get("compat-autoplay"), get("compat-play"), get("compat-reset"),
-      get("vidfast-autoplay"), get("vidfast-reset"),
-      get("vidlink-default-off"), get("vidlink-default-on"), get("vidlink-jw-on"),
-      get("vidlink-focus-default"), get("vidbolt-autoplay-toggle"), get("vidbolt-auto-recover"),
-      get("vidbolt-stop"), get("vidbolt-native-focus")];
+    var diagnosticButtons = [get("diagnostics-close"), get("vidbolt-autoplay-toggle"),
+      get("vidbolt-auto-recover"), get("vidbolt-stop"), get("vidbolt-native-focus")];
     var menuButtons = [get("menu-cancel"), get("menu-change")];
     var independentButtons = [get("independent-subtitle-off"), get("independent-subtitle-english"),
       get("independent-subtitle-offset"), get("independent-subtitle-setup")];
@@ -198,9 +194,6 @@
       var general = providers.compatible(currentEpisode);
       return animeTitle ? animeKit.PROVIDERS.concat(general) : general;
     }
-    var compatibilityMode = providers.BASELINE;
-    var vidFastMode = providers.BASELINE;
-    var vidLinkMode = "defaultOff";
     var vidBoltAutoplay = true;
     // iOS/Android only let the cross-origin VidBolt frame start sound after a touch inside that frame
     // (a tap on Horizon's controls does not count). Touch players load without autoplay and let the
@@ -244,18 +237,7 @@
     var boltRecoveryFromGeneration = null;
     var boltRecoveryFromLoads = null;
     var boltRecoveryDecision = "no explicit failure signal";
-    var riftState = null;
-    var riftPosition = null;
-    var riftPositionAt = 0;
-    var riftDuration = null;
-    var riftSeekTarget = null;
-    var riftSeekSentAt = 0;
-    var riftStateRequestedAt = null;
-    var riftPaused = null;
     var nativeFocusTimer = null;
-    var focusAttempts = 0;
-    var parentKeysDuringFocus = 0;
-    var lastFocusResult = "none";
     var frameLoaded = false;
     var diagnosticSelected = 0;
     var isMovie = route.mediaType === "movie";
@@ -393,7 +375,7 @@
         return { position: Math.min(position, duration), duration: duration,
           updatedAt: Date.now(), provider: "vidbolt", completed: boltCompleted };
       }
-      if (["vidy", "stellar", "vidzen"].indexOf(provider) >= 0) {
+      if (playbackOnly()) {
         if (labPending || vidzenPending && vidzenPending.command === "seek") return null;
         var minDur = isMovie ? 1200 : 600;
         if (!Number.isFinite(labPosition) || !Number.isFinite(labDuration) || labDuration < minDur
@@ -705,16 +687,11 @@
       return provider === providers.VIDBOLT || provider === "vidy"
         || provider === "vidzen" || provider === providers.YAPGRID || isAnimeProvider();
     }
-    function isCommandProvider() { return provider === providers.VIDRIFT || provider === providers.VIDBOLT
-      || provider === "vidzen"; }
+    function isCommandProvider() { return provider === providers.VIDBOLT || provider === "vidzen"; }
     function transportMode() {
       if (isAnimeProvider()) return "anime";
-      if (provider === "vidzen") return "direct";
-      if (provider === "vidy" || provider === "stellar") return "virtual";
-      if (provider === providers.VIDBOLT || provider === providers.YAPGRID) return "direct";
-      return "unsupported";
+      return provider === "vidy" ? "virtual" : "direct";
     }
-    function usesExperimentalRow() { return provider === providers.VIDRIFT; }
     function renderProviderChoice() {
       if (playbackOnly()) playerShell.classList.add("lab-playback");
       else playerShell.classList.remove("lab-playback");
@@ -748,16 +725,6 @@
       get("watch-exit").hidden = false;
       get("watch-exit").title = route.fromSearch ? "Exit to Watch" : "Exit to Video Lab";
       get("watch-exit").setAttribute("aria-label", get("watch-exit").title);
-      get("experimental-controls").hidden = !usesExperimentalRow();
-      get("experiment-pause").hidden = false;
-      get("experiment-volume").hidden = false;
-      get("experiment-unmute").hidden = provider !== providers.VIDRIFT;
-      get("experiment-focus").hidden = provider !== providers.VIDRIFT;
-      get("experiment-skip").hidden = provider !== providers.VIDRIFT;
-      ["rewind", "play-pause", "forward"].forEach(function (id) {
-        get(id).hidden = usesExperimentalRow();
-        get(id).disabled = playbackOnly() && transportMode() === "unsupported";
-      });
       get("subtitle-mode").textContent = usesHorizonSubtitles()
         ? independentSubtitles.state().enabled ? "EN" : "OFF" : subtitleMode.toUpperCase();
       get("subtitles").hidden = false;
@@ -874,7 +841,7 @@
           get("player-loading").classList.add("is-warning");
           loading("VidZen could not switch to the requested server. Use Reload or choose another provider.");
           if (state === STATES.PLAYBACK_HIDDEN) showControls();
-          if (state === STATES.CONTROLS_VISIBLE) focusControl(23);
+          if (state === STATES.CONTROLS_VISIBLE) focusControl(15);
           get("command-status").textContent = "";
           renderBoltPlayPause(); resetIdle();
           return;
@@ -1407,7 +1374,6 @@
         return !!(boltSession && (boltSession.paused === true || boltSession.pauseIntent || boltSession.endedAt !== null));
       }
       if (playbackOnly()) return !!labPaused;
-      if (provider === providers.VIDRIFT) return riftPaused === true;
       return false;
     }
     function clearIdle() {
@@ -1432,8 +1398,7 @@
       controls.forEach(function (button, index) {
         if (button) button.tabIndex = visible && !button.hidden
           && !button.disabled
-            && (index < 12 || usesExperimentalRow() || index === 20
-            || index === 21 && desktopWatch || index === 22 || index === 23 || index === 24) ? 0 : -1;
+            && (index !== 13 || desktopWatch) ? 0 : -1;
       });
     }
     function focusControl(index) {
@@ -1451,7 +1416,7 @@
       state = STATES.CONTROLS_VISIBLE;
       renderTimeline();
       renderBoltPlayPause();
-      selected = usesExperimentalRow() ? 12 : get("play-pause").disabled ? 8 : 1;
+      selected = 1;
       setOverlayVisible(true);
       focusControl(selected);
       markPause("overlayAt");
@@ -1504,165 +1469,52 @@
       get("screen-reader-status").textContent = touchWatch ? "Tap the picture to show controls." : "Controls hidden. Press an arrow or OK to show controls. Back exits to "
         + (route.fromSearch ? "Watch." : "Video Lab.");
     }
-    function endNativeFocus(reason) {
+    function endNativeFocus() {
       if (state !== STATES.NATIVE_FOCUS) return;
       if (nativeFocusTimer !== null) { clock.clearTimeout(nativeFocusTimer); nativeFocusTimer = null; }
       get("player-shell").classList.remove("native-focus-trial");
       frame.tabIndex = -1;
-      lastFocusResult += "; parent keys " + parentKeysDuringFocus + "; return " + reason;
       state = STATES.PLAYBACK_HIDDEN;
       focus(capture);
       showControls();
-      focusControl(provider === providers.VIDBOLT ? 10 : 9);
-      get("command-status").textContent = provider === providers.VIDBOLT
-        ? "Native input trial ended. Diagnostics is focused; Stop / Unload remains there. CC access is unverified."
-        : "Native input trial ended. Stop / Unload is focused; playback remains unverified.";
+      focusControl(10);
+      get("command-status").textContent = "Native input trial ended. Diagnostics is focused; Stop / Unload remains there. CC access is unverified.";
     }
     function startNativeFocus() {
-      var fromVidLinkDiagnostics = provider === providers.VIDLINK
-        && vidLinkMode !== "jwOn" && state === STATES.DIAGNOSTICS_OPEN;
-      var fromVidRiftControls = provider === providers.VIDRIFT && state === STATES.CONTROLS_VISIBLE;
-      var fromVidBoltDiagnostics = provider === providers.VIDBOLT && state === STATES.DIAGNOSTICS_OPEN;
-      if ((!fromVidLinkDiagnostics && !fromVidRiftControls && !fromVidBoltDiagnostics)
-          || route.invalid || desktopWatch && fromVidBoltDiagnostics) return;
+      if (provider !== providers.VIDBOLT || state !== STATES.DIAGNOSTICS_OPEN
+          || route.invalid || desktopWatch) return;
       if (!frameLoaded || frame.src === "about:blank") {
-        get(fromVidLinkDiagnostics ? "vidlink-compat-status"
-          : fromVidBoltDiagnostics ? "vidbolt-compat-status" : "command-status").textContent =
-          "Wait for iframe load before trying native input.";
+        get("vidbolt-compat-status").textContent = "Wait for iframe load before trying native input.";
         return;
       }
-      if (fromVidLinkDiagnostics || fromVidBoltDiagnostics) closeDiagnostics();
+      closeDiagnostics();
       hideControls(true);
       state = STATES.NATIVE_FOCUS;
-      focusAttempts = Math.min(999, focusAttempts + 1);
-      parentKeysDuringFocus = 0;
       frame.tabIndex = 0;
       get("player-shell").classList.add("native-focus-trial");
-      var trialSeconds = fromVidBoltDiagnostics ? 30 : 12;
-      nativeFocusTimer = clock.setTimeout(function () { endNativeFocus("timeout"); }, trialSeconds * 1000);
-      try {
-        focus(frame);
-        lastFocusResult = doc.activeElement === frame ? "iframe element focused" : "iframe element focus unconfirmed";
-      } catch (_error) {
-        lastFocusResult = "iframe focus failed";
-        endNativeFocus("focus failure");
-      }
+      nativeFocusTimer = clock.setTimeout(function () { endNativeFocus(); }, 30000);
+      try { focus(frame); } catch (_error) { endNativeFocus(); }
       if (state === STATES.NATIVE_FOCUS) get("screen-reader-status").textContent =
-        "Trying native " + providerLabel() + " input for " + trialSeconds
-        + " seconds. Horizon will restore its controls automatically.";
+        "Trying native " + providerLabel() + " input for 30 seconds. Horizon will restore its controls automatically.";
     }
     function navigate(key) {
-      if ((provider === providers.YAPGRID || provider === providers.VIDBOLT || playbackOnly() || isAnimeProvider())
-          && navigateSharedControls(key)) return;
-      if (desktopWatch && selected === 21) {
-        if (key === "ArrowLeft" || key === "ArrowUp") focusControl(11);
-        else if (key === "ArrowRight" || key === "ArrowDown") focusControl(20);
-        return;
-      }
-      if (desktopWatch && selected === 20) {
-        if (key === "ArrowLeft") focusControl(desktopFullscreenButton.disabled ? 11 : 21);
-        else if (key === "ArrowUp") focusControl(11);
-        return;
-      }
-      if (desktopWatch && selected === 11 && (key === "ArrowRight" || key === "ArrowDown")) {
-        focusControl(desktopFullscreenButton.disabled ? 20 : 21); return;
-      }
-      if (route.fromSearch && selected === 20) {
-        if (key === "ArrowLeft" || key === "ArrowUp") focusControl(11);
-        return;
-      }
-      if (route.fromSearch && selected === 11 && (key === "ArrowRight" || key === "ArrowDown")) {
-        focusControl(20); return;
-      }
-      if (usesExperimentalRow()) {
-        if (selected >= 12) {
-          var last = provider === providers.VIDRIFT ? 19 : 16;
-          if (key === "ArrowLeft") focusControl(selected === 12 ? last : selected - 1);
-          else if (key === "ArrowRight") focusControl(selected === last ? 12 : selected + 1);
-          else if (key === "ArrowUp" || key === "ArrowDown") focusControl(10);
-          return;
-        }
-        if (selected === 10 && key === "ArrowDown") { focusControl(12); return; }
-        if (selected === 11 && key === "ArrowDown") { focusControl(12); return; }
-      }
-      if (isMovie) {
-        if (key === "ArrowDown" || key === "ArrowUp") {
-          if (key === "ArrowDown") {
-            if (selected <= 2) focusControl(8);
-            else if (selected === 8) focusControl(!get("unload-provider").hidden ? 9 : 10);
-            else if (selected === 9) focusControl(10);
-            else if (selected === 10 && !get("recover-provider").hidden) focusControl(11);
-          } else {
-            if (selected === 11) focusControl(10);
-            else if (selected === 10) focusControl(!get("unload-provider").hidden ? 9 : 8);
-            else if (selected === 9) focusControl(8);
-            else if (selected === 8) focusControl(1);
-            else if (selected !== 1) focusControl(1);
-          }
-          return;
-        }
-        if (key === "ArrowLeft") {
-          if (selected === 1 || selected === 2) focusControl(selected - 1);
-          else if (selected === 11) focusControl(10);
-          else if (selected === 10) focusControl(!get("unload-provider").hidden ? 9 : 8);
-          else if (selected === 9) focusControl(8);
-          return;
-        }
-        if (key === "ArrowRight") {
-          if (selected === 0 || selected === 1) focusControl(selected + 1);
-          else if (selected === 8) focusControl(!get("unload-provider").hidden ? 9 : 10);
-          else if (selected === 9) focusControl(10);
-          else if (selected === 10 && !get("recover-provider").hidden) focusControl(11);
-          return;
-        }
-      }
-      var next = selected;
-      if (key === "ArrowLeft") {
-        if (selected === 1 || selected === 2 || (selected >= 4 && selected <= 6)) next -= 1;
-        else if (selected === 9) next = 8;
-        else if (selected === 11) next = 10;
-        else if (selected === 10) next = !get("unload-provider").hidden ? 9 : 8;
-      } else if (key === "ArrowRight") {
-        if (selected === 0 || selected === 1 || (selected >= 3 && selected <= 5)) next += 1;
-        else if (selected === 8) next = !get("unload-provider").hidden ? 9 : 10;
-        else if (selected === 9) next = 10;
-        else if (selected === 10 && !get("recover-provider").hidden) next = 11;
-      } else if (key === "ArrowDown") {
-        if (selected <= 2) next = [3, 4, 6][selected];
-        else if (selected >= 3 && selected <= 6) next = manualEndEnabled ? 7 : 8;
-        else if (selected === 7) next = 8;
-        else if (selected === 8) next = !get("unload-provider").hidden ? 9 : 10;
-        else if (selected === 9) next = 10;
-        else if (selected === 10 && !get("recover-provider").hidden) next = 11;
-      } else if (key === "ArrowUp") {
-        if (selected === 0 || selected === 2) next = 1;
-        else if (selected >= 3 && selected <= 6) next = selected === 3 ? 0 : selected === 6 ? 2 : 1;
-        else if (selected === 7) next = 5;
-        else if (selected === 8) next = manualEndEnabled ? 7 : 1;
-        else if (selected === 9) next = 8;
-        else if (selected === 11) next = 10;
-        else if (selected === 10) next = !get("unload-provider").hidden ? 9 : 8;
-      }
-      if (next !== selected) focusControl(next);
-    }
-    function navigateSharedControls(key) {
-      if (upNextTarget && !leavingUpNextFocus && key === "ArrowDown" && selected >= 3 && selected !== 24) {
+      if (upNextTarget && !leavingUpNextFocus && key === "ArrowDown" && selected >= 3 && selected !== 16) {
         focus(upNextButtons[0]);
-        return true;
+        return;
       }
-      var rows = [[24], [0, 1, 2], [3, 5, 6, 8, 23, 11, 7, 9, 4, 22, 10, 21, 20]]
+      var rows = [[16], [0, 1, 2], [3, 5, 6, 8, 15, 11, 7, 9, 4, 14, 10, 13, 12]]
         .map(function (row) { return row.filter(function (index) {
           return controls[index] && !controls[index].hidden && !controls[index].disabled;
         }); }).filter(function (row) { return row.length; });
       var rowIndex = rows.findIndex(function (row) { return row.indexOf(selected) !== -1; });
-      if (rowIndex < 0) { focusControl(get("play-pause").disabled ? 8 : 1); return true; }
+      if (rowIndex < 0) { focusControl(1); return; }
       var row = rows[rowIndex];
       var column = row.indexOf(selected);
       if (upNextTarget && !leavingUpNextFocus && rowIndex === rows.length - 1
-          && row.some(function (index) { return index >= 3 && index !== 24; })
+          && row.some(function (index) { return index >= 3 && index !== 16; })
           && (key === "ArrowDown" || key === "ArrowRight" && column === row.length - 1)) {
         focus(upNextButtons[0]);
-        return true;
+        return;
       }
       if (key === "ArrowLeft" || key === "ArrowRight") {
         var nextColumn = column + (key === "ArrowRight" ? 1 : -1);
@@ -1676,7 +1528,7 @@
             if (nextRow.indexOf(preferred) !== -1) target = nextRow.indexOf(preferred);
           }
           if (row.indexOf(1) !== -1 && key === "ArrowDown" && isMovie) {
-            var moviePreferred = [8, 11, 21][column];
+            var moviePreferred = [8, 11, 13][column];
             if (nextRow.indexOf(moviePreferred) !== -1) target = nextRow.indexOf(moviePreferred);
           }
           focusControl(nextRow[target]);
@@ -1685,7 +1537,6 @@
           if (adjacent >= 0 && adjacent < row.length) focusControl(row[adjacent]);
         }
       }
-      return true;
     }
     function closeMenu() {
       if (state !== STATES.SUBMENU_OPEN) return;
@@ -1944,7 +1795,7 @@
       get("vidzen-server-menu").hidden = true;
       vidzenServerMenuOpen = false;
       state = STATES.CONTROLS_VISIBLE;
-      focusControl(23);
+      focusControl(15);
       resetIdle();
     }
     function chooseVidzenServer() {
@@ -1965,7 +1816,7 @@
       loadProviderFrame(baseline && baseline.position, true);
       if (baseline && baseline.position > 0) armLabPending("server", baseline.position, baseline);
       get("command-status").textContent = "";
-      focusControl(23);
+      focusControl(15);
     }
     function closeAudioLanguageMenu() {
       if (!audioLanguageMenuOpen) return;
@@ -1976,7 +1827,7 @@
       });
       audioLanguageMenuOpen = false;
       state = STATES.CONTROLS_VISIBLE;
-      focusControl(22);
+      focusControl(14);
       resetIdle();
     }
     function audioLanguageMenuKey(key) {
@@ -2587,7 +2438,7 @@
         if (ready) drawTimeline(a.position, a.duration);
         return;
       }
-      var labUsable = (provider === "vidy" || provider === "stellar" || provider === "vidzen")
+      var labUsable = playbackOnly()
         && labPosition !== null && labDuration !== null && labDuration > 0
         && (labPaused || now() - labPositionAt <= 15000);
       var usable = labUsable || provider === providers.VIDBOLT && boltSession
@@ -2742,83 +2593,6 @@
         renderBoltPlayPause();
       }, BOLT_CONTROL_PENDING_MS);
     }
-    function activateExperimental(id) {
-      if (id === "experiment-focus") { startNativeFocus(); return; }
-      if (!usesExperimentalRow() || !frameLoaded || frame.src === "about:blank") {
-        get("command-status").textContent = "Wait for the player to load.";
-        return;
-      }
-      var command = id.slice(11);
-      var args = [];
-      function requestRiftState(reason) {
-        var requested = false;
-        if (riftStateRequestedAt === null || now() - riftStateRequestedAt >= 2000) {
-          if (providers.sendCommand(frame, "get-state", [], provider)) {
-            riftStateRequestedAt = now();
-            diagnostics.recordCommand("get-state");
-            requested = true;
-          }
-        }
-        get("command-status").textContent = reason + (requested ? " Requested VidRift state;"
-          : " Awaiting VidRift state;") + " retry after its position arrives.";
-      }
-      if (command === "back" || command === "forward") {
-        if (provider === providers.VIDRIFT) {
-          if (riftSeekTarget !== null) {
-            requestRiftState("Previous seek has no confirmed position.");
-            return;
-          }
-          if (riftPosition === null || riftDuration === null || now() - riftPositionAt > 8000) {
-            requestRiftState("VidRift position is missing or stale" + (riftPaused ? " while paused." : "."));
-            return;
-          }
-          var destination = Math.max(0, Math.min(riftDuration,
-            riftPosition + (command === "forward" ? 10 : -10)));
-          if (destination === riftPosition) {
-            get("command-status").textContent = "VidRift is at the seek boundary; no seek sent.";
-            return;
-          }
-          args = [destination];
-          command = "resume";
-        }
-        else {
-          if (boltSeekPending) {
-            get("command-status").textContent = "Await a fresh VidBolt position before another seek; no command sent.";
-            return;
-          }
-          if (boltPosition === null || now() - boltPositionAt > 15000) {
-            get("command-status").textContent = "VidBolt position is unavailable or stale; no seek sent.";
-            return;
-          }
-          args = [Math.max(0, Math.min(boltDuration === null ? Infinity : boltDuration,
-            boltPosition + (command === "forward" ? 10 : -10)))];
-          command = "seek";
-        }
-      } else if (command === "volume") command = "volume50";
-      else if (command === "skip" && provider === providers.VIDRIFT) command = "seek-forward";
-      if (command === "unmute" && provider !== providers.VIDRIFT) return;
-      var sent = providers.sendCommand(frame, command, args, provider);
-      if (sent && provider === providers.VIDBOLT && command === "seek") {
-        boltSeekPending = true;
-        if (boltSession) {
-          boltSession.seekUntil = now() + BOLT_SEEK_GRACE_MS;
-          boltSession.seekOrigin = boltPosition;
-          boltSession.seekTarget = args[0];
-          boltSession.seekUnconfirmed = false;
-          boltSession.captionSeekConfirmed = false;
-          independentSubtitles.clear();
-        }
-      }
-      if (sent && provider === providers.VIDRIFT && command === "resume") {
-        riftSeekTarget = args[0];
-        riftSeekSentAt = now();
-      }
-      if (sent) diagnostics.recordCommand(command);
-      get("command-status").textContent = sent
-        ? providerLabel() + " " + command + " sent; provider response and TV effect remain unverified."
-        : providerLabel() + " " + command + " could not be sent.";
-      if (state === STATES.DIAGNOSTICS_OPEN) renderDiagnostics();
-    }
     function activateControl() {
       var id = CONTROL_IDS[selected];
       if (id === "skip-segment") {
@@ -2832,8 +2606,6 @@
         }
         return;
       }
-      if (id.indexOf("experiment-") === 0) { activateExperimental(id); return; }
-      if (usesExperimentalRow() && selected <= 2) return;
       if (selected <= 2 && isAnimeProvider()) {
         if (!anime) return;
         if (selected === 1) anime.toggle();
@@ -2908,11 +2680,10 @@
       }
       if (state === STATES.NATIVE_FOCUS) {
         if (key === "OK" || key === "Back" || key.indexOf("Arrow") === 0) {
-          parentKeysDuringFocus = Math.min(999, parentKeysDuringFocus + 1);
           if (key === "Back" && !event.repeat) {
             event.preventDefault();
             if (typeof event.stopPropagation === "function") event.stopPropagation();
-            endNativeFocus("parent Back");
+            endNativeFocus();
           }
         }
         return; // Other keys are not rewritten as trusted child-frame input.
@@ -2957,7 +2728,7 @@
       }
       if (state === STATES.PLAYBACK_HIDDEN) {
         if (key === "Back") { if (!event.repeat) exitPlayer(); }
-        else if (key === "OK" && !event.repeat && (transportMode() !== "unsupported")) {
+        else if (key === "OK" && !event.repeat) {
           if (provider !== providers.VIDBOLT) pauseTrace = { inputAt: now(), hidden: true };
           overlay.classList.add("is-quick-pause");
           playerShell.classList.add("is-quick-pause");
@@ -3007,31 +2778,13 @@
       if (state === STATES.DIAGNOSTICS_OPEN) {
         if (key === "Back" && !event.repeat) closeDiagnostics();
         else if (key === "OK" && !event.repeat) activateDiagnostic();
-        else if (provider === providers.CINESRC && key === "ArrowDown" && diagnosticSelected === 0)
-          focusDiagnostic(1);
         else if (key === "ArrowUp" && diagnosticSelected > 0) focusDiagnostic(0);
-        else if (provider === providers.CINESRC && key === "ArrowRight" && diagnosticSelected > 0)
-          focusDiagnostic(diagnosticSelected === 4 ? 1 : diagnosticSelected + 1);
-        else if (provider === providers.CINESRC && key === "ArrowLeft" && diagnosticSelected > 0)
-          focusDiagnostic(diagnosticSelected === 1 ? 4 : diagnosticSelected - 1);
-        else if (provider === providers.VIDFAST && key === "ArrowDown" && diagnosticSelected === 0)
-          focusDiagnostic(5);
-        else if (provider === providers.VIDFAST && key === "ArrowRight" && diagnosticSelected === 5)
-          focusDiagnostic(6);
-        else if (provider === providers.VIDFAST && key === "ArrowLeft" && diagnosticSelected === 6)
-          focusDiagnostic(5);
-        else if (provider === providers.VIDLINK && key === "ArrowDown" && diagnosticSelected === 0)
-          focusDiagnostic(7);
-        else if (provider === providers.VIDLINK && key === "ArrowRight" && diagnosticSelected >= 7)
-          focusDiagnostic(diagnosticSelected === (vidLinkMode === "jwOn" ? 9 : 10) ? 7 : diagnosticSelected + 1);
-        else if (provider === providers.VIDLINK && key === "ArrowLeft" && diagnosticSelected >= 7)
-          focusDiagnostic(diagnosticSelected === 7 ? (vidLinkMode === "jwOn" ? 9 : 10) : diagnosticSelected - 1);
-        else if (provider === providers.VIDBOLT && key === "ArrowRight" && diagnosticSelected >= 11)
-          focusDiagnostic(diagnosticSelected === (desktopWatch ? 13 : 14) ? 11 : diagnosticSelected + 1);
-        else if (provider === providers.VIDBOLT && key === "ArrowLeft" && diagnosticSelected >= 11)
-          focusDiagnostic(diagnosticSelected === 11 ? (desktopWatch ? 13 : 14) : diagnosticSelected - 1);
+        else if (provider === providers.VIDBOLT && key === "ArrowRight" && diagnosticSelected >= 1)
+          focusDiagnostic(diagnosticSelected === (desktopWatch ? 3 : 4) ? 1 : diagnosticSelected + 1);
+        else if (provider === providers.VIDBOLT && key === "ArrowLeft" && diagnosticSelected >= 1)
+          focusDiagnostic(diagnosticSelected === 1 ? (desktopWatch ? 3 : 4) : diagnosticSelected - 1);
         else if (provider === providers.VIDBOLT && key === "ArrowDown" && diagnosticSelected === 0)
-          focusDiagnostic(11);
+          focusDiagnostic(1);
         return;
       }
       resetIdle();
@@ -3165,103 +2918,38 @@
       get("diag-frame-events").textContent = data.frameEvents;
       get("diag-events").textContent = data.events;
       get("diag-message-checks").textContent = data.messageChecks;
-      get("diag-sources").textContent = data.sources;
       get("diag-elapsed").textContent = data.elapsed;
       get("diag-assessment").textContent = data.assessment;
       get("diag-vidbolt-session").textContent = boltDiagnostic();
-      get("diag-variant").textContent = "CineSrc test: " + (compatibilityMode === "quality480"
-        ? "Quality 480 only" : compatibilityMode === "autoplayOff"
-          ? "Autoplay off only" : "Baseline (documented defaults)");
-      get("diag-vidfast-mode").textContent = "VidFast test: "
-        + (vidFastMode === "autoPlayTrue" ? "Explicit autoPlay=true" : "Baseline (no optional parameters)");
-      get("diag-vidlink-mode").textContent = "VidLink test: " + (vidLinkMode === "jwOn"
-        ? "JWPlayer · autoplay=true" : "Default · autoplay=" + (vidLinkMode === "defaultOn" ? "true" : "false"));
       get("diag-vidbolt-mode").textContent = touchWatch ? "VidBolt · tap to start" : "VidBolt test: "
         + (vidBoltAutoplay ? "autoPlay=true (default)" : "autoplay off diagnostic");
       get("vidbolt-autoplay-toggle").textContent = vidBoltAutoplay
         ? "Test autoplay off" : "Restore autoPlay=true";
       get("vidbolt-auto-recover").textContent = "Auto Recover: " + (boltAutoRecover ? "ON" : "OFF");
-      get("vidlink-focus-default").hidden = provider !== providers.VIDLINK || vidLinkMode === "jwOn";
-      get("vidlink-focus-default").tabIndex = get("vidlink-focus-default").hidden ? -1
-        : state === STATES.DIAGNOSTICS_OPEN ? 0 : -1;
-      get("vidlink-focus-status").textContent = "Input trial: attempts " + focusAttempts + "; "
-        + lastFocusResult + ". Iframe focus does not prove the player received a key.";
     }
     function focusDiagnostic(index) {
       diagnosticSelected = index;
       focus(diagnosticButtons[index]);
     }
-    function changeCompatibilityMode(nextMode) {
-      if (provider !== providers.CINESRC || state !== STATES.DIAGNOSTICS_OPEN
-          || activeBatch || route.invalid) return;
-      compatibilityMode = providers.compatibilityMode(nextMode);
-      get("compat-status").textContent = "Reloading CineSrc with "
-        + (compatibilityMode === providers.BASELINE ? "baseline settings" : compatibilityMode === "quality480"
-          ? "quality=480 only" : "autoplay=false only")
-        + ". Playback position may be lost; video is unverified.";
-      loadProviderFrame();
-      renderDiagnostics();
-    }
     function activateDiagnostic() {
       if (diagnosticSelected === 0) { closeDiagnostics(); return; }
-      if (provider === providers.VIDBOLT && diagnosticSelected === 14 && !desktopWatch) {
-        startNativeFocus();
-        return;
-      }
-      if (provider === providers.VIDBOLT && diagnosticSelected === 13) {
+      if (provider !== providers.VIDBOLT) return;
+      if (diagnosticSelected === 4) startNativeFocus();
+      else if (diagnosticSelected === 3) {
         closeDiagnostics();
         stopAndUnloadProvider();
-        return;
-      }
-      if (provider === providers.VIDBOLT && diagnosticSelected === 12) {
+      } else if (diagnosticSelected === 2) {
         boltAutoRecover = !boltAutoRecover;
         get("vidbolt-compat-status").textContent = "Auto Recover " + (boltAutoRecover ? "ON" : "OFF")
           + ". Only an active iframe error can trigger one automatic reload. Playback stalls stay diagnostic.";
         renderDiagnostics();
-        return;
-      }
-      if (provider === providers.VIDBOLT && diagnosticSelected === 11) {
+      } else if (diagnosticSelected === 1) {
         vidBoltAutoplay = !vidBoltAutoplay;
         unloadFrame();
         get("vidbolt-compat-status").textContent = "Previous iframe unloaded. Loading "
           + (vidBoltAutoplay ? "autoPlay=true" : "autoplay off diagnostic") + ". Playback remains unverified.";
         loadProviderFrame();
         renderDiagnostics();
-        return;
-      }
-      if (provider === providers.VIDLINK && diagnosticSelected === 10) { startNativeFocus(); return; }
-      if (provider === providers.VIDFAST && (diagnosticSelected === 5 || diagnosticSelected === 6)) {
-        vidFastMode = diagnosticSelected === 5 ? "autoPlayTrue" : providers.BASELINE;
-        get("vidfast-compat-status").textContent = "Reloading VidFast with "
-          + (vidFastMode === "autoPlayTrue" ? "autoPlay=true" : "baseline settings")
-          + ". Iframe load and command delivery do not confirm playback; stream status remains independent.";
-        loadProviderFrame();
-        renderDiagnostics();
-        return;
-      }
-      if (provider === providers.VIDLINK && diagnosticSelected >= 7 && diagnosticSelected <= 9) {
-        vidLinkMode = ["defaultOff", "defaultOn", "jwOn"][diagnosticSelected - 7];
-        unloadFrame();
-        get("vidlink-compat-status").textContent = "Previous iframe unloaded. Loading "
-          + (vidLinkMode === "jwOn" ? "JWPlayer · autoplay=true" : "default · autoplay="
-            + (vidLinkMode === "defaultOn" ? "true" : "false"))
-          + ". Check actual video and audio on the TV.";
-        loadProviderFrame();
-        renderDiagnostics();
-        return;
-      }
-      if (provider !== providers.CINESRC) return;
-      if (diagnosticSelected === 1) changeCompatibilityMode("quality480");
-      else if (diagnosticSelected === 2) changeCompatibilityMode("autoplayOff");
-      else if (diagnosticSelected === 4) changeCompatibilityMode(providers.BASELINE);
-      else if (diagnosticSelected === 3) {
-        get("compat-status").textContent = compatibilityMode === "quality480"
-          ? "Keep the quality test isolated. Reset default or choose Autoplay off before manual play; no command was sent."
-          : !frameLoaded
-          ? "Wait for the CineSrc iframe load event; no play command was sent."
-          : providers.sendCommand(frame, "play", [])
-            ? "One CineSrc play command sent; outcome is unverified. No command will be replayed."
-            : "CineSrc play command could not be sent; playback is unverified.";
       }
     }
     function tickDiagnostics() {
@@ -3279,20 +2967,12 @@
         get("diagnostics-panel").scrollTop = 0;
         get("copy-status").textContent = "Only the report below is copied. Nothing is sent automatically.";
       }
-      get("compat-controls").hidden = provider !== providers.CINESRC;
-      get("vidfast-compat-controls").hidden = provider !== providers.VIDFAST;
-      get("vidlink-compat-controls").hidden = provider !== providers.VIDLINK;
       get("vidbolt-compat-controls").hidden = provider !== providers.VIDBOLT;
       get("vidbolt-native-focus").hidden = desktopWatch || provider !== providers.VIDBOLT;
-      get("vidlink-focus-default").hidden = provider !== providers.VIDLINK || vidLinkMode === "jwOn";
       overlay.classList.add("is-diagnostics");
       controls.forEach(function (button) { if (button) button.tabIndex = -1; });
       diagnosticButtons.forEach(function (button, index) {
-        button.tabIndex = index === 0 || (provider === providers.CINESRC && index < 5)
-          || (provider === providers.VIDFAST && index >= 5 && index <= 6)
-          || (provider === providers.VIDLINK && index >= 7
-            && index <= 10 && (index < 10 || vidLinkMode !== "jwOn"))
-          || (provider === providers.VIDBOLT && index >= 11 && index <= (desktopWatch ? 13 : 14)) ? 0 : -1;
+        button.tabIndex = index === 0 || (provider === providers.VIDBOLT && index <= (desktopWatch ? 3 : 4)) ? 0 : -1;
       });
       focusDiagnostic(0);
       tickDiagnostics();
@@ -3339,12 +3019,6 @@
       get("playback-timeline").hidden = true;
       renderTimeline();
       boltSeekPending = false;
-      riftState = null;
-      riftPosition = null;
-      riftDuration = null;
-      riftSeekTarget = null;
-      riftStateRequestedAt = null;
-      riftPaused = null;
       try { if (frame.src !== "about:blank") frame.src = "about:blank"; } catch (_e) {}
     }
     function stopAndUnloadProvider() {
@@ -3354,7 +3028,6 @@
       get("player-loading").classList.remove("is-warning");
       loading(providerLabel() + " player unloaded. Use Provider to return to YapGrid.");
       get("command-status").textContent = providerLabel() + " player unloaded.";
-      get("provider-telemetry").classList.remove("is-visible");
       focusControl(8);
     }
     function reloadYapGrid() {
@@ -3367,7 +3040,7 @@
     function reloadProvider() {
       if (disposed || route.invalid || activeBatch) return;
       clearLabPending(); clearVidzenPending();
-      if (virtualPaused && (provider === "vidy" || provider === "stellar")) {
+      if (virtualPaused && provider === "vidy") {
         focusControl(11);
         get("command-status").textContent = "";
         return;
@@ -3404,15 +3077,6 @@
       boltDuration = null;
       boltPositionAt = 0;
       boltSeekPending = false;
-      riftState = null;
-      riftPosition = null;
-      riftDuration = null;
-      riftSeekTarget = null;
-      riftStateRequestedAt = null;
-      riftPaused = null;
-      focusAttempts = 0;
-      parentKeysDuringFocus = 0;
-      lastFocusResult = "none";
       frameLoaded = false;
       providerReady = false;
       providerPlaying = false;
@@ -3423,11 +3087,9 @@
           ? savedLabProgress.position : null;
       labFirstClock = null;
       var url = route.invalid ? null : providers.embedUrl(currentEpisode, provider, subtitleMode,
-        nav.origin, catalog, provider === providers.VIDFAST ? vidFastMode
-          : provider === providers.VIDLINK ? vidLinkMode
-          : provider === providers.VIDBOLT ? (vidBoltAutoplay && !touchWatch ? "autoPlayTrue" : "autoPlayOff")
-          : compatibilityMode, labStart, currentAudioLanguage, currentVidzenServer);
-      labRestoreTarget = playbackOnly() && (provider === "vidy" || provider === "stellar" || provider === "vidzen")
+        nav.origin, catalog, provider === providers.VIDBOLT && vidBoltAutoplay && !touchWatch ? "autoPlayTrue" : "autoPlayOff",
+        labStart, currentAudioLanguage, currentVidzenServer);
+      labRestoreTarget = playbackOnly()
         ? labStart : null;
       if (!url) {
         loading(playbackOnly() ? providerLabel() + " does not document a safe exact-episode embed for this selection. Choose another provider."
@@ -3436,8 +3098,7 @@
         return;
       }
       frame.title = providerLabel() + " video player";
-      frame.setAttribute("referrerpolicy", provider === "stellar" || provider === providers.VIDRIFT
-        ? "strict-origin-when-cross-origin" : "no-referrer");
+      frame.setAttribute("referrerpolicy", "no-referrer");
       frame.setAttribute("allow", provider === "vidy" ? "autoplay *; encrypted-media; fullscreen *"
         : provider === providers.VIDBOLT || playbackOnly()
         ? "autoplay; encrypted-media; picture-in-picture; fullscreen"
@@ -3617,15 +3278,10 @@
       if (playbackOnly()) {
         diagnostics.record(message);
         if (!labFirstEvent) labFirstEvent = message.type.slice(4);
-        if (message.type === "lab:ready" && provider === "stellar") {
-          providers.initializeLabFrame(frame, provider);
-          labStatus = "Ready signal received; player initialized only when playback events confirm it.";
-        } else {
-          labStatus = "Provider reported " + message.type.slice(4)
-            + (message.currentTime !== null ? " at " + Math.floor(message.currentTime) + "s" : "")
-            + (message.duration !== null ? " / " + Math.floor(message.duration) + "s" : "")
-            + "; visible frames and sound unverified.";
-        }
+        labStatus = "Provider reported " + message.type.slice(4)
+          + (message.currentTime !== null ? " at " + Math.floor(message.currentTime) + "s" : "")
+          + (message.duration !== null ? " / " + Math.floor(message.duration) + "s" : "")
+          + "; visible frames and sound unverified.";
         var credible = message.identityVerified && message.currentTime !== null && message.duration !== null
           && message.duration >= (isMovie ? 1200 : 600)
           && message.currentTime <= message.duration + 2;
@@ -3781,208 +3437,55 @@
       }
       diagnostics.record(message);
       if (state === STATES.DIAGNOSTICS_OPEN) renderDiagnostics();
-      var telemetry = get("provider-telemetry");
 
-      if (provider === providers.VIDRIFT || provider === providers.VIDBOLT) {
-        if (provider === providers.VIDBOLT) {
-          var wasPlaying = boltSession && boltSession.paused === false;
-          var firstPlay = boltSession && boltSession.playAt === null;
-          recordBoltEvent(message);
-          if (message.type === "vidbolt:timeupdate") {
-            // A short pre-roll is not an episode timeline. Longer ads cannot be
-            // distinguished because VidBolt does not report content identity.
-            var trustedTimeline = boltSession && (boltSession.healthy || boltSession.captionSeekConfirmed) && !boltSession.suspected
-              && !independentTimelineEnded
-              && boltSession.seekTarget === null && !boltSession.seekUnconfirmed
-              && boltSession.duration >= (isMovie ? 1200 : 600)
-              && message.currentTime <= boltSession.duration + 2;
-            independentSubtitles.update(message.currentTime, !!trustedTimeline);
-          } else if (message.type === "vidbolt:ended") {
-            independentTimelineEnded = true;
-            independentSubtitles.clear();
-          }
-          var reveal = message.type === "vidbolt:play" && (firstPlay || !wasPlaying)
-            || message.type === "vidbolt:pause" || message.type === "vidbolt:ended";
-          if (reveal && !(touchWatch && playerShell.classList.contains("tap-to-start"))) {
-            if (state === STATES.PLAYBACK_HIDDEN) showControls();
-            else if (state === STATES.CONTROLS_VISIBLE) resetIdle();
-          }
-          if (state === STATES.DIAGNOSTICS_OPEN) renderDiagnostics();
-        }
-        if (provider === providers.VIDRIFT && typeof message.currentTime === "number"
-            && isFinite(message.currentTime)) {
-          riftPosition = message.currentTime;
-          riftPositionAt = now();
-          if (typeof message.duration === "number" && isFinite(message.duration) && message.duration > 0)
-            riftDuration = message.duration;
-          if (riftSeekTarget !== null && riftPositionAt >= riftSeekSentAt
-              && (Math.abs(riftPosition - riftSeekTarget) <= 2 || riftPositionAt - riftSeekSentAt > 15000))
-            riftSeekTarget = null;
-        }
-        if (message.type === "vidrift:state") {
-          riftStateRequestedAt = null;
-          riftPaused = message.paused;
-          riftState = message;
-          providerReady = true;
-          providerPlaying = !message.paused;
-          telemetry.textContent = "VidRift state: " + (message.paused ? "paused" : "playing")
-            + "; time " + Math.floor(message.currentTime) + "s"
-            + "; volume " + Math.round(message.volume * 100) + "%" + (message.muted ? " muted" : " unmuted")
-            + "; server " + (message.server || "unknown") + ", source " + (message.source || "unknown")
-            + "; audio " + message.audioCount + ", subtitles " + message.subtitleCount
-            + ", qualities " + message.qualityCount + ", servers " + message.serverCount + ".";
-          telemetry.classList.add("is-visible");
-        } else if (message.type === "vidrift:progress" || message.type === "vidbolt:timeupdate") {
-          if (provider === providers.VIDRIFT && riftState) riftState.currentTime = message.currentTime;
-          if (provider === providers.VIDBOLT) {
-            boltPosition = message.currentTime;
-            boltPositionAt = now();
-            if (message.duration !== null && message.duration !== undefined
-                && isFinite(message.duration) && message.duration > 0) {
-              boltDuration = message.duration;
-            }
-            if (boltSeekPending && boltSession && boltSession.seekTarget === null) {
-              boltSeekPending = false;
-            }
-            renderTimeline();
-          }
-          if (provider === providers.VIDBOLT) {
-            // Never shown for VidBolt, so there is nothing to keep current.
-            if (telemetry.classList.contains("is-visible")) telemetry.classList.remove("is-visible");
-          } else {
-            telemetry.textContent = providerLabel() + " reports " + Math.floor(message.currentTime)
-              + "s" + (message.duration !== null && message.duration !== undefined
-                ? " / " + Math.floor(message.duration) + "s" : "") + "; check picture and sound on TV.";
-            telemetry.classList.add("is-visible");
-          }
-        } else if (message.type === "vidrift:command-error") {
-          get("command-status").textContent = "VidRift refused " + message.command
-            + (message.field ? " (" + message.field + ")" : "") + ": " + message.reason + "."
-            + (message.reason === "click-required"
-              ? " Try Focus player and press OK inside VidRift, then retry; TV input support is unverified."
-              : message.reason === "not-ready" ? " Wait for the stream before retrying." : "");
-          if (message.reason === "click-required" || message.reason === "not-ready")
-            get("screen-reader-status").textContent = get("command-status").textContent;
-        } else if (message.type === "vidbolt:durationchange") {
+      if (provider !== providers.VIDBOLT) return;
+      var wasPlaying = boltSession && boltSession.paused === false;
+      var firstPlay = boltSession && boltSession.playAt === null;
+      recordBoltEvent(message);
+      if (message.type === "vidbolt:timeupdate") {
+        // A short pre-roll is not an episode timeline. Longer ads cannot be
+        // distinguished because VidBolt does not report content identity.
+        var trustedTimeline = boltSession && (boltSession.healthy || boltSession.captionSeekConfirmed) && !boltSession.suspected
+          && !independentTimelineEnded
+          && boltSession.seekTarget === null && !boltSession.seekUnconfirmed
+          && boltSession.duration >= (isMovie ? 1200 : 600)
+          && message.currentTime <= boltSession.duration + 2;
+        independentSubtitles.update(message.currentTime, !!trustedTimeline);
+      } else if (message.type === "vidbolt:ended") {
+        independentTimelineEnded = true;
+        independentSubtitles.clear();
+      }
+      var reveal = message.type === "vidbolt:play" && (firstPlay || !wasPlaying)
+        || message.type === "vidbolt:pause" || message.type === "vidbolt:ended";
+      if (reveal && !(touchWatch && playerShell.classList.contains("tap-to-start"))) {
+        if (state === STATES.PLAYBACK_HIDDEN) showControls();
+        else if (state === STATES.CONTROLS_VISIBLE) resetIdle();
+      }
+      if (state === STATES.DIAGNOSTICS_OPEN) renderDiagnostics();
+      if (message.type === "vidbolt:timeupdate") {
+        boltPosition = message.currentTime;
+        boltPositionAt = now();
+        if (message.duration !== null && message.duration !== undefined
+            && isFinite(message.duration) && message.duration > 0) {
           boltDuration = message.duration;
-          renderTimeline();
-        } else if (message.type === "vidbolt:ready") {
-          providerReady = true;
-        } else if (message.type === "vidrift:unpaused" || message.type === "vidbolt:play") {
-          if (provider === providers.VIDRIFT) riftPaused = false;
-          providerPlaying = true;
-        } else if (message.type === "vidrift:paused" || message.type === "vidbolt:pause"
-            || message.type === "vidrift:ended" || message.type === "vidbolt:ended") {
-          if (provider === providers.VIDRIFT) riftPaused = true;
-          providerPlaying = false;
         }
-        if ((providerReady || providerPlaying) && !(touchWatch && boltSession && boltSession.stallOffered)) {
-          if (movieLoadTimer !== null) { clock.clearTimeout(movieLoadTimer); movieLoadTimer = null; }
-          if (!providerFailed) hideLoadingText();
+        if (boltSeekPending && boltSession && boltSession.seekTarget === null) {
+          boltSeekPending = false;
         }
-        return;
-      }
-
-      if (provider === providers.VIDLINK) {
-        if (message.type === "vidlink:play") {
-          providerPlaying = true;
-          if (movieLoadTimer !== null) { clock.clearTimeout(movieLoadTimer); movieLoadTimer = null; }
-          if (!providerFailed) hideLoadingText();
-          get("screen-reader-status").textContent = providerFailed
-            ? "VidLink reports play after an error; picture and audio remain unverified."
-            : "VidLink reports play; confirm picture and audio on the TV.";
-        } else if (message.type === "vidlink:pause" || message.type === "vidlink:seeked"
-            || message.type === "vidlink:ended") {
-          if (message.type !== "vidlink:seeked") providerPlaying = false;
-          get("command-status").textContent = "VidLink reports " + message.event + "; verify on the TV.";
-        } else if (message.type === "vidlink:timeupdate") {
-          if (message.currentTime !== null && message.duration !== null) {
-            telemetry.textContent = "VidLink reports " + Math.floor(message.currentTime)
-              + "s / " + Math.floor(message.duration) + "s; verify against the picture.";
-            telemetry.classList.add("is-visible");
-          }
-        } else if (message.type === "vidlink:media_data") {
-          get("command-status").textContent = "VidLink progress data received; video and audio remain unverified.";
-        } else if (message.type === "vidlink:error") {
-          providerFailed = true;
-          if (movieLoadTimer !== null) { clock.clearTimeout(movieLoadTimer); movieLoadTimer = null; }
-          get("player-loading").classList.add("is-warning");
-          loading("VidLink reports an error. Playback is unverified; use Provider to return to YapGrid.");
-          get("command-status").textContent = "VidLink error: " + message.error;
-        }
-        return;
-      }
-
-      if (message.type === "vidfast:play" || message.event === "play") {
-        providerPlaying = true;
-        if (!providerFailed) {
-          if (movieLoadTimer !== null) { clock.clearTimeout(movieLoadTimer); movieLoadTimer = null; }
-          get("player-loading").classList.remove("is-warning");
-          hideLoadingText();
-        }
-        get("screen-reader-status").textContent = providerFailed
-          ? "VidFast reports play after a stream error; video and audio remain unverified."
-          : "VidFast reports play. Verify visible video and audio on the TV.";
-      } else if (message.type === "vidfast:pause" || message.event === "pause") {
-        providerPlaying = false;
-        get("command-status").textContent = "VidFast reported pause; verify on the TV.";
-      } else if (message.type === "vidfast:timeupdate" || message.event === "timeupdate") {
-        telemetry.textContent = "VidFast reports " + Math.floor(message.currentTime)
-          + "s / " + Math.floor(message.duration) + "s; verify against the picture.";
-        telemetry.classList.add("is-visible");
-      } else if (message.type === "vidfast:playerstatus" || message.event === "playerstatus") {
-        telemetry.textContent = "VidFast status: " + Math.floor(message.currentTime)
-          + "s / " + Math.floor(message.duration) + "s; playback accuracy is unverified.";
-        telemetry.classList.add("is-visible");
-      } else if (message.type === "vidfast:ended" || message.event === "ended") {
-        get("command-status").textContent = "VidFast reported ended; verify on the TV.";
-      } else if (message.type === "vidfast:status" || message.event === "status") {
-        if (typeof message.statusCode === "number" && message.statusCode >= 400) {
-          providerFailed = true;
-          if (movieLoadTimer !== null) { clock.clearTimeout(movieLoadTimer); movieLoadTimer = null; }
-          get("player-loading").classList.add("is-warning");
-          loading("Horizon warning: VidFast reported stream status " + message.statusCode + ". Playback is unverified; use Provider to return to YapGrid.");
-        }
-        get("command-status").textContent = "VidFast reported status " + message.statusCode + "; verify on the TV.";
-      } else if (message.type === "vidfast:media_data" || message.event === "media_data") {
-        get("command-status").textContent = "VidFast sync heartbeat received (" + message.itemCount + " items); video playback unverified.";
-      } else if (message.type === "cinesrc:ready") {
-        if (providerReady || providerFailed) return;
+        renderTimeline();
+      } else if (message.type === "vidbolt:durationchange") {
+        boltDuration = message.duration;
+        renderTimeline();
+      } else if (message.type === "vidbolt:ready") {
         providerReady = true;
-        if (movieLoadTimer !== null) { clock.clearTimeout(movieLoadTimer); movieLoadTimer = null; }
-        if (!providerPlaying) loading("CineSrc reports player ready; video playback is unverified.");
-        providers.sendCommand(frame, "getCurrentTime", [], provider);
-        providers.sendCommand(frame, "getDuration", [], provider);
-      } else if (message.type === "cinesrc:play") {
+      } else if (message.type === "vidbolt:play") {
         providerPlaying = true;
-        providerFailed = false;
+      } else if (message.type === "vidbolt:pause" || message.type === "vidbolt:ended") {
+        providerPlaying = false;
+      }
+      if ((providerReady || providerPlaying) && !(touchWatch && boltSession && boltSession.stallOffered)) {
         if (movieLoadTimer !== null) { clock.clearTimeout(movieLoadTimer); movieLoadTimer = null; }
-        hideLoadingText();
-        get("screen-reader-status").textContent = "CineSrc reports play. Verify visible video and audio on the TV.";
-      } else if (message.type === "cinesrc:error") {
-        providerFailed = true;
-        if (movieLoadTimer !== null) { clock.clearTimeout(movieLoadTimer); movieLoadTimer = null; }
-        loading("CineSrc reported an error. Playback is unverified; use Provider to return to YapGrid.");
-        get("command-status").textContent = "CineSrc error reported: " + message.error;
-      } else if (message.type === "cinesrc:timeupdate") {
-        telemetry.textContent = "CineSrc reports " + Math.floor(message.currentTime)
-          + "s / " + Math.floor(message.duration) + "s; verify against the picture.";
-        telemetry.classList.add("is-visible");
-      } else if (message.type === "cinesrc:response") {
-        telemetry.textContent = "CineSrc " + message.command + " response: " + Math.floor(message.result)
-          + "s; playback accuracy is unverified.";
-        telemetry.classList.add("is-visible");
-      } else if (message.type === "cinesrc:nextepisode") {
-        get("command-status").textContent = "CineSrc reports internal S" + message.season + " E" + message.episode
-          + "; Horizon's selected episode and History were not changed.";
-      } else if (message.type === "cinesrc:sourceused") {
-        get("command-status").textContent = "CineSrc reports source " + message.sourceId + "; playback is unverified.";
-      } else if (message.type === "cinesrc:ended" || message.type === "cinesrc:pause"
-          || message.type === "cinesrc:seeking" || message.type === "cinesrc:seeked"
-          || message.type === "cinesrc:loadedmetadata") {
-        get("command-status").textContent = "CineSrc reported " + message.type.slice(8) + "; verify on the TV.";
-      } else if (message.type === "cinesrc:close") {
-        exitPlayer();
+        if (!providerFailed) hideLoadingText();
       }
     }
     function switchProvider(chosen) {
@@ -3998,9 +3501,6 @@
       provider = chosen;
       labStatus = "Provider switched; player loading.";
       labFirstEvent = null;
-      compatibilityMode = providers.BASELINE;
-      vidFastMode = providers.BASELINE;
-      vidLinkMode = "defaultOff";
       vidBoltAutoplay = true;
       boltAutoAttempts = 0;
       boltRecoveryAttempts = 0;
@@ -4015,13 +3515,8 @@
       boltRecoveryDecision = "no explicit failure signal";
       boltLastConfirmed = null;
       clearUpNext();
-      get("compat-status").textContent = "Each choice reloads CineSrc with one changed setting. Play is a separate manual command.";
-      get("vidfast-compat-status").textContent = "Iframe loading, provider status, and visible playback are separate results.";
-      get("vidlink-compat-status").textContent = "Choose one setting, then check picture and audio on the TV. Each choice unloads the previous player.";
       get("vidbolt-compat-status").textContent = "Changing autoplay unloads and reloads the iframe.";
       renderProviderChoice();
-      get("provider-telemetry").classList.remove("is-visible");
-      get("provider-telemetry").textContent = "Playback position is unverified.";
       if (!isMovie && currentEpisode.showId === 2190) {
         get("metadata-provider-credit").textContent = providerLabel() + " playback availability is unverified";
       } else {
@@ -4045,9 +3540,6 @@
       if (playbackOnly()) {
         labStatus = "Iframe loaded; player initialization and video unverified.";
         if (movieLoadTimer !== null) { clock.clearTimeout(movieLoadTimer); movieLoadTimer = null; }
-        if (provider === "stellar") {
-          providers.initializeLabFrame(frame, provider);
-        }
         if (provider === "vidzen") providers.sendCommand(frame, "getStatus", [], provider);
         hideLoadingText();
       }
@@ -4057,24 +3549,9 @@
         boltSession.latestLoadAt = now();
         if (boltSession.loadedAt === null) boltSession.loadedAt = now();
       }
-      if (provider === providers.VIDRIFT && providers.sendCommand(frame, "get-state", [], provider)) {
-        diagnostics.recordCommand("get-state");
-      }
       if (state === STATES.DIAGNOSTICS_OPEN) renderDiagnostics();
-      if (provider === providers.VIDRIFT || provider === providers.VIDBOLT) {
-        if (provider === providers.VIDBOLT) hideLoadingText();
-        if (provider !== providers.VIDBOLT && !providerReady && !providerPlaying && !providerFailed
-            && !(provider === providers.VIDBOLT && boltSession && boltSession.healthy))
-          loading(providerLabel() + " iframe loaded; awaiting player signal. Picture and sound unverified.");
-      } else if (provider === providers.VIDFAST) {
-        if (!providerReady && !providerPlaying && !providerFailed)
-          loading("VidFast frame loaded; awaiting player signals. Video playback is unverified.");
-      } else if (provider === providers.VIDLINK) {
-        if (!providerPlaying && !providerFailed)
-          loading("VidLink frame loaded; video and audio remain unverified.");
-      } else if (provider === providers.CINESRC) {
-        if (!providerReady && !providerPlaying && !providerFailed)
-          loading("CineSrc frame loaded; awaiting player signals. Video playback is unverified.");
+      if (provider === providers.VIDBOLT) {
+        hideLoadingText();
       } else if (isMovie && !playbackOnly()) {
         if (movieLoadTimer !== null) { clock.clearTimeout(movieLoadTimer); movieLoadTimer = null; }
         hideLoadingText();
@@ -4171,7 +3648,7 @@
       button.addEventListener("click", function () {
         if (touchWatch && playerShell.classList.contains("tap-to-start") && state === STATES.PLAYBACK_HIDDEN) showControls();
         if (disposed || state !== STATES.CONTROLS_VISIBLE) return;
-        if (button.hidden || (index >= 12 && index <= 19 && !usesExperimentalRow())) return;
+        if (button.hidden) return;
         if (selected !== index) {
           episodeLookup += 1;
           episodeLookupPending = false;
@@ -4183,11 +3660,8 @@
     });
     diagnosticButtons.forEach(function (button, index) {
       button.addEventListener("click", function () {
-        if (state !== STATES.DIAGNOSTICS_OPEN || (index > 0 && index < 5 && provider !== providers.CINESRC)
-            || (index >= 5 && index <= 6 && provider !== providers.VIDFAST)
-            || (index >= 7 && index <= 10 && provider !== providers.VIDLINK)
-            || (index >= 11 && provider !== providers.VIDBOLT)
-            || (index === 14 && desktopWatch)) return;
+        if (state !== STATES.DIAGNOSTICS_OPEN || index > 0 && provider !== providers.VIDBOLT
+            || index === 4 && desktopWatch) return;
         diagnosticSelected = index;
         activateDiagnostic();
       });

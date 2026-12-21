@@ -3,23 +3,23 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://image.tmdb.org; script-src 'self'; style-src 'self'; connect-src 'self' https://api.tvmaze.com https://horizon-universal-search-preview.ali-al-anbari.workers.dev https://player.kototv.to https://api.aniskip.com; media-src 'self' blob: https://player.kototv.to; worker-src 'self' blob:; frame-src https://yapgrid.com https://cinesrc.st https://vidfast.vc https://vidlink.pro https://embed.vidrift.net https://vidbolt.xyz https://www.vidy.st https://stellar.rip https://embedwave.cc https://apiplayer.ru https://vidzen.fun https://strm.cx https://megaplay.buzz; object-src 'none'; form-action 'none'; base-uri 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://image.tmdb.org; script-src 'self'; style-src 'self'; connect-src 'self' https://api.tvmaze.com https://horizon-universal-search-preview.ali-al-anbari.workers.dev https://player.kototv.to https://api.aniskip.com; media-src 'self' blob: https://player.kototv.to; worker-src 'self' blob:; frame-src https://yapgrid.com https://vidbolt.xyz https://www.vidy.st https://vidy.st https://vidzen.fun https://strm.cx https://megaplay.buzz; object-src 'none'; form-action 'none'; base-uri 'none'" />
     <meta name="color-scheme" content="dark" />
     <title>Horizon Video Lab · Player Overlay</title>
     <link rel="icon" href="sunrise.svg" />
-    <link rel="stylesheet" href="player-overlay.css?v=vl-25" />
+    <link rel="stylesheet" href="player-overlay.css?v=vl-26" />
     <script src="focus-lease.js" defer></script>
     <script src="player-bridge-client.js" defer></script>
-    <script src="episode-catalog.js?v=vl-4" defer></script>
+    <script src="episode-catalog.js?v=vl-5" defer></script>
     <script src="episode-menu.js?v=2" defer></script>
-    <script src="playback-providers.js?v=vl-2" defer></script>
-    <script src="player-diagnostics.js" defer></script>
+    <script src="playback-providers.js?v=vl-3" defer></script>
+    <script src="player-diagnostics.js?v=vl-2" defer></script>
     <script src="independent-subtitles.js?v=7" defer></script>
     <script src="checkpoint-sync.js?v=4" defer></script>
     <script src="anime-mapping.js?v=2" defer></script>
     <script src="anime-index.js?v=1" defer></script>
     <script src="anime-player.js?v=6" defer></script>
-    <script src="player-overlay.js?v=vl-30" defer></script>
+    <script src="player-overlay.js?v=vl-31" defer></script>
   </head>
   <body>
     <main id="player-shell" class="player-shell">
@@ -41,7 +41,6 @@
             <p id="provider-indicator" class="provider-indicator">YapGrid</p>
           </div>
           <div class="player-dock">
-          <p id="provider-telemetry" class="telemetry">Playback time and progress are unavailable from this embedded player.</p>
           <div id="playback-timeline" class="playback-timeline" aria-label="Reported playback progress" hidden>
             <span id="timeline-current">0:00</span><div id="timeline-track" class="timeline-track" aria-hidden="true"><span id="timeline-fill"></span><span id="timeline-playhead"></span></div><span id="timeline-duration">0:00</span>
           </div>
@@ -71,16 +70,6 @@
             <button id="watch-fullscreen" data-caption="Fullscreen" type="button" tabindex="-1" aria-pressed="false" aria-label="Fullscreen" title="Fullscreen" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg><span class="action-label">Fullscreen</span></button>
             <button id="watch-exit" data-caption="Exit" type="button" tabindex="-1" aria-label="Exit to Watch" title="Exit to Watch" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 5 5v5"/></svg><span class="action-label">Exit to Watch</span></button>
           </div>
-          </div>
-          <div id="experimental-controls" class="control-row experimental" aria-label="Provider controls" hidden>
-            <button id="experiment-play" type="button" tabindex="-1">Play</button>
-            <button id="experiment-pause" type="button" tabindex="-1">Pause</button>
-            <button id="experiment-back" type="button" tabindex="-1">−10s</button>
-            <button id="experiment-forward" type="button" tabindex="-1">+10s</button>
-            <button id="experiment-volume" type="button" tabindex="-1">Volume 50%</button>
-            <button id="experiment-unmute" type="button" tabindex="-1">Unmute</button>
-            <button id="experiment-focus" type="button" tabindex="-1">Focus player · 12s</button>
-            <button id="experiment-skip" type="button" tabindex="-1">Test Skip +10s</button>
           </div>
           <section id="subtitle-menu" class="subtitle-menu" aria-label="Subtitle settings" hidden>
             <h2 id="menu-title">Subtitle mode</h2>
@@ -157,29 +146,6 @@
             <p id="copy-status" role="status">Only the report below is copied. Nothing is sent automatically.</p>
           </div>
           <p id="diag-phone" class="diagnostics-note" hidden></p>
-          <div id="compat-controls" class="compat-controls" hidden>
-            <p id="diag-variant">CineSrc test: Baseline</p>
-            <button id="compat-quality" type="button" tabindex="-1">Quality 480</button>
-            <button id="compat-autoplay" type="button" tabindex="-1">Autoplay off</button>
-            <button id="compat-play" type="button" tabindex="-1">Send play</button>
-            <button id="compat-reset" type="button" tabindex="-1">Reset default</button>
-            <span id="compat-status" role="status">Each choice reloads CineSrc with one changed setting. Play is a separate manual command.</span>
-          </div>
-          <div id="vidfast-compat-controls" class="compat-controls" hidden>
-            <p id="diag-vidfast-mode">VidFast test: Baseline</p>
-            <button id="vidfast-autoplay" type="button" tabindex="-1">Try autoPlay=true</button>
-            <button id="vidfast-reset" type="button" tabindex="-1">Reset VidFast default</button>
-            <span id="vidfast-compat-status" role="status">Iframe loading, provider status, and visible playback are separate results.</span>
-          </div>
-          <div id="vidlink-compat-controls" class="compat-controls" hidden>
-            <p id="diag-vidlink-mode">VidLink test: Default · autoplay=false</p>
-            <button id="vidlink-default-off" type="button" tabindex="-1">Default · autoplay off</button>
-            <button id="vidlink-default-on" type="button" tabindex="-1">Default · autoplay on</button>
-            <button id="vidlink-jw-on" type="button" tabindex="-1">JWPlayer · autoplay on</button>
-            <button id="vidlink-focus-default" type="button" tabindex="-1">Try native Play input · 12s</button>
-            <span id="vidlink-compat-status" role="status">Choose one setting, then check picture and audio on the TV. Each choice unloads the previous player.</span>
-            <span id="vidlink-focus-status">Input trial: none. Iframe focus does not prove the player received a key.</span>
-          </div>
           <div id="vidbolt-compat-controls" class="compat-controls" hidden>
             <p id="diag-vidbolt-mode">VidBolt test: autoPlay=true (default)</p>
             <button id="vidbolt-autoplay-toggle" type="button" tabindex="-1">Test autoplay off</button>
@@ -196,7 +162,6 @@
             <p><strong>Iframe permissions</strong><span id="diag-permissions"></span></p>
             <p><strong>Iframe load / error</strong><span id="diag-frame-events"></span></p>
             <p><strong>Provider messages</strong><span id="diag-events"></span><span id="diag-message-checks"></span></p>
-            <p><strong>Server IDs in order</strong><span id="diag-sources"></span></p>
             <p><strong>Unconfirmed playback time</strong><span id="diag-elapsed"></span></p>
             <p><strong>VidBolt session</strong><span id="diag-vidbolt-session"></span></p>
           </div>

@@ -105,3 +105,27 @@ test("the deployed worker serves no test clips and relays no outside media", asy
   assert.deepEqual(outside, []);
   assert.equal(await (await worker.fetch(new Request("https://lab.example/player-overlay.js"), env)).text(), "asset");
 });
+
+const RETIRED = ["vidlink", "vidfast", "vidrift", "cinesrc", "embedwave", "apiplayer", "stellar"];
+
+test("retired providers fall back to the primary and get no frame permission", () => {
+  const root = {};
+  vm.runInNewContext(read("video-lab/episode-catalog.js"), { window: root });
+  vm.runInNewContext(read("video-lab/playback-providers.js"), { window: root });
+  for (const name of RETIRED) {
+    assert.equal(root.HorizonPlaybackProviders.select(name), "yapgrid", name);
+    assert.equal(root.HorizonEpisodes.parse("?type=movie&id=550&provider=" + name).provider, null, name);
+  }
+  const frames = read("video-lab/player-overlay.html").match(/frame-src ([^;"]+)/)[1].split(" ");
+  assert.deepEqual(frames, ["https://yapgrid.com", "https://vidbolt.xyz", "https://www.vidy.st", "https://vidy.st",
+    "https://vidzen.fun", "https://strm.cx", "https://megaplay.buzz"]);
+});
+
+test("progress saved by a retired provider is still kept", () => {
+  const root = { URL };
+  root.window = root;
+  vm.runInNewContext(read("universal-search/core.js"), root);
+  assert.equal(root.HorizonSearchCore.progressRecord(
+    { position: 100, duration: 1300, updatedAt: 1, provider: "stellar" }).provider, "stellar");
+  assert.match(read("video-lab/player-overlay.js"), /var PROGRESS_PROVIDERS = \[[^\]]*"stellar"/);
+});

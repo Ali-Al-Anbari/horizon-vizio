@@ -25,7 +25,7 @@ const ids = ["episode-close", "diag-phone", "phone-actions", "phone-symptom", "c
     "independent-source-subdl", "independent-source-subvault", "independent-source-opensubtitles",
   "audio-language", "audio-language-mode", "audio-language-menu", "audio-language-status", "provider-menu", "provider-options", "provider-tab-anime", "provider-tab-general",
   "audio-lang-auto", "audio-lang-en", "audio-lang-ja", "audio-lang-de",
-  "command-status", "screen-reader-status", "provider-choice", "unload-provider", "recover-provider", "watch-fullscreen", "watch-exit", "provider-telemetry", "diagnostics-open", "diagnostics-close", "diagnostics-panel", "diag-experimental", "diag-user-agent", "diag-media-source", "diag-native-hls", "diag-html5", "diag-permissions", "diag-frame-events", "diag-events", "diag-message-checks", "diag-sources", "diag-elapsed", "diag-assessment", "diag-vidbolt-session", "compat-controls", "compat-quality", "compat-play", "compat-autoplay", "compat-reset", "compat-status", "diag-variant", "vidfast-compat-controls", "vidfast-autoplay", "vidfast-reset", "vidfast-compat-status", "diag-vidfast-mode", "vidlink-compat-controls", "vidlink-default-off", "vidlink-default-on", "vidlink-jw-on", "vidlink-focus-default", "vidlink-focus-status", "vidlink-compat-status", "diag-vidlink-mode", "vidbolt-compat-controls", "vidbolt-autoplay-toggle", "vidbolt-auto-recover", "vidbolt-stop", "vidbolt-native-focus", "diag-vidbolt-mode", "vidbolt-compat-status", "experimental-controls", "experiment-play", "experiment-pause", "experiment-back", "experiment-forward", "experiment-volume", "experiment-unmute", "experiment-focus", "experiment-skip", "player-shell"];
+  "command-status", "screen-reader-status", "provider-choice", "unload-provider", "recover-provider", "watch-fullscreen", "watch-exit", "diagnostics-open", "diagnostics-close", "diagnostics-panel", "diag-experimental", "diag-user-agent", "diag-media-source", "diag-native-hls", "diag-html5", "diag-permissions", "diag-frame-events", "diag-events", "diag-message-checks", "diag-elapsed", "diag-assessment", "diag-vidbolt-session", "vidbolt-compat-controls", "vidbolt-autoplay-toggle", "vidbolt-auto-recover", "vidbolt-stop", "vidbolt-native-focus", "diag-vidbolt-mode", "vidbolt-compat-status", "player-shell"];
 const baseUrl = "https://yapgrid.com/embed/tv/2190/13/2";
 const previewOrigin = "https://horizon-video-lab-preview.ali-al-anbari.workers.dev";
 
@@ -88,18 +88,18 @@ test("desktop video-area clicks use VidBolt's confirmed command path", () => {
   app.get("player-shell").click();
   assert.equal(app.posted.at(-1).data.type, "play");
 });
-test("identity-checked Stellar completion reaches Watch history without short-ad completion", () => {
+test("identity-checked Vidy completion reaches Watch history without short-ad completion", () => {
   const saved = progressStorage();
-  const app = setup({ search: "?type=movie&id=155&provider=stellar&from=search", progressStorage: saved,
+  const app = setup({ search: "?type=movie&id=155&provider=vidy&from=search", progressStorage: saved,
     desktop: true });
   app.message({ type: "PLAYER_EVENT", data: { event: "ended", currentTime: 119,
-    duration: 120, tmdbId: 155, mediaType: "movie" } }, "https://stellar.rip");
+    duration: 120, id: 155, mediaType: "movie" } }, "https://vidy.st");
   assert.equal(saved.read().items.length, 0);
   app.message({ type: "PLAYER_EVENT", data: { event: "ended", currentTime: 6900,
-    duration: 7200, tmdbId: 155, mediaType: "movie" } }, "https://stellar.rip");
+    duration: 7200, id: 155, mediaType: "movie" } }, "https://vidy.st");
   assert.equal(saved.read().items[0].completed, true);
   app.get("watch-exit").click();
-  assert.match(app.navigation[0], /progressProvider=stellar.*completed=1/);
+  assert.match(app.navigation[0], /progressProvider=vidy.*completed=1/);
 });
 
 function fixtureResolver() {
@@ -1179,17 +1179,16 @@ test("movie provider list selects VidBolt and Vidy by D-pad", () => {
   assert.equal(app.get("provider-choice").textContent, "Provider: Vidy");
   assert.equal(app.get("unload-provider").hidden, false);
   assert.equal(app.get("recover-provider").hidden, false);
-  assert.equal(app.get("play-pause").disabled, false);
+  assert.ok(!app.get("play-pause").disabled);
 });
 
-test("Stellar virtual controls remain reachable but iframe load alone never records progress", () => {
-  const app = setup({ search: "?type=movie&id=155&provider=stellar&from=search" });
+test("Vidy virtual controls remain reachable but iframe load alone never records progress", () => {
+  const app = setup({ search: "?type=movie&id=155&provider=vidy&from=search" });
   assert.equal(app.get("player-frame").src,
-    "https://stellar.rip/en/watch/embed/movie/155?autoPlay=true&nextButton=false&autoNext=false");
-  assert.equal(app.get("play-pause").disabled, false);
-  assert.equal(app.get("rewind").disabled, false);
-  assert.equal(app.get("forward").disabled, false);
-  assert.equal(app.get("subtitles").disabled, true);
+    "https://www.vidy.st/movie/155?autoplay=true&nextEpisode=false&episodeSelector=false&autoplayNextEpisode=false");
+  assert.ok(!app.get("play-pause").disabled);
+  assert.ok(!app.get("rewind").disabled);
+  assert.ok(!app.get("forward").disabled);
   app.get("player-frame").fire("load");
   app.key("ArrowDown");
   assert.equal(app.document.activeElement.id, "play-pause");
@@ -1198,33 +1197,33 @@ test("Stellar virtual controls remain reachable but iframe load alone never reco
   assert.match(app.get("diag-experimental").textContent, /Host play, pause, and seek are undocumented/);
 });
 
-test("Stellar progress is identity checked and a switched provider ignores the old iframe", () => {
+test("Vidy progress is identity checked and a switched provider ignores the old iframe", () => {
   const saved = progressStorage();
-  const app = setup({ search: "?type=movie&id=155&provider=stellar", progressStorage: saved });
+  const app = setup({ search: "?type=movie&id=155&provider=vidy", progressStorage: saved });
   const old = app.get("player-frame");
   app.message({ type: "PLAYER_EVENT", data: { event: "timeupdate", currentTime: 31, duration: 7200,
-    tmdbId: 155, mediaType: "movie" } },
-    "https://stellar.rip", old.contentWindow);
+    id: 155, mediaType: "movie" } },
+    "https://vidy.st", old.contentWindow);
   app.key("ArrowDown");
   app.get("diagnostics-open").click();
   assert.match(app.get("diag-experimental").textContent, /31s/);
   app.key("Backspace");
-  chooseProvider(app, "Vidy");
+  chooseProvider(app, "VidZen");
   assert.notEqual(app.get("player-frame"), old);
   app.message({ type: "PLAYER_EVENT", data: { event: "timeupdate", currentTime: 99, duration: 7200 } },
-    "https://stellar.rip", old.contentWindow);
+    "https://vidy.st", old.contentWindow);
   app.key("ArrowDown");
   app.get("diagnostics-open").click();
   assert.doesNotMatch(app.get("diag-experimental").textContent, /99s/);
   assert.equal(saved.read().items[0].position, 31);
 });
 
-test("Stellar virtual pause stops iframe and verifies resume before advancing progress", () => {
+test("Vidy virtual pause stops iframe and verifies resume before advancing progress", () => {
   const saved = progressStorage();
-  const app = setup({ search: "?type=movie&id=155&provider=stellar", progressStorage: saved });
+  const app = setup({ search: "?type=movie&id=155&provider=vidy", progressStorage: saved });
   const report = (time, source = app.get("player-frame").contentWindow) => app.message({ type: "PLAYER_EVENT",
     data: { event: "timeupdate", currentTime: time, duration: 7200,
-      tmdbId: 155, mediaType: "movie" } }, "https://stellar.rip", source);
+      id: 155, mediaType: "movie" } }, "https://vidy.st", source);
   app.get("player-frame").fire("load");
   report(120);
   app.key("ArrowDown");
@@ -1234,7 +1233,7 @@ test("Stellar virtual pause stops iframe and verifies resume before advancing pr
   assert.equal(app.get("play-pause-label").textContent, "Resume");
   assert.equal(saved.read().items[0].position, 120);
   app.get("play-pause").click();
-  assert.match(app.get("player-frame").src, /startAt=120/);
+  assert.match(app.get("player-frame").src, /progress=120/);
   assert.notEqual(app.get("player-frame"), old);
   report(10, old.contentWindow);
   assert.equal(saved.read().items[0].position, 120, "retired iframe cannot alter progress");
@@ -1271,10 +1270,10 @@ test("Vidy timestamp seek requires confirmation and failed reload leaves control
 
 test("virtual pause retains focus through Reload and provider switching", () => {
   const saved = progressStorage();
-  const app = setup({ search: "?showId=1399&season=1&episode=1&provider=stellar", progressStorage: saved });
+  const app = setup({ search: "?showId=1399&season=1&episode=1&provider=vidy", progressStorage: saved });
   app.get("player-frame").fire("load");
   app.message({ type: "PLAYER_EVENT", data: { event: "timeupdate", currentTime: 300,
-    duration: 3600, tmdbId: 1399, mediaType: "tv", season: 1, episode: 1 } }, "https://stellar.rip");
+    duration: 3600, id: 1399, mediaType: "tv", season: 1, episode: 1 } }, "https://vidy.st");
   app.key("ArrowDown");
   app.get("play-pause").click();
   assert.equal(app.get("player-frame").src, "about:blank");
@@ -1290,9 +1289,9 @@ test("virtual pause retains focus through Reload and provider switching", () => 
 
 test("virtual paused seek uses Horizon escalation without moving stored checkpoint", () => {
   const saved = progressStorage();
-  const app = setup({ search: "?type=movie&id=155&provider=stellar", progressStorage: saved });
+  const app = setup({ search: "?type=movie&id=155&provider=vidy", progressStorage: saved });
   const report = time => app.message({ type: "PLAYER_EVENT", data: { event: "timeupdate",
-    currentTime: time, duration: 7200, tmdbId: 155, mediaType: "movie" } }, "https://stellar.rip");
+    currentTime: time, duration: 7200, id: 155, mediaType: "movie" } }, "https://vidy.st");
   app.get("player-frame").fire("load"); report(1200);
   app.key("ArrowDown"); app.get("play-pause").click();
   app.get("forward").focus();
@@ -1302,7 +1301,7 @@ test("virtual paused seek uses Horizon escalation without moving stored checkpoi
   assert.equal(app.get("player-frame").src, "about:blank");
   assert.equal(saved.read().items[0].position, 1200);
   app.get("play-pause").click();
-  assert.match(app.get("player-frame").src, /startAt=1800/);
+  assert.match(app.get("player-frame").src, /progress=1800/);
   report(1802);
   assert.equal(app.get("command-status").textContent, "");
   assert.equal(saved.read().items[0].position, 1200,
@@ -1421,11 +1420,10 @@ test("VidZen server switch preserves playable video on checkpoint timeout and ke
 });
 
 test("all visible providers share D-pad access to Provider, Reload, and Exit", () => {
-  for (const provider of ["yapgrid", "vidbolt", "vidy", "stellar", "embedwave", "apiplayer", "vidzen"]) {
+  for (const provider of ["yapgrid", "vidbolt", "vidy", "vidzen"]) {
     const app = setup({ search: `?type=movie&id=550&provider=${provider}&from=search` });
     app.key("ArrowDown");
-    assert.equal(app.document.activeElement.id,
-      ["embedwave", "apiplayer"].includes(provider) ? "provider-choice" : "play-pause", provider);
+    assert.equal(app.document.activeElement.id, "play-pause", provider);
     app.key("ArrowDown");
     assert.equal(app.document.activeElement.id, "recover-provider", provider);
     app.key("ArrowLeft");
@@ -1633,13 +1631,11 @@ test("YapGrid and VidBolt render the same control rows and D-pad targets", () =>
   const ids = paths.map(item => item[0]);
   for (const [provider, search] of [["YapGrid", "?sub=on"], ["VidBolt", "?sub=on&provider=vidbolt"]]) {
     const sample = setup({ search });
-    assert.equal(sample.get("experimental-controls").hidden, true, provider);
     assert.equal(sample.get("unload-provider").hidden, true, provider);
     assert.deepEqual(ids.filter(id => !sample.get(id).hidden), ids, provider);
     if (provider === "VidBolt") {
       sample.key("ArrowUp");
       sample.message({ type: "timeupdate", time: 6.31 }, "https://vidbolt.xyz");
-      assert.equal(sample.get("provider-telemetry").classList.contains("is-visible"), false);
       assert.equal(sample.get("play-pause-label").textContent, "Play / Pause");
     }
     for (const [target, keys] of paths) {
@@ -1863,59 +1859,18 @@ test("provider switching keeps controls for VidBolt and disables unsupported lab
     app.key("ArrowDown"); app.get("provider-choice").focus(); chooseProvider(app, name);
     assert.equal(app.get("provider-choice").textContent, "Provider: " + name);
     assert.deepEqual(["rewind", "play-pause", "forward"].map(id => app.get(id)), primary);
-    assert.equal(app.get("experimental-controls").hidden, true);
     app.key("ArrowDown");
     assert.equal(app.document.activeElement.id, "provider-choice");
     app.key("Backspace");
   }
 });
 
-test("VidFast errors stay on the selected provider until the user switches", () => {
-  const app = setup({ search: "?type=movie&id=550&provider=vidfast" });
-  assert.equal(app.get("player-frame").src, "https://vidfast.vc/movie/550");
-  app.get("player-frame").fire("error");
-  assert.match(app.get("player-loading").textContent, /could not load/);
-  assert.equal(app.get("player-loading").hidden, false);
+test("user-controlled Stop / Unload action frees the iframe and focuses provider-choice", () => {
+  const app = setup({ search: "?type=movie&id=550&provider=vidy" });
+  assert.match(app.get("player-frame").src, /^https:\/\/www\.vidy\.st\/movie\/550\?/);
   app.key("ArrowDown");
   app.key("ArrowDown");
-  assert.equal(app.document.activeElement.id, "provider-choice");
-  chooseProvider(app, "YapGrid");
-  assert.equal(app.get("player-frame").src, "https://yapgrid.com/embed/movie/550");
-});
-
-test("VidFast warning banner is unobtrusive, and MEDIA_DATA / status messages do not falsely claim playback", () => {
-  const app = setup({ search: "?type=movie&id=550&provider=vidfast" });
-  assert.equal(app.get("player-loading").textContent, "Opening VidFast…");
-  assert.equal(app.get("player-loading").classList.contains("is-warning"), false);
-
-  // 12s timeout triggers Horizon warning banner
-  app.advance(12000);
-  assert.match(app.get("player-loading").textContent, /^Horizon warning: VidFast is taking longer/);
-  assert.equal(app.get("player-loading").classList.contains("is-warning"), true);
-
-  // MEDIA_DATA sync does not clear timeout banner or claim video playback
-  app.message({ type: "MEDIA_DATA", data: { t550: { id: 550 } } }, "https://vidfast.vc");
-  assert.match(app.get("command-status").textContent, /sync heartbeat received/);
-  assert.equal(app.get("player-loading").hidden, false);
-
-  // Status 404 reports stream error
-  app.message({ event: "status", data: 404 }, "https://vidfast.vc");
-  assert.match(app.get("player-loading").textContent, /status 404/);
-  assert.equal(app.get("player-loading").classList.contains("is-warning"), true);
-
-  // A provider play report after a stream error does not prove recovery.
-  app.message({ type: "PLAYER_EVENT", data: { event: "play", currentTime: 0, duration: 100 } }, "https://vidfast.vc");
-  assert.equal(app.get("player-loading").hidden, false);
-  assert.match(app.get("screen-reader-status").textContent, /after a stream error/);
-});
-
-test("user-controlled Stop / Unload action frees VidFast iframe and focuses provider-choice", () => {
-  const app = setup({ search: "?type=movie&id=550&provider=vidfast" });
-  assert.equal(app.get("player-frame").src, "https://vidfast.vc/movie/550");
-  app.key("ArrowDown");
-  app.key("ArrowDown");
-  assert.equal(app.document.activeElement.id, "provider-choice");
-  app.key("ArrowDown");
+  app.key("ArrowRight");
   assert.equal(app.document.activeElement.id, "unload-provider");
   app.key("Enter");
   assert.equal(app.get("player-frame").src, "about:blank");
@@ -1923,34 +1878,10 @@ test("user-controlled Stop / Unload action frees VidFast iframe and focuses prov
   assert.equal(app.document.activeElement.id, "provider-choice");
 });
 
-test("VidFast diagnostic selector reloads only with documented autoPlay and resets", () => {
-  const app = setup({ search: "?type=movie&id=550&provider=vidfast" });
-  app.key("ArrowDown"); app.key("ArrowDown"); app.key("ArrowDown"); app.key("ArrowDown"); app.key("Enter");
-  assert.equal(app.state(), "DIAGNOSTICS_OPEN");
-  assert.equal(app.get("vidfast-compat-controls").hidden, false);
-  assert.equal(app.get("compat-controls").hidden, true);
-  assert.match(app.get("diag-vidfast-mode").textContent, /Baseline/);
-  app.key("ArrowDown");
-  assert.equal(app.document.activeElement.id, "vidfast-autoplay");
-  app.key("Enter");
-  assert.equal(app.get("player-frame").src, "https://vidfast.vc/movie/550?autoPlay=true");
-  assert.match(app.get("diag-vidfast-mode").textContent, /Explicit autoPlay=true/);
-  app.get("player-frame").fire("load");
-  assert.match(app.get("diag-frame-events").textContent, /iframe load/);
-  app.message({ type: "MEDIA_DATA", data: { t550: { id: 550 } } }, "https://vidfast.vc");
-  app.message({ event: "status", data: 500 }, "https://vidfast.vc");
-  assert.match(app.get("diag-assessment").textContent, /stream status 500; autoplay cause is unestablished/);
-  assert.equal(app.get("player-loading").hidden, false);
-  app.key("ArrowRight"); app.key("Enter");
-  assert.equal(app.get("player-frame").src, "https://vidfast.vc/movie/550");
-  assert.equal(app.get("diag-frame-events").textContent, "none observed");
-  assert.match(app.get("diag-vidfast-mode").textContent, /Baseline/);
-  assert.equal(app.posted.length, 0, "selector never sends postMessage Play");
-});
-
 test("temporary diagnostic panel is D-pad accessible and keeps Back and playback intact", () => {
-  const app = setup({ search: "?type=movie&id=550&provider=vidfast" });
-  app.key("ArrowDown"); app.key("ArrowDown"); app.key("ArrowDown"); app.key("ArrowDown");
+  const app = setup({ search: "?type=movie&id=550&provider=vidbolt" });
+  app.key("ArrowDown");
+  app.get("diagnostics-open").focus();
   assert.equal(app.document.activeElement.id, "diagnostics-open");
   app.key("Enter");
   assert.equal(app.state(), "DIAGNOSTICS_OPEN");
@@ -1958,10 +1889,10 @@ test("temporary diagnostic panel is D-pad accessible and keeps Back and playback
   assert.equal(app.get("diagnostics-panel").hidden, false);
   assert.match(app.get("diag-user-agent").textContent, /Mock Vizio Test/);
   assert.match(app.get("diag-media-source").textContent, /MSE fMP4 AVC\/AAC yes/);
-  assert.match(app.get("diag-permissions").textContent, /autoplay; fullscreen; picture-in-picture/);
-  app.message({ type: "PLAYER_EVENT", data: { event: "play", currentTime: 0, duration: 100 } }, "https://wrong.test");
+  assert.match(app.get("diag-permissions").textContent, /autoplay; encrypted-media; picture-in-picture; fullscreen/);
+  app.message({ type: "play" }, "https://wrong.test");
   assert.equal(app.get("diag-events").textContent, "none received");
-  app.message({ type: "PLAYER_EVENT", data: { event: "play", currentTime: 0, duration: 100 } }, "https://vidfast.vc");
+  app.message({ type: "play" }, "https://vidbolt.xyz");
   assert.match(app.get("diag-events").textContent, /play/);
   app.advance(3000);
   assert.match(app.get("diag-elapsed").textContent, /3s since iframe launch/);
@@ -1987,303 +1918,11 @@ test("TV diagnostics are reachable without changing episode or sending Pico comm
   assert.equal(app.document.activeElement.id, "diagnostics-open");
 });
 
-test("CineSrc is excluded from the experiment and never initializes", () => {
-  const movieApp = setup({ search: "?type=movie&id=550&provider=cinesrc" });
-  assert.equal(movieApp.get("player-frame").src, "https://yapgrid.com/embed/movie/550");
-  assert.equal(movieApp.get("provider-choice").textContent, "Provider: YapGrid");
-
-  const tvApp = setup({ search: "?showId=1396&season=1&episode=2&provider=cinesrc" });
-  assert.match(tvApp.get("player-frame").src, /yapgrid\.com/);
-  assert.equal(tvApp.get("provider-choice").textContent, "Provider: YapGrid");
-});
-
-test("iframe events and rejected direct-frame messages are distinct from VidFast events", () => {
-  const app = setup({ search: "?type=movie&id=550&provider=vidfast" });
-  app.key("ArrowDown"); app.key("ArrowDown"); app.key("ArrowDown"); app.key("ArrowDown"); app.key("Enter");
-  app.get("player-frame").fire("load");
-  assert.match(app.get("diag-frame-events").textContent, /iframe load/);
-  assert.equal(app.get("diag-events").textContent, "none received");
-  app.message({ type: "PLAYER_EVENT", data: { event: "play" } }, "https://wrong.test");
-  app.message({ type: "unknown" }, "https://vidfast.vc");
-  assert.equal(app.get("diag-events").textContent, "none received");
-  assert.equal(app.get("diag-message-checks").textContent,
-    "Direct-frame ignored: origin 1; envelope 1 (last: unknown)");
-  app.message({ type: "PLAYER_EVENT", data: { event: "play", currentTime: 10, duration: 100 } }, "https://vidfast.vc");
-  assert.match(app.get("diag-events").textContent, /play/);
-  app.get("player-frame").fire("error");
-  assert.match(app.get("diag-frame-events").textContent, /iframe load.*iframe error/);
-  assert.doesNotMatch(app.get("diag-events").textContent, /iframe error/);
-});
-
-test("YapGrid diagnostics expose no CineSrc compatibility controls or URL changes", () => {
-  const app = setup({ search: "?type=movie&id=550" });
-  const original = app.get("player-frame").src;
-  app.key("ArrowDown"); app.get("diagnostics-open").focus(); app.key("Enter");
-  assert.equal(app.get("compat-controls").hidden, true);
-  app.key("ArrowDown");
-  assert.equal(app.document.activeElement.id, "diagnostics-close");
-  assert.equal(app.get("player-frame").src, original);
-  assert.equal(app.get("player-frame").sourceChanges, 1);
-});
-
-test("legacy VidFast route returns to YapGrid then enters VidBolt", () => {
-  const app = setup({ search: "?type=movie&id=550&provider=vidfast" });
-  assert.equal(app.get("player-frame").src, "https://vidfast.vc/movie/550");
-  app.key("ArrowDown"); app.key("ArrowDown");
-  assert.equal(app.document.activeElement.id, "provider-choice");
-  chooseProvider(app, "YapGrid");
-  assert.equal(app.get("player-frame").src, "https://yapgrid.com/embed/movie/550");
-  assert.equal(app.get("provider-choice").textContent, "Provider: YapGrid");
-  app.key("ArrowDown"); app.get("provider-choice").focus();
-  assert.equal(app.document.activeElement.id, "provider-choice");
-  chooseProvider(app, "VidBolt");
-  assert.equal(app.get("player-frame").src, "https://vidbolt.xyz/movie/550?autoPlay=true");
-  assert.equal(app.get("provider-choice").textContent, "Provider: VidBolt");
-});
-
-test("VidLink D-pad variants unload old frames and reset session diagnostics", () => {
-  const app = setup({ search: "?type=movie&id=550&provider=vidlink" });
-  assert.equal(app.get("player-frame").src, "https://vidlink.pro/movie/550?player=default&autoplay=false");
-  app.key("ArrowDown"); app.key("ArrowDown"); app.key("ArrowDown"); app.key("ArrowDown");
-  assert.equal(app.document.activeElement.id, "diagnostics-open");
-  app.key("Enter");
-  assert.equal(app.get("vidlink-compat-controls").hidden, false);
-  app.key("ArrowDown");
-  assert.equal(app.document.activeElement.id, "vidlink-default-off");
-  app.key("ArrowRight");
-  assert.equal(app.document.activeElement.id, "vidlink-default-on");
-  app.message({ type: "MEDIA_DATA", data: { 550: {} } }, "https://vidlink.pro");
-  assert.match(app.get("diag-events").textContent, /media_data/);
-  const frameBefore = app.get("player-frame");
-  app.key("Enter");
-  assert.equal(app.get("player-frame").src, "https://vidlink.pro/movie/550?player=default&autoplay=true");
-  assert.notEqual(app.get("player-frame"), frameBefore, "new iframe prevents stale source acceptance");
-  assert.equal(app.get("diag-events").textContent, "none received");
-  app.key("ArrowRight"); app.key("Enter");
-  assert.equal(app.get("player-frame").src, "https://vidlink.pro/movie/550?player=jw&autoplay=true");
-  app.key("ArrowLeft"); app.key("ArrowLeft"); app.key("Enter");
-  assert.equal(app.get("player-frame").src, "https://vidlink.pro/movie/550?player=default&autoplay=false");
-  app.key("Backspace");
-  assert.equal(app.document.activeElement.id, "diagnostics-open");
-  app.key("ArrowUp");
-  assert.equal(app.document.activeElement.id, "unload-provider");
-  app.key("Enter");
-  assert.equal(app.get("player-frame").src, "about:blank");
-});
-
-test("VidLink rejects other provider messages and keeps errors visible after a play report", () => {
-  const app = setup({ search: "?type=movie&id=550&provider=vidlink" });
-  app.message({ type: "PLAYER_EVENT", data: { event: "play" } }, "https://vidfast.vc");
-  assert.equal(app.get("player-loading").hidden, false);
-  app.message({ type: "PLAYER_EVENT", data: { event: "error", error: "network_failure" } }, "https://vidlink.pro");
-  assert.match(app.get("player-loading").textContent, /reports an error/);
-  app.message({ type: "PLAYER_EVENT", data: { event: "play" } }, "https://vidlink.pro");
-  assert.equal(app.get("player-loading").hidden, false);
-  assert.match(app.get("screen-reader-status").textContent, /after an error/);
-  app.key("ArrowDown"); app.key("ArrowDown"); app.key("ArrowDown");
-  assert.equal(app.document.activeElement.id, "unload-provider");
-  app.key("Enter");
-  app.message({ type: "PLAYER_EVENT", data: { event: "play" } }, "https://vidlink.pro");
-  assert.equal(app.get("player-frame").src, "about:blank");
-  assert.equal(app.get("player-loading").hidden, false);
-});
-
-test("default VidLink input trial focuses iframe, preserves URL, and automatically restores Stop / Unload", () => {
-  const app = setup({ search: "?type=movie&id=550&provider=vidlink" });
-  const url = app.get("player-frame").src;
-  app.get("player-frame").fire("load");
-  app.key("ArrowDown"); app.key("ArrowDown"); app.key("ArrowDown"); app.key("ArrowDown"); app.key("Enter");
-  app.key("ArrowDown"); app.key("ArrowRight"); app.key("ArrowRight"); app.key("ArrowRight");
-  assert.equal(app.document.activeElement.id, "vidlink-focus-default");
-  app.key("Enter");
-  assert.equal(app.state(), "NATIVE_FOCUS");
-  assert.equal(app.document.activeElement.id, "player-frame");
-  assert.equal(app.get("player-frame").tabIndex, 0);
-  assert.equal(app.get("player-shell").classList.contains("native-focus-trial"), true);
-  assert.equal(app.key("Enter").delivered, false, "child-frame keys do not reach parent fixture");
-  assert.equal(app.get("player-frame").src, url, "trial never reloads working provider");
-  app.advance(12000);
-  assert.equal(app.state(), "CONTROLS_VISIBLE");
-  assert.equal(app.document.activeElement.id, "unload-provider");
-  assert.equal(app.get("player-frame").tabIndex, -1);
-  assert.equal(app.get("player-shell").classList.contains("native-focus-trial"), false);
-  assert.equal(app.get("player-frame").src, url);
-  app.key("ArrowDown"); app.key("Enter");
-  assert.match(app.get("vidlink-focus-status").textContent, /iframe element focused; parent keys 0; return timeout/);
-});
-
-test("default VidLink input trial needs iframe load and parent Back can end it early", () => {
-  const app = setup({ search: "?type=movie&id=550&provider=vidlink" });
-  app.key("ArrowDown"); app.key("ArrowDown"); app.key("ArrowDown"); app.key("ArrowDown"); app.key("Enter");
-  app.key("ArrowDown"); app.key("ArrowRight"); app.key("ArrowRight"); app.key("ArrowRight");
-  app.key("Enter");
-  assert.equal(app.state(), "DIAGNOSTICS_OPEN");
-  assert.match(app.get("vidlink-compat-status").textContent, /Wait for iframe load/);
-  app.get("player-frame").fire("load");
-  app.key("Enter");
-  assert.equal(app.state(), "NATIVE_FOCUS");
-  assert.equal(app.parentKey("ArrowRight").prevented, false, "parent does not swallow keys during trial");
-  const result = app.parentKey("Backspace");
-  assert.equal(result.prevented, true);
-  assert.equal(app.document.activeElement.id, "unload-provider");
-  assert.equal(app.state(), "CONTROLS_VISIBLE");
-  app.advance(12000);
-  assert.equal(app.state(), "PLAYBACK_HIDDEN", "normal idle behavior resumes; trial timeout stays cleared");
-  assert.equal(app.document.activeElement.id, "remote-capture");
-});
-
-test("JWPlayer comparison keeps its working autoplay URL and hides default-player input trial", () => {
-  const app = setup({ search: "?type=movie&id=550&provider=vidlink" });
-  app.key("ArrowDown"); app.key("ArrowDown"); app.key("ArrowDown"); app.key("ArrowDown"); app.key("Enter");
-  app.key("ArrowDown"); app.key("ArrowRight"); app.key("ArrowRight"); app.key("Enter");
-  assert.equal(app.get("player-frame").src, "https://vidlink.pro/movie/550?player=jw&autoplay=true");
-  assert.equal(app.get("vidlink-focus-default").hidden, true);
-  assert.equal(app.get("vidlink-focus-default").tabIndex, -1);
-  app.key("ArrowRight");
-  assert.equal(app.document.activeElement.id, "vidlink-default-off");
-});
-
-test("VidRift requests state and sends documented controls without involving the Pico bridge", () => {
-  const app = setup({ search: "?type=movie&id=550&provider=vidrift" });
-  assert.equal(app.get("player-frame").src, "https://embed.vidrift.net/embed/movie/550");
-  assert.equal(app.get("player-frame").getAttribute("referrerpolicy"), "strict-origin-when-cross-origin");
-  app.key("ArrowDown");
-  app.get("diagnostics-open").click();
-  assert.match(app.get("diag-permissions").textContent, /referrer: strict-origin-when-cross-origin/);
-  app.get("diagnostics-close").click();
-  assert.equal(app.get("player-frame").getAttribute("sandbox"), null);
-  assert.equal(app.get("experimental-controls").hidden, false);
-  assert.equal(app.get("play-pause").hidden, true);
-  app.get("player-frame").fire("load");
-  assert.equal(app.posted.length, 1);
-  assert.equal(app.posted[0].origin, "https://embed.vidrift.net");
-  assert.equal(app.posted[0].data.type, "vidrift:get-state");
-  app.key("ArrowDown");
-  assert.equal(app.document.activeElement.id, "experiment-play");
-  app.key("Enter");
-  assert.deepEqual(app.posted.map(item => item.data.type), ["vidrift:get-state", "vidrift:play"],
-    "Play sends no automatic Pause");
-  app.get("experiment-skip").click();
-  assert.equal(app.posted.at(-1).data.type, "vidrift:skip", "relative Skip remains diagnostic only");
-  const beforeSeek = app.posted.length;
-  app.get("experiment-pause").click();
-  app.get("experiment-back").click();
-  app.get("experiment-forward").click();
-  app.get("experiment-volume").click();
-  app.get("experiment-unmute").click();
-  assert.deepEqual(app.posted.map(item => JSON.stringify(item.data)), [
-    '{"type":"vidrift:get-state"}', '{"type":"vidrift:play"}', '{"type":"vidrift:skip","seconds":10}', '{"type":"vidrift:pause"}',
-    '{"type":"vidrift:get-state"}',
-    '{"type":"vidrift:set","volume":0.5}', '{"type":"vidrift:set","muted":false}'
-  ]);
-  assert.equal(beforeSeek, 3);
-  app.message({ type: "vidrift:state", tmdbId: 550, mediaType: "movie", paused: false,
-    currentTime: 12, duration: 120, volume: 0.14999999999999997, muted: true,
-    server: "vela", source: "0", audios: [{}], subtitles: [{}],
-    servers: [{ value: "vela", state: "ready" }, { value: "nova", state: "failed" }] },
-    "https://embed.vidrift.net");
-  assert.match(app.get("provider-telemetry").textContent, /volume 15% muted; server vela, source 0; audio 1/);
-  app.get("experiment-forward").click();
-  assert.equal(JSON.stringify(app.posted.at(-1)),
-    '{"data":{"type":"vidrift:resume","currentTime":22},"origin":"https://embed.vidrift.net"}');
-  const pendingCount = app.posted.length;
-  app.get("experiment-back").click();
-  assert.equal(app.posted.length, pendingCount + 1, "a second seek requests state instead of stacking");
-  assert.equal(app.posted.at(-1).data.type, "vidrift:get-state");
-  app.message({ type: "vidrift:state", tmdbId: 550, mediaType: "movie", paused: true,
-    currentTime: 22, duration: 120, volume: 0.15, muted: false, server: "vela", source: "0",
-    servers: [{ value: "vela", state: "ready" }, { value: "nova", state: "failed" }] }, "https://embed.vidrift.net");
-  app.get("experiment-back").click();
-  assert.equal(app.posted.at(-1).data.currentTime, 12);
-  app.message({ type: "vidrift:command-error",
-    command: "vidrift:set", field: "muted", reason: "click-required" }, "https://embed.vidrift.net");
-  assert.match(app.get("command-status").textContent, /click-required/);
-  assert.match(app.get("command-status").textContent, /Try Focus player and press OK/);
-  app.message({ type: "vidrift:ui-hidden", tmdbId: 550 }, "https://embed.vidrift.net");
-  assert.match(app.get("command-status").textContent, /click-required/,
-    "unrelated UI telemetry cannot mask a command error");
-  app.get("diagnostics-open").click();
-  assert.match(app.get("diag-message-checks").textContent, /accepted 3; rejected 1; last identity:missing-mediaType vidrift.ui-hidden/);
-  assert.match(app.get("diag-events").textContent, /command-error vidrift:set muted click-required/);
-  assert.match(app.get("diag-sources").textContent, /server vela; source 0; options vela ready, nova failed/);
-  app.message({ type: "vidrift:command-error", command: "play", reason: "click-required" },
-    "https://embed.vidrift.net");
-  assert.match(app.get("command-status").textContent, /refused play: click-required/);
-  app.message({ type: "vidrift:state", tmdbId: 550, mediaType: "movie", paused: true,
-    currentTime: 12, duration: 120, volume: 0.5, muted: false }, "https://embed.vidrift.net");
-  assert.match(app.get("provider-telemetry").textContent, /volume 50% unmuted/,
-    "volume success is based on a subsequent reported state");
-});
-
-test("VidRift iframe focus trial is bounded and restores Stop / Unload without reloading", () => {
-  const app = setup({ search: "?type=movie&id=550&provider=vidrift" });
-  const url = app.get("player-frame").src;
-  app.get("player-frame").fire("load");
-  app.key("ArrowDown");
-  app.get("experiment-focus").click();
-  assert.equal(app.state(), "NATIVE_FOCUS");
-  assert.equal(app.document.activeElement.id, "player-frame");
-  assert.equal(app.get("player-shell").classList.contains("native-focus-trial"), true);
-  app.advance(12000);
-  assert.equal(app.state(), "CONTROLS_VISIBLE");
-  assert.equal(app.document.activeElement.id, "unload-provider");
-  assert.equal(app.get("player-frame").src, url);
-  app.key("Enter");
-  assert.equal(app.get("player-frame").src, "about:blank");
-});
-
-test("VidRift seeks only from fresh reported positions and keeps paused state separate", () => {
-  const app = setup({ search: "?type=movie&id=550&provider=vidrift" });
-  app.get("player-frame").fire("load");
-  app.key("ArrowDown");
-  app.get("experiment-forward").click();
-  assert.deepEqual(app.posted.map(item => item.data.type), ["vidrift:get-state", "vidrift:get-state"]);
-  app.message({ type: "vidrift:state", tmdbId: 550, mediaType: "movie", paused: true,
-    currentTime: 95, duration: 100, volume: 0.15, muted: false }, "https://embed.vidrift.net");
-  app.advance(9000);
-  app.key("ArrowDown");
-  app.get("experiment-forward").click();
-  assert.equal(app.posted.at(-1).data.type, "vidrift:get-state", "paused stale position requests a snapshot");
-  app.message({ type: "vidrift:state", tmdbId: 550, mediaType: "movie", paused: true,
-    currentTime: 96, duration: 100, volume: 0.15, muted: false }, "https://embed.vidrift.net");
-  app.get("experiment-forward").click();
-  assert.equal(app.posted.at(-1).data.currentTime, 100, "seek clamps to duration");
-  assert.equal(app.posted.at(-1).data.type, "vidrift:resume");
-  assert.match(app.get("provider-telemetry").textContent, /time 96s/);
-  const pendingCount = app.posted.length;
-  app.get("experiment-back").click();
-  assert.equal(app.posted.length, pendingCount + 1, "pending seek requests state, not another seek");
-  assert.equal(app.posted.at(-1).data.type, "vidrift:get-state");
-  app.message({ type: "vidrift:state", tmdbId: 550, mediaType: "movie", paused: true,
-    currentTime: 100, duration: 100, volume: 0.15, muted: false }, "https://embed.vidrift.net");
-  app.get("experiment-back").click();
-  assert.equal(app.posted.at(-1).data.currentTime, 90);
-});
-
-test("VidRift seek timeout retries only after a fresh provider state", () => {
-  const app = setup({ search: "?type=movie&id=550&provider=vidrift" });
-  app.get("player-frame").fire("load");
-  app.key("ArrowDown");
-  app.message({ type: "vidrift:state", tmdbId: 550, mediaType: "movie", paused: true,
-    currentTime: 40, duration: 100, volume: 0.15, muted: false }, "https://embed.vidrift.net");
-  app.get("experiment-forward").click();
-  assert.equal(app.posted.at(-1).data.currentTime, 50);
-  app.advance(16000);
-  app.key("ArrowDown");
-  app.get("experiment-forward").click();
-  assert.equal(app.posted.at(-1).data.type, "vidrift:get-state");
-  app.message({ type: "vidrift:state", tmdbId: 550, mediaType: "movie", paused: true,
-    currentTime: 43, duration: 100, volume: 0.15, muted: false }, "https://embed.vidrift.net");
-  app.get("experiment-forward").click();
-  assert.equal(app.posted.at(-1).data.currentTime, 53, "retry uses reported, not assumed, position");
-});
-
 test("VidBolt seeks only from recent validated timeupdate and autoplay toggle reloads", () => {
   const app = setup({ search: "?type=movie&id=550&provider=vidbolt" });
   assert.equal(app.get("player-frame").src, "https://vidbolt.xyz/movie/550?autoPlay=true");
   assert.match(app.get("player-frame").getAttribute("allow"), /encrypted-media/);
   assert.equal(app.get("player-frame").getAttribute("referrerpolicy"), "no-referrer");
-  assert.equal(app.get("experiment-unmute").hidden, true);
   app.get("player-frame").fire("load");
   app.key("ArrowDown");
   app.get("forward").click();
@@ -2528,9 +2167,7 @@ test("VidBolt hides manual Volume and does not repeat automatic initialization",
   app.message({ type: "ready" }, "https://vidbolt.xyz");
   app.get("player-frame").fire("load");
   app.key("ArrowDown");
-  assert.equal(app.get("experimental-controls").hidden, true);
   assert.equal(app.get("play-pause").hidden, false);
-  app.get("experiment-volume").click();
   app.message({ type: "play" }, "https://vidbolt.xyz");
   app.message({ type: "timeupdate", time: 1 }, "https://vidbolt.xyz");
   app.message({ type: "timeupdate", time: 2 }, "https://vidbolt.xyz");
@@ -2632,7 +2269,7 @@ test("VidBolt watchdog excludes pause, ended, and seek transition, then resumes 
   app.get("player-frame").fire("load");
   app.message({ type: "timeupdate", time: 21.5 }, "https://vidbolt.xyz");
   app.key("ArrowDown");
-  app.get("experiment-forward").click();
+  app.get("forward").click();
   app.advance(25000);
   assert.doesNotMatch(app.get("player-loading").textContent, /suspected-/);
   app.message({ type: "ended" }, "https://vidbolt.xyz");
@@ -2985,23 +2622,6 @@ test("VidBolt diagnostics separate repeated iframe load events from parent URL a
   assert.match(report, /watchdog initializing; progress threshold in 44s/);
 });
 
-test("VidBolt has no second playback row or native-focus button in the main bar", () => {
-  const app = boltApp();
-  const frame = app.get("player-frame");
-  frame.fire("load");
-  app.key("ArrowDown");
-  assert.equal(app.get("experimental-controls").hidden, true);
-  assert.equal(app.get("experiment-focus").hidden, true);
-  assert.equal(app.get("play-pause").hidden, false);
-  assert.equal(app.get("rewind").hidden, false);
-  assert.equal(app.get("forward").hidden, false);
-  app.get("experiment-focus").click();
-  assert.equal(app.state(), "CONTROLS_VISIBLE");
-  assert.equal(app.document.activeElement.id, "play-pause");
-  assert.equal(app.get("player-frame"), frame);
-  assert.doesNotMatch(html, /id="experiment-(?:back|forward)-fast"/);
-});
-
 test("VidBolt native CC trial lives in Diagnostics and returns to a visible focus target", () => {
   const app = boltApp();
   const frame = app.get("player-frame");
@@ -3083,27 +2703,6 @@ test("provider switch rejects stale messages and VidBolt Stop / Unload stays rea
   assert.equal(app.document.activeElement.id, "vidbolt-stop");
   app.key("Enter");
   assert.equal(app.get("player-frame").src, "about:blank");
-});
-
-test("TV VidFast selection retains TMDB episode and provider through episode navigation", async () => {
-  const app = setup({ search: "?showId=1396&season=1&episode=2&provider=vidfast&name=Breaking%20Bad" });
-  assert.equal(app.get("player-frame").src, "https://vidfast.vc/tv/1396/1/2");
-  app.key("ArrowDown");
-  app.key("ArrowDown");
-  app.key("ArrowDown");
-  assert.equal(app.document.activeElement.id, "provider-choice");
-  app.key("ArrowUp");
-  app.key("ArrowUp");
-  app.key("ArrowRight");
-  assert.equal(app.document.activeElement.id, "forward");
-  app.message({ type: "PLAYER_EVENT", data: { event: "timeupdate", currentTime: 30, duration: 1800 } }, "https://vidfast.vc");
-  assert.match(app.get("provider-telemetry").textContent, /VidFast reports 30s/);
-  assert.equal(app.get("player-frame").src, "https://vidfast.vc/tv/1396/1/2");
-  const target = { showId: 1396, season: 1, episode: 3 };
-  const episodes = catalog();
-  assert.equal(episodes.pageUrl(target, "off", false, null, true, "Breaking Bad", null, "vidfast"),
-    "player-overlay.html?season=1&episode=3&sub=off&showId=1396&from=search&name=Breaking%20Bad&provider=vidfast");
-  await flush();
 });
 
 test("search-launched real-show player uses the same full-size seek batch path", async () => {
@@ -3269,24 +2868,14 @@ test("moving focus or hiding controls cancels a pending episode change", async (
   assert.deepEqual(app.navigation, []);
 });
 
-test("VidFast episode transition keeps the selected provider and TMDB show ID", async () => {
-  const app = setup({ search: "?season=13&episode=2&sub=off&provider=vidfast" });
+test("an episode transition keeps the selected provider and TMDB show ID", async () => {
+  const app = setup({ search: "?season=13&episode=2&sub=off&provider=vidzen" });
   app.key("ArrowUp"); app.key("ArrowRight"); app.key("ArrowDown"); app.key("Enter");
   await flush();
-  assert.deepEqual(app.navigation, ["player-overlay.html?season=13&episode=3&sub=off&provider=vidfast&episodeTrail=13%3A2"]);
-  const loaded = setup({ search: "?season=13&episode=3&sub=off&provider=vidfast" });
+  assert.deepEqual(app.navigation, ["player-overlay.html?season=13&episode=3&sub=off&provider=vidzen&episodeTrail=13%3A2"]);
+  const loaded = setup({ search: "?season=13&episode=3&sub=off&provider=vidzen" });
   assert.equal(loaded.get("player-frame").src,
-    "https://vidfast.vc/tv/2190/13/3");
-});
-
-test("VidFast subtitle button does not claim an unverified provider setting", () => {
-  const app = setup({ search: "?season=13&episode=2&provider=vidfast" });
-  app.key("ArrowUp"); app.key("ArrowDown");
-  assert.equal(app.document.activeElement.id, "subtitles");
-  app.key("Enter");
-  assert.equal(app.state(), "CONTROLS_VISIBLE");
-  assert.equal(app.get("player-frame").sourceChanges, 1);
-  assert.match(app.get("command-status").textContent, /no tested VidFast subtitle selection/);
+    "https://vidzen.fun/tv/2190/13/3?autoPlay=true");
 });
 
 test("switching provider retains the TVmaze metadata link and updates its provider credit", () => {
@@ -3585,19 +3174,19 @@ test("Episode List placeholder returns to the same episode and subtitle mode", (
   assert.deepEqual(navigation, [nodes["return-player"].href]);
 });
 
-test("Episode List preserves a manually chosen VidFast provider", () => {
+test("Episode List preserves a manually chosen VidZen provider", () => {
   const nodes = {
     "return-player": { href: "", focus() {} },
     "return-episode": { textContent: "" },
   };
   const window = {
-    location: { search: "?season=13&episode=3&sub=off&provider=vidfast", origin: previewOrigin },
+    location: { search: "?season=13&episode=3&sub=off&provider=vidzen", origin: previewOrigin },
     document: { getElementById(id) { return nodes[id]; }, addEventListener() {} },
   };
   runInNewContext(catalogScript, { window });
   runInNewContext(listScript, { window });
   assert.equal(nodes["return-player"].href,
-    "player-overlay.html?season=13&episode=3&sub=off&provider=vidfast");
+    "player-overlay.html?season=13&episode=3&sub=off&provider=vidzen");
 });
 
 test("Horizon subtitle menu keeps the selected episode without reloading YapGrid", () => {

@@ -29,9 +29,7 @@
   }
   function providerParameter(search) {
     var value = parameter(search, "provider");
-    return value === "yapgrid" || value === "vidrift" || value === "vidbolt"
-      || value === "vidlink" || value === "vidfast" || value === "vidy"
-      || value === "stellar" || value === "embedwave" || value === "apiplayer"
+    return value === "yapgrid" || value === "vidbolt" || value === "vidy"
       || value === "vidzen" ? value : null;
   }
   function shadingParameter(search) {
@@ -104,9 +102,7 @@
       + (fromSearch ? "&from=search" : "")
       + (showTitle ? "&name=" + encodeURIComponent(showTitle.slice(0, 120)) : "")
       + (positive(tvdbId) ? "&tvdb=" + tvdbId : "")
-      + ((provider === "vidrift" || provider === "vidbolt" || provider === "vidlink"
-        || provider === "vidfast" || provider === "yapgrid" || provider === "vidy"
-        || provider === "stellar" || provider === "embedwave" || provider === "apiplayer"
+      + ((provider === "vidbolt" || provider === "yapgrid" || provider === "vidy"
         || provider === "vidzen") && provider !== primary
         ? "&provider=" + provider : "")
       + (validShading ? "&shading=" + validShading : "");

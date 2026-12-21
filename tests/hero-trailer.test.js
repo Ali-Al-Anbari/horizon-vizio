@@ -57,14 +57,27 @@ test("primes hidden and muted, then plays with the trailer volume at 3 s", async
 test("keeps preparing during the selected delay and starts at that delay", async () => {
   const h = harness(15, 7);
   h.trailer.show(movie(1));
-  await h.tick(3000);
+  await h.tick(3999);
+  assert.equal(h.frames.length, 0, "the hidden frame is not embedded until its priming lead before the delay");
+  await h.tick(1);
   assert.equal(h.frames.length, 1);
   assert.equal(named(h, "unMute").length, 0);
-  await h.tick(3999);
+  await h.tick(2999);
   assert.equal(named(h, "unMute").length, 0);
   await h.tick(101);
   assert.equal(named(h, "setVolume")[0][1], 7000);
   assert.equal(h.shown(), true);
+});
+
+test("a blocked unmute retries muted instead of unmuted again", async () => {
+  const h = harness(15, 3);
+  h.trailer.show(movie(1));
+  await h.tick(3000);
+  assert.equal(named(h, "unMute").length, 1);
+  const before = named(h, "mute").length;
+  h.player().emit(2); // the browser paused it because the unmute was not allowed
+  assert.equal(named(h, "mute").length, before + 1, "falls back to muted straight away");
+  assert.equal(named(h, "unMute").length, 1, "and does not unmute again");
 });
 
 test("trailer delay is clamped to the supported 3–20 s range", async () => {

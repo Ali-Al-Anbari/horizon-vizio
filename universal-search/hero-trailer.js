@@ -3,6 +3,9 @@
 (function (root) {
   "use strict";
   var SETTLE_MS = 300; // no embed while focus is still moving
+  // The hidden frame loads and decodes while it waits, so it is embedded this long before the dwell ends
+  // instead of at SETTLE_MS: with a 20 s delay a trailer the viewer scrolls past never costs a frame.
+  var PRIME_LEAD_MS = 3000;
   // YouTube draws a centre pause glyph for ~4 s after play. 4000 keeps the artwork up until it has gone.
   var REVEAL_MS = 0;
   var GIVE_UP_MS = 10000;
@@ -33,7 +36,7 @@
       key = next;
       var delay = delaySeconds ? Number(delaySeconds()) : 3;
       var dwellMs = (Number.isFinite(delay) ? Math.max(3, Math.min(20, Math.round(delay))) : 3) * 1000;
-      var current = generation, due = false, primed = false, asked = false, shown = false, resumes = 0;
+      var current = generation, due = false, primed = false, asked = false, shown = false, resumes = 0, unmuting = false;
       function live() { return current === generation; }
 
       function reveal() {
@@ -48,7 +51,8 @@
         asked = true;
         var level = volume(), activation = root.navigator && root.navigator.userActivation;
         // Unmuting before any key press or click would make the browser pause the video.
-        if (level > 0 && (!activation || activation.hasBeenActive)) { player.setVolume(level); player.unMute(); }
+        unmuting = level > 0 && (!activation || activation.hasBeenActive);
+        if (unmuting) { player.setVolume(level); player.unMute(); }
         else player.mute();
         player.playVideo();
         // A blocked unmute can leave it paused without any event (no userActivation API): fall back to muted.
@@ -72,7 +76,9 @@
         } else if (!asked) {
           return;
         } else if (status === 2) {
-          // A blocked unmute or a media key paused it. It should just play.
+          // A blocked unmute pauses it without any other signal: retry once muted, not unmuted again.
+          if (unmuting && !shown) { unmuting = false; player.mute(); player.playVideo(); return; }
+          // A media key paused it. It should just play.
           if (++resumes > 3) { clear(); return; }
           player.playVideo();
         } else if (status === 3) {
@@ -112,7 +118,7 @@
         }).then(function (found) {
           if (found && live()) embed(found[0], found[1]);
         }).catch(function () {});
-      }, SETTLE_MS);
+      }, Math.max(SETTLE_MS, dwellMs - PRIME_LEAD_MS));
       later(function () { due = true; start(); }, dwellMs);
       later(function () { if (!shown) clear(); }, dwellMs + GIVE_UP_MS);
     }

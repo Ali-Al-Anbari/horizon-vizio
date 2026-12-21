@@ -5244,7 +5244,8 @@
       scroller.scrollTop += event.deltaY * unit;
     }, { passive: false });
     clock.addEventListener("resize", function () {
-      if (state.view !== "watch") return;
+      // Touch shelves hold every card and scroll natively; rebuilding them would only lose the position.
+      if (state.view !== "watch" || mobileUi) return;
       if (homeMotion) finishHorizontalMotion();
       var active = homeFocusIdentity(doc.activeElement), restored = null;
       Object.keys(homeCarousels).forEach(function (group) {

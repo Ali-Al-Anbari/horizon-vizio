@@ -160,8 +160,15 @@ test("F-25: Watch does not latch an empty failed bundle, times out checkpoint re
 });
 
 // ---- F-22 Arabic gate ----------------------------------------------------------------------
-test("F-22: the Arabic catalog only answers /api calls in Arabic mode, and the detail cache is cleared on switch", () => {
-  assert.match(searchSource, /if \(arabicCatalog && contentLibrary === "arabic"\) \{/);
+test("F-22: the Arabic catalog answers /api calls only in Arabic mode or for Roya's own title ids, and the detail cache is cleared on switch", () => {
+  assert.match(searchSource, /if \(arabicCatalog && \(contentLibrary === "arabic" \|\| royaTitle\(path\)\)\) \{/);
+  const roya = {};
+  runInNewContext(read("universal-search/roya-catalog.js"), { window: roya, globalThis: roya });
+  const source = searchSource.slice(searchSource.indexOf("function royaTitle"), searchSource.indexOf("function api("));
+  const royaTitle = runInNewContext("(" + source.trim() + ")", { root: roya });
+  for (const path of ["/api/title/tv/901714", "/api/season/tv/9001698/1"]) assert.equal(royaTitle(path), true, path);
+  for (const path of ["/api/title/tv/1399", "/api/season/tv/1429/2", "/api/title/movie/1714", "/api/search?q=901714",
+    "/api/discover-similar?type=tv&id=901714"]) assert.equal(royaTitle(path), false, path);
   const setter = searchSource.slice(searchSource.indexOf("function setContentLibrary"));
   assert.match(setter.slice(0, 400), /homeDetailCache\.clear\(\)/);
 });

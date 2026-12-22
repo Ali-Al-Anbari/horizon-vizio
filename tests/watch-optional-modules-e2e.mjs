@@ -11,7 +11,7 @@ const tvAgent = "Mozilla/5.0 (X11; Linux armv7l) AppleWebKit/537.36 Chrome/79.0 
 const optional = /\/(roya-catalog|arabic-search-engine|arabic-catalog|arabic-providers|watch-i18n|lg-webos-adapter|mock-data|watch-performance)\.js$/;
 const engines = { chrome: () => chromium.launch({ channel: "chrome" }), webkit: () => webkit.launch() };
 
-async function open({ engine = "chrome", library, userAgent = tvAgent, init, query = "" } = {}) {
+async function open({ engine = "chrome", library, userAgent = tvAgent, init, query = "", outside } = {}) {
   const browser = await engines[engine]();
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, userAgent });
   const errors = [], files = [], api = [];
@@ -24,7 +24,7 @@ async function open({ engine = "chrome", library, userAgent = tvAgent, init, que
   if (init) await page.addInitScript(init);
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
-    if (url.origin !== origin) return route.abort();
+    if (url.origin !== origin) return outside ? outside(route, url) : route.abort();
     if (url.pathname.startsWith("/api/")) { api.push(url.pathname); return route.fulfill({ json: {} }); }
     const file = fileURLToPath(new URL("." + (url.pathname === "/" ? "/index.html" : url.pathname), assets));
     if (optional.test(url.pathname)) files.push(url.pathname.slice(1));
@@ -108,6 +108,37 @@ test("an English webOS launch still reports the app ready", async () => {
   try {
     assert.deepEqual(files, []);
     assert.equal(await page.evaluate(() => window.__ready), 1);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+const royaRow = { type: "tv", id: 9001700, title: "Roya Show", season: 1, episode: 2, subtitle: "off", at: Date.now(),
+  progress: { position: 300, duration: 2400, updatedAt: Date.now(), provider: "roya_tv", completed: false } };
+const seedRoya = "if (!localStorage.length) localStorage.setItem('horizon-universal-search-history-v1', "
+  + JSON.stringify(JSON.stringify({ version: 2, items: [royaRow] })) + ")";
+const openRoya = page => page.evaluate(row => window.HorizonUniversalSearch.app.openDetails(row), royaRow);
+
+test("an English launch reads a Roya title from Roya, and never asks TMDB for its id", async () => {
+  const { browser, page, errors, api } = await open({ init: seedRoya, outside: (route, url) => {
+    if (url.hostname !== "backend.roya.tv") return route.abort();
+    return url.pathname.endsWith("/details") ? route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, json: {
+      main: { title: "Roya Show", description_str: "From Roya.", episodesCount: 3, program_type: "2" }, casts: {}, ChildsIds: [] } })
+      : route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, body: "" });
+  } });
+  try {
+    await openRoya(page);
+    await page.waitForFunction(() => document.getElementById("detail-summary").textContent === "From Roya.");
+    assert.equal(await page.evaluate(() => document.documentElement.lang), "en");
+    assert.deepEqual(api.filter(path => path.includes("9001700") && !path.includes("providers")), []);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test("a Roya title says its details are unavailable when Roya cannot be reached", async () => {
+  const { browser, page, errors } = await open({ init: seedRoya });
+  try {
+    await openRoya(page);
+    await page.waitForFunction(() => /More details unavailable/.test(document.getElementById("detail-status").textContent));
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

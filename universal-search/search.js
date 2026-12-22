@@ -665,37 +665,37 @@
         source: state.detailSource })); }
       catch (_error) { /* Return falls back to search. */ }
     }
+    // Roya numbers its own titles, so TMDB cannot answer for them in either library.
+    function royaTitle(path) {
+      var roya = root.HorizonRoyaCatalog;
+      return /^\/api\/(?:title|season)\//.test(path) && !!roya && typeof roya.toRoyaIdFromWatchId === "function"
+        && !!roya.toRoyaIdFromWatchId(parseInt(path.split("/")[4], 10));
+    }
+    // The Arabic catalog answers null when it cannot load a title; callers expect a failed request.
+    function found(value) {
+      if (!value) throw Error("not_found");
+      return value;
+    }
     function api(path, signal) {
-      // English Watch must never be answered from the Arabic catalog.
-      if (arabicCatalog && contentLibrary === "arabic") {
+      // English Watch must never be answered from the Arabic catalog, except for the Roya titles in its history.
+      if (arabicCatalog && (contentLibrary === "arabic" || royaTitle(path))) {
         var arUrl = new URL(path, "https://example.invalid");
         var arBits = arUrl.pathname.split("/");
         if (arBits[2] === "title") {
           var reqId = Number(arBits[4]);
           var arTitle = arabicCatalog.findByKey(arBits[3], reqId);
-          var isRoyaSynth = contentLibrary === "arabic" && root.HorizonRoyaCatalog
-            && typeof root.HorizonRoyaCatalog.toRoyaIdFromWatchId === "function"
-            && root.HorizonRoyaCatalog.toRoyaIdFromWatchId(reqId);
-          if (arTitle || isRoyaSynth || contentLibrary === "arabic") {
-            if (typeof arabicCatalog.fetchDetailAsync === "function") {
-              return arabicCatalog.fetchDetailAsync(arBits[3], reqId, signal);
-            }
-            if (arTitle) return Promise.resolve(arabicCatalog.toDetailPayload(arTitle));
+          if (typeof arabicCatalog.fetchDetailAsync === "function") {
+            return arabicCatalog.fetchDetailAsync(arBits[3], reqId, signal).then(found);
           }
+          if (arTitle) return Promise.resolve(arabicCatalog.toDetailPayload(arTitle));
         }
         if (arBits[2] === "season" && arBits[3] === "tv") {
           var sReqId = Number(arBits[4]);
-          var sTitle = arabicCatalog.findByKey("tv", sReqId);
-          var sIsRoya = contentLibrary === "arabic" && root.HorizonRoyaCatalog
-            && typeof root.HorizonRoyaCatalog.toRoyaIdFromWatchId === "function"
-            && root.HorizonRoyaCatalog.toRoyaIdFromWatchId(sReqId);
-          if (sTitle || sIsRoya || contentLibrary === "arabic") {
-            if (typeof arabicCatalog.fetchSeasonAsync === "function") {
-              return arabicCatalog.fetchSeasonAsync(sReqId, Number(arBits[5]), signal);
-            }
-            var arSeason = arabicCatalog.toSeasonPayload(sReqId, Number(arBits[5]));
-            if (arSeason) return Promise.resolve(arSeason);
+          if (typeof arabicCatalog.fetchSeasonAsync === "function") {
+            return arabicCatalog.fetchSeasonAsync(sReqId, Number(arBits[5]), signal).then(found);
           }
+          var arSeason = arabicCatalog.toSeasonPayload(sReqId, Number(arBits[5]));
+          if (arSeason) return Promise.resolve(arSeason);
         }
         if (contentLibrary === "arabic") {
           if (arBits[2] === "search") {

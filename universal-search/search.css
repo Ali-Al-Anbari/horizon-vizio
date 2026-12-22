@@ -699,8 +699,7 @@ body.episodes-active .topbar, body.episodes-active footer { display: none; }
 .details-back:focus, .details-back.is-focused,
 .detail-actions button:focus, .detail-actions button.is-focused,
 .episodes-view .back-button:focus, .episodes-view .back-button.is-focused,
-.episodes-view .episode-list button:focus, .episodes-view .episode-list button.is-focused,
-.detail-rec-card:focus, .detail-rec-card.is-focused {
+.episodes-view .episode-list button:focus, .episodes-view .episode-list button.is-focused {
   outline: 2px solid #fff;
   outline-offset: 2px;
   box-shadow: 0 0 0 1px rgba(255,255,255,.92), 0 0 16px rgba(255,255,255,.58);
@@ -1170,35 +1169,6 @@ body.episodes-active .topbar, body.episodes-active footer { display: none; }
   box-shadow: 0 0 16px rgba(255,255,255,.55);
   transform: scale(1.03) translateZ(0);
   z-index: 10;
-}
-
-/* Secondary recommendations */
-.detail-recommendations {
-  position: relative;
-  z-index: 2;
-  margin-top: clamp(10px, 1.5vh, 20px);
-}
-.detail-rec-heading {
-  margin: 0 0 .85rem;
-  color: #ffffff;
-  font-size: clamp(18px, 1.35vw, 24px);
-  font-weight: 700;
-}
-.detail-rec-list {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: nowrap;
-  gap: clamp(14px, 1.3vw, 24px);
-  overflow-x: auto;
-  overflow-y: hidden;
-  padding: 10px 0 20px;
-  scrollbar-width: none;
-}
-.detail-rec-list::-webkit-scrollbar { display: none; }
-.detail-rec-card {
-  flex: 0 0 auto;
-  width: clamp(210px, 14.5vw, 275px);
-  cursor: pointer;
 }
 
 .detail-credits {

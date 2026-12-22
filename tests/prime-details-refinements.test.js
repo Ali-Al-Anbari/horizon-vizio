@@ -50,7 +50,7 @@ test("Requirement 6: Modern rounded season selector styling and absence of harsh
   assert.match(css, /\.episodes-view \.seasons button:focus,\s*\.episodes-view \.seasons button\.is-focused\s*\{[^}]*background:\s*#ffffff;\s*color:\s*#0d1117/s, "High contrast focused option");
   
   // Confirms season-selector-btn was removed from the old cyan box-shadow rule
-  assert.doesNotMatch(css, /\.season-selector-btn:focus,\s*\.season-selector-btn\.is-focused,\s*\.detail-rec-card/, "Season button not in legacy cyan glow rule");
+  assert.doesNotMatch(css, /\.season-selector-btn[^{}]*\{[^}]*0 0 16px rgba\(255,255,255,\.58\)/, "Season button not in legacy glow rule");
 });
 
 test("Requirement 7, 8, & 9: Canonical active episode/season resolution, rewatch preservation, and explicit browsing retention", () => {

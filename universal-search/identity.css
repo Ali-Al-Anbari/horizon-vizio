@@ -208,8 +208,7 @@ html:not(.hz-mobile) .poster-card.is-focused, html:not(.hz-mobile) .poster-card:
 html:not(.hz-mobile) body.watch-active .home-card .poster-art, html:not(.hz-mobile) .poster-card .poster-art { transition: transform 130ms ease-out; }
 html:not(.hz-mobile) body.watch-active .watch-home-row.is-hold-scrolling .home-card .poster-art { outline: none; box-shadow: none; transform: none; }
 html:not(.hz-mobile) body.watch-active .watch-home-row.is-hold-scrolling::after { outline: 4px solid var(--hz-snow); outline-offset: 2px; box-shadow: none; }
-html:not(.hz-mobile) .episode-list .episode-play.is-focused, html:not(.hz-mobile) .episode-list .episode-play:focus,
-html:not(.hz-mobile) .detail-rec-card.is-focused, html:not(.hz-mobile) .detail-rec-card:focus {
+html:not(.hz-mobile) .episode-list .episode-play.is-focused, html:not(.hz-mobile) .episode-list .episode-play:focus {
   background: var(--hz-shelf); border-color: var(--hz-snow); outline: 4px solid var(--hz-snow); outline-offset: 0; box-shadow: none; }
 
 /* =================================== TV layouts: Details, Search, Settings =================================== */
@@ -245,7 +244,6 @@ html:not(.hz-mobile) .season-selector-btn { padding: 10px 24px; background: var(
 html:not(.hz-mobile) .focused-episode-panel { max-width: 56vw; padding-left: 20px; }
 html:not(.hz-mobile) .focused-episode-title { font-family: var(--hz-wide); font-size: clamp(22px, 2vw, 38px); }
 html:not(.hz-mobile) .episode-list .episode-play { width: 20.5vw; }
-html:not(.hz-mobile) .detail-rec-heading { font-family: var(--hz-wide); }
 
 /* ---------- Search: what you typed is the headline ---------- */
 html:not(.hz-mobile) .search-field { min-height: clamp(56px, 8.5vh, 96px); border-bottom: 3px solid rgba(var(--hz-snow-rgb),.34); }

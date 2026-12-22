@@ -4622,10 +4622,9 @@
           : state.detailSource === "history" ? get("history-toggle") : get("search-toggle");
         var seasonButtons = Array.from(get("seasons").querySelectorAll("button"));
         var plays = Array.from(get("episode-list").querySelectorAll(".episode-play"));
-        var recs = Array.from(get("detail-rec-list").querySelectorAll("button"));
         var seasonBtn = get("season-selector-btn");
         var seasonDropdown = get("seasons-dropdown");
-        var seasonIndex = seasonButtons.indexOf(current), playIndex = plays.indexOf(current), recIndex = recs.indexOf(current);
+        var seasonIndex = seasonButtons.indexOf(current), playIndex = plays.indexOf(current);
         var offset = key === "ArrowRight" ? 1 : -1;
 
         if (current === get("details-back")) {
@@ -4705,14 +4704,9 @@
           if (key === "ArrowUp") {
             focus(seasonBtn || actions[0] || (seasonButtons.find(function (item) { return item.classList.contains("is-current"); }) || seasonButtons[0]) || get("details-back"));
           } else if (key === "ArrowDown") {
-            if (recs.length) {
-              focus(recs[0]);
-              revealInScroller(recs[0], get("detail-rec-list"), true, 24);
-            } else {
-              var columns = episodeColumns(plays);
-              var nextRow = Math.floor(playIndex / columns) + 1;
-              if (nextRow * columns < plays.length) focus(plays[Math.min(nextRow * columns + playIndex % columns, plays.length - 1)]);
-            }
+            var columns = episodeColumns(plays);
+            var nextRow = Math.floor(playIndex / columns) + 1;
+            if (nextRow * columns < plays.length) focus(plays[Math.min(nextRow * columns + playIndex % columns, plays.length - 1)]);
           } else if (key === "ArrowRight") {
             if (playIndex > plays.length - EPISODE_WINDOW_EDGE && growEpisodeWindow(true)) {
               plays = Array.from(get("episode-list").querySelectorAll(".episode-play"));
@@ -4736,23 +4730,6 @@
               state.lastFocusedEpisodeCard = prevCard;
             } else {
               focus(railToggle);
-            }
-          }
-          return;
-        }
-        if (recIndex >= 0) {
-          if (key === "ArrowUp") {
-            var activePlayCard = plays.find(function (p) { return p.classList.contains("is-focused"); }) || plays[0];
-            if (activePlayCard) focus(activePlayCard);
-          } else if (key === "ArrowLeft") {
-            if (recIndex > 0) {
-              focus(recs[recIndex - 1]);
-              revealInScroller(recs[recIndex - 1], get("detail-rec-list"), true, 24);
-            } else focus(railToggle);
-          } else if (key === "ArrowRight") {
-            if (recIndex < recs.length - 1) {
-              focus(recs[recIndex + 1]);
-              revealInScroller(recs[recIndex + 1], get("detail-rec-list"), true, 24);
             }
           }
           return;

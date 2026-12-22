@@ -128,8 +128,7 @@ html[lang="en"].lg-no-flex-gap:not(.hz-mobile) .detail-actions .detail-feedback 
 html[lang="en"].lg-no-flex-gap:not(.hz-mobile) .settings-category-card > * + * {
   margin-left: 20px;
 }
-html[lang="en"].lg-no-flex-gap:not(.hz-mobile) .episode-list > * + *,
-html[lang="en"].lg-no-flex-gap:not(.hz-mobile) .detail-rec-list > * + * {
+html[lang="en"].lg-no-flex-gap:not(.hz-mobile) .episode-list > * + * {
   margin-left: clamp(14px, 1.3vw, 24px);
 }
 html[lang="en"].lg-no-flex-gap:not(.hz-mobile) .search-field > * + * {

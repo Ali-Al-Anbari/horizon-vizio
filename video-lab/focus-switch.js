@@ -129,7 +129,7 @@
       } else if (id === "exit") {
         clearTransferTimers();
         disposed = true;
-        nav.replace("embed-matrix.html");
+        nav.replace("https://horizon-universal-search-preview.ali-al-anbari.workers.dev/");
       }
     }
     function onKey(event) {

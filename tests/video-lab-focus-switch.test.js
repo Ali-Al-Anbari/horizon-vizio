@@ -162,7 +162,7 @@ test("remote navigation, configurable window, held OK, and Back work when parent
   app.advance(5000);
   assert.equal(app.document.activeElement.id, "focus-target");
   app.key("Backspace");
-  assert.deepEqual(app.navigation, ["embed-matrix.html"]);
+  assert.deepEqual(app.navigation, ["https://horizon-universal-search-preview.ali-al-anbari.workers.dev/"]);
 });
 
 test("pagehide clears timers and parent event log stays bounded", () => {

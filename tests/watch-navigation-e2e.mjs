@@ -126,3 +126,42 @@ test("Down still leaves the desktop History filter for the results", async () =>
     assert.notEqual(await active(page), "history-search-input");
   } finally { await browser.close(); }
 });
+
+// A desktop or phone launch mirrors views into browser history; a TV does not.
+test("Back draws Home once when the browser keeps history", async () => {
+  const { browser, page } = await open({ desktop: true });
+  try {
+    await page.locator("#watch-continue-row button").first().click();
+    await page.locator("#episode-list .episode-play").first().waitFor();
+    await page.evaluate(() => { document.getElementById("details-back").click(); window.__card = document.activeElement; });
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => window.__card.isConnected && window.__card === document.activeElement), true);
+  } finally { await browser.close(); }
+});
+
+test("Back from the episode list reaches where the title was opened from, and stays", async () => {
+  const { browser, page, errors } = await open({ desktop: true, url: "/?return=1&episodes=1&showId=2&season=1&episode=1&sub=off",
+    state: { version: 1, view: "episodes", filter: "all", query: "", type: "tv", id: 2, season: 1, subtitle: "off", source: "watch" } });
+  try {
+    await page.waitForFunction(() => window.HorizonUniversalSearch.app.state.view === "episodes");
+    await page.locator("#episode-list .episode-play").first().waitFor();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(700);
+    assert.equal(await visible(page, "watch-view"), true);
+    assert.equal(await visible(page, "details-view"), false);
+    assert.ok(await page.locator("#watch-continue-row button").count() > 0, "Home is drawn");
+    assert.equal(await page.evaluate(() => history.state.horizonWatchView), "watch");
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test("Back from Search to Home returns through history instead of adding to it", async () => {
+  const { browser, page } = await open({ desktop: true });
+  try {
+    await page.locator("#search-toggle").click();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(500);
+    assert.equal(await visible(page, "watch-view"), true);
+    assert.equal(await page.evaluate(() => history.state.depth), 0);
+  } finally { await browser.close(); }
+});

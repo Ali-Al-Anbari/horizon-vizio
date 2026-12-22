@@ -460,10 +460,20 @@
       fallback();
     }
     function restoreBrowserView(event) {
+      var ours = historyBackPending;
       historyBackPending = false;
       var target = event.state && event.state.horizonWatchView;
       if (["watch", "search", "details", "episodes", "history", "settings"].indexOf(target) < 0) return;
       historyDepth = Number.isInteger(event.state.depth) ? event.state.depth : 0;
+      if (ours) {
+        // returnWithinWatch has drawn the destination already, so only bring history to it: it can be more
+        // than one entry back (episode list to Home), and drawing it again costs a second render.
+        if (target === state.view) return;
+        if (historyDepth > 0) { historyBackPending = true; root.history.back(); return; }
+        try { root.history.replaceState({ horizonWatchView: state.view, depth: 0 }, "", nav.href); }
+        catch (_error) { /* The next Back then redraws the older entry. */ }
+        return;
+      }
       restoringHistory = true;
       setView(target);
       restoringHistory = false;
@@ -4880,7 +4890,7 @@
         }
         else if (state.view === "search" && state.query) {
           query.value = ""; state.query = ""; scheduleSearch(0); focus(query); saveView();
-        } else if (state.view === "search") showWatch();
+        } else if (state.view === "search") returnWithinWatch(function () { showWatch(); });
         else if (state.view === "watch") {
           if (state.watchTab === "discover" && state.discoverReturnDetails) {
             var ret = state.discoverReturnDetails;

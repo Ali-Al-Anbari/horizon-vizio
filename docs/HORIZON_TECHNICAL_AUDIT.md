@@ -5,7 +5,7 @@
 **Scope:** Active English Horizon ecosystem — Desktop, Mobile (iOS Safari / Android / PWA), Television (Vizio SmartCast & LG webOS 6.x), Horizon Watch (`universal-search/`), Video Lab (`video-lab/`), Anime integration, Subtitle pipeline, Cloudflare Workers & Durable Objects, and relevant Oracle infrastructure (`oracle-relay/`).  
 **Excluded:** Arabic content catalogs/player flows and the abandoned Home Launcher (`frontend/`, `controller/`), except where their shared code, assets, CSP, or server routes directly degrade or expose the active English ecosystem.  
 **Audit Posture:** Read-only investigation. No production code was modified, committed, pushed, or deployed.  
-**Implementation Status:** Phases 0–3 implemented and committed on `main`, not pushed or deployed. Phase 4 not started. See [Section 11](#11-implementation-status).
+**Implementation Status:** Phases 0–4 implemented and committed on `main`, not pushed or deployed. See [Section 11](#11-implementation-status).
 
 ---
 
@@ -881,3 +881,69 @@ Both Workers need deploying; the order does not matter. Installed phones pick th
 - **Android phone:** landscape with a camera cutout; tap-to-start.
 - **Android TV and LG:** TV layout. **Vizio:** the Pico bridge stays connected after long idle.
 
+### Phase 4 — Structural and asset hygiene (implemented 2026-12-21, commits `fc1ce00`, `b6f41f4`, `e3248cd`, `04df616`, `609ce43`, `c7c80c9`, `ea6598c`, `a15ed4f`, `3bce264`, `1325aa3`, `336d1c8`, `09f85db`, `e4f9b18`, `4a6328f`, `09aba95`, `7db1d90`, `ac2f46d`, `c7071d8`; not pushed/deployed)
+
+**Method.** Node unit tests, Miniflare for the Workers, `wrangler deploy --dry-run` and `wrangler dev`, and real Chrome through Playwright with TV, phone and desktop user agents (6x CPU throttle where times are given). **Everything here is simulated: no physical TV or phone was used.** Arabic was not optimised; its behaviour and shared code were preserved. The Home Launcher and Pico firmware were not touched.
+
+#### Measured results
+
+| | Before | After |
+|---|---|---|
+| Episode cards still attached after 260 presses through a long season | 280 | 100 or fewer |
+| English TV boot: JS and CSS requests | 22 | 14 |
+| English TV boot: JS and CSS, raw / gzip | 859.9 / 200.7 KB | 567.6 / 125.9 KB |
+| English TV boot: `/api/arabic` requests | 1 | 0 |
+| English TV boot: script time / DOMContentLoaded / heap | 76 ms / 232 ms / 1771 KB | 68 ms / 209 ms / 1532 KB |
+| English phone boot: script time / DOMContentLoaded / heap | 43 ms / 239 ms / 1818 KB | 32 ms / 216 ms / 1592 KB |
+| **Cost:** Arabic TV boot (requests, size, script time) | 22, 860 KB, about 99 ms | 21, 830 KB, about 110 ms |
+| Video Lab deployed assets | 90 files, about 29.5 MB | 64 files, 1.53 MB |
+| Six player assets, raw / gzip | 372.0 / 81.4 KB | 306.3 / 69.2 KB |
+| Tick on the focused Settings choice, contrast | 1.06:1 | 18.48:1 |
+| Without CSS `inset` (Chromium before 87): diagnostics panel / scrubber hit area | misplaced / 0×0 | same as modern |
+| `npm audit` (development tooling only) | `semver`, `undici` (high) and `ws` advisories | none |
+
+Boot figures compare the start of the phase with its last code commit (`maintenance/benchmarks/watch-boot-assets.mjs`, 6x CPU, median of 7). `maintenance/benchmarks/watch-lifecycle.mjs` on the same code found **no leak**: Watch stayed at 268 listeners and 1,640 nodes over 30 Home → title → Home cycles, the player at 128 listeners and 601 nodes over 120 provider switches, and both heaps levelled off.
+
+#### What changed
+
+- **Episode window (F-16, F-18):** the Watch list and the in-player drawer now drop cards at the far end as the window grows.
+- **On-demand scripts (F-22):** `optional-modules.js` loads the Arabic, LG and mock scripts only when a launch needs them (Arabic library chosen, or history or a link naming a Roya title). The YouTube API loader moved out of the LG adapter.
+- **Deployment (F-31.5):** MP4 test clips, finished lab pages and the two public media relays are no longer deployed.
+- **Retired providers (F-36):** the seven providers no menu offers were removed. Saved progress naming them is still read, and a saved choice falls back to the primary provider.
+- **Checkpoint abuse (F-06):** one network can hold at most 512 of the 4,096 rows. The extra table leaves the old write statement valid, so rollback still works.
+- **Navigation (F-29):** Back after playing a title opened from Home returns Home; the History filter keeps its Left, Right and Backspace keys; Right from the rail reaches an empty tab's controls; mouse edge scrolling draws no empty outline; an Instant-mode tap is no longer undone by a settling hold. On desktops and phones, which mirror views into browser history (TVs do not): Back draws Home once instead of twice, Back from the episode list no longer lands in Details, and Back from Search to Home no longer adds a history entry.
+- **CSS and dead code:** the tick on the focused Settings choice is dark again (F-26.4), the `inset` fallbacks are complete (F-33.4), and the unused "Customers also watched" shelf is gone (F-25).
+- **Tooling (F-36):** `wrangler` 4.151.0 → 4.172.1, which also removes the local compatibility-date override. `playwright-core` and `blake3-wasm` are now declared: tests and release scripts imported them, an install could delete the first, and the update would have dropped the second.
+
+#### Deviations
+
+- **Left from a tab's cards still goes to the Home icon.** F-29 asked for the active tab's icon, but "entering the rail from content focuses Home" is a tested product rule from an earlier phase. Only the trap was fixed.
+- **`#remote-capture` got no `inset` fallback:** its 100% width and height already cover the screen.
+- **Switching an English launch to Arabic now reloads the page once**, to fetch the Arabic scripts, and starts at Home as the old switch did.
+- The on-demand loading commit left the predeployment browser suite failing, and that suite was not run at the time; `a15ed4f` updates its harness.
+
+#### Looked at and not changed
+
+- Lazy-loading the anime index (2.3 ms, and the player needs it at once); content-hash revalidation in the service worker (static requests are free and in the background); splitting `search.js` and `player-overlay.js`; preconnect and font preload; CSP `'unsafe-inline'`; the LG reflow probe.
+- `mobile.css` on TVs and desktops (all of it is unused there, but it costs 1.6 ms to parse at 6x and 6 KB gzip in a parallel request; loading it conditionally would delay it on phones) and splitting `lg-webos-compat.css` (0.1 ms).
+- A stuck `historyBackPending` (F-29) needs a browser that never fires `popstate`.
+- A rollback can leave unused `checkpoint_sources` rows behind. They affect nothing, and clearing them on every write would add billed row reads.
+- The rail's `.is-focused` rule (differs from `:focus` only while the window has no focus); the phone provider-menu flash (F-33.3, not reproduced); the LG adapter's millisecond SkipDB key (Arabic player).
+- Known leftovers: the YapGrid "subtitle mode reload" submenu is unreachable; `recordCommand("volume100")` does nothing; one lab-player diagnostic line is out of date for Vidy and VidZen.
+
+#### Outstanding, by what it needs
+
+- **Physical hardware.** Vizio: long-season walk, provider switching, Settings tick, diagnostics panel, Arabic library switch. LG webOS 6: Back, player layout, Details scroll. iPhone and Android: new service worker on second launch, tap-to-start, shelf position across rotation.
+- **Infrastructure configuration.** WAF rate limits on `/api/playback-checkpoints/write` (eight or more networks can still evict rows) and `/api/discover-similar`; confirm the Watch `/owner` Access settings.
+- **Future work.** Update or delete the seven browser suites that already fail, since nothing past their first failing line is checked; VidBolt A/V desync and slow anime failover.
+
+#### Verification
+
+- `node --test tests/*.test.js`: 830/830 (860 at the start of the phase; the difference is retired relay, media and provider tests, less the tests added).
+- Browser suites: 22 files, 79 tests pass (`watch-phase3c9` and `watch-phase4c` with a debugging-port Chrome). `arabic-universal`, `horizon-integration`, `universal-search`, `watch-circular`, `watch-hero-debounce`, `watch-phase3c7` and `watch-phase3c8` fail at the same assertion as at the end of Phase 3. `video-lab-anime-lab` contacts a live provider and was not run.
+- No ES2015+ syntax added to TV scripts; both Workers pass `wrangler deploy --dry-run` and the local release preflight.
+- A second, read-only agent reviewed the diff and found no data loss. It did find two regressions from this phase (the Arabic reload reopening the previous title or search; Down no longer leaving the History filter), a Vizio Home hand-over that could arrive before the Arabic scripts, and a focus-switch lab whose Exit led to a removed page. All four are fixed. It did not run the test suites and only skimmed the CSS and tooling commits.
+
+#### Deploy notes
+
+Both Workers need deploying; the order does not matter. Installed phones pick up the new service worker on the second launch. After the Video Lab deploy the lab pages and test clips return 404.

@@ -107,7 +107,7 @@ try {
             cards:document.querySelectorAll('#watch-continue-row .home-card').length});},220);}
       },45);
     })`);
-    assert.equal(cycles.focus, "Severance", "Continue Watching is non-looping under Phase 3C.8 and stops at Severance");
+    assert.equal(cycles.focus, "Cyberpunk: Edgerunners", "Continue Watching is non-looping under Phase 3C.8 and stops at its last title");
     assert.ok(cycles.cards <= 16, "attached card window bounded");
     if (process.env.HORIZON_RECORD_FRAMES === "1") {
       mkdirSync(".playwright-mcp", { recursive: true });
@@ -136,8 +136,12 @@ try {
   assert.equal(await evaluate("document.querySelector('#settings-hero-delay').textContent"), "Immediate");
   assert.equal(await evaluate("document.querySelector('#settings-hero-fade').textContent"), "Fade Off");
   await key("ArrowRight");
+  assert.equal(await evaluate("document.activeElement.id"), "settings-carousel-movement");
+  await key("ArrowDown");
   assert.equal(await evaluate("document.activeElement.id"), "settings-poster-glide");
-  for (let i = 0; i < 3; i++) await key("ArrowDown");
+  await key("Escape");
+  await evaluate("document.querySelector('#settings-cat-browsing').click()");
+  await evaluate("document.querySelector('#settings-hero-delay').focus()");
   assert.equal(await evaluate("document.activeElement.id"), "settings-hero-delay");
   const timingLabels = [];
   for (let i = 0; i < 7; i++) {
@@ -145,7 +149,10 @@ try {
     await key("Enter");
   }
   assert.deepEqual(timingLabels, ["Immediate", "110ms", "150ms", "250ms", "300ms", "400ms", "500ms"]);
-  await key("ArrowDown"); await key("Enter");
+  await key("Escape");
+  await evaluate("document.querySelector('#settings-cat-appearance').click()");
+  await evaluate("document.querySelector('#settings-hero-fade').focus()");
+  await key("Enter");
   assert.equal(await evaluate("document.activeElement.textContent"), "Fade On");
   assert.equal(await evaluate("localStorage.getItem(HorizonSearchCore.HISTORY_KEY)"), historyBefore,
     "hero preferences do not change playback history");

@@ -48,7 +48,7 @@ async function navigate(label) {
   await send("Page.navigate", { url: url.href });
   await until("!!window.HorizonUniversalSearch && document.activeElement.id === 'watch-toggle'"
     + " && document.querySelectorAll('#watch-continue-row .home-card').length > 0");
-  await until("document.querySelector('#watch-hero-title').textContent === 'South Park'");
+  await until("document.querySelector('#watch-hero-title').textContent === 'Dragon Ball Super'");
 }
 async function selectMode(index, label) {
   for (let i = 0; i < 5; i++) await key("ArrowDown");
@@ -59,8 +59,9 @@ async function selectMode(index, label) {
   await key("Enter");
   assert.match(await evaluate("document.querySelector('.watch-performance-panel').textContent"),
     new RegExp(`WATCH HERO TEST · ${label}`));
-  await key("ArrowRight");
+  await key("ArrowRight"); await key("ArrowRight");
   assert.equal(await evaluate("document.activeElement.homeEntry.row.title"), "South Park");
+  if (label !== "Fixed Hero") await until("document.querySelector('#watch-hero-title').textContent === 'South Park'");
 }
 const hero = `(() => ({ focus: document.activeElement.homeEntry?.row?.title || '',
   title: document.querySelector('#watch-hero-title').textContent,
@@ -95,11 +96,12 @@ try {
     }
     await navigate(`${viewport.width}-fixed`);
     await selectMode(7, "Fixed Hero");
+    const pinned = await evaluate(hero);
     await key("ArrowRight"); await wait(800);
     const fixed = await evaluate(hero);
     assert.equal(fixed.focus, "Dark");
-    assert.equal(fixed.title, "South Park");
-    assert.ok(fixed.art.includes("3UviYOlhn8EgXMBuiT6MnUuo1w9"));
+    assert.equal(fixed.title, "Dragon Ball Super");
+    assert.equal(fixed.art, pinned.art);
   }
 
   await navigate("rapid-cancellation");
@@ -182,7 +184,11 @@ try {
   assert.equal(await evaluate("document.activeElement.id"), "discover-toggle");
   await key("Enter");
   await wait(700);
-  assert.equal(await evaluate("document.querySelector('#watch-hero-title').textContent"), "South Park",
+  const discoverHero = await evaluate("document.querySelector('#watch-hero-title').textContent");
+  assert.ok(await evaluate(`[...document.querySelectorAll('[id^="watch-discover-"] .home-card')]
+    .some(card => card.homeEntry.row.title === ${JSON.stringify(discoverHero)})`),
+    "Discover shows one of its own titles");
+  assert.notEqual(discoverHero, "Dark",
     "switching to Discover cancels a hero update from the previous destination");
 
   console.log("Hero modes, rapid cancellation, stale decode, Details return, and Discover switch passed at 1920x1080 and 1024x768.");

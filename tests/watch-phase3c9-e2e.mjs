@@ -86,6 +86,7 @@ try {
         `Down follows visible DOM row order to ${group}`);
       if (group !== expected.at(-1)) { await key("ArrowDown"); await new Promise(r => setTimeout(r, 220)); }
     }
+    await new Promise(r => setTimeout(r, 400)); // let the 200 ms row scroll finish before reading its end
     const last = await evaluate("document.activeElement.dataset.homeKey");
     const lastScroll = await evaluate("document.querySelector('#watch-rows-scroll').scrollTop");
     await key("ArrowDown");

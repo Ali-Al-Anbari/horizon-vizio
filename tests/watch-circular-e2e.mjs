@@ -68,8 +68,8 @@ try {
     await send("Emulation.setDeviceMetricsOverride", { ...viewport, deviceScaleFactor: 1, mobile: false });
     await navigate(`circular-${viewport.width}`);
     await key("ArrowRight");
-    const expected = ["South Park", "Dark", "Breaking Bad", "Interstellar",
-      "Stranger Things", "The Last of Us", "Cyberpunk: Edgerunners", "Severance"];
+    const expected = ["Dragon Ball Super", "South Park", "Dark", "Breaking Bad", "Interstellar",
+      "Stranger Things", "The Last of Us", "Cyberpunk: Edgerunners"];
     const title = () => evaluate("document.activeElement.homeEntry.row.title");
     const visible = () => evaluate("Array.from(document.querySelectorAll('#watch-continue-row .home-card')).map(x=>x.dataset.homeKey)");
     assert.equal(await title(), expected[0]);
@@ -131,7 +131,7 @@ try {
     assert.equal(await cardRect(), gutterLeft);
     assert.equal(await visiblePreceding(), 0);
 
-    // Bounded traversal test: navigate forward to end (stops at Severance), then return backward
+    // Bounded traversal test: navigate forward to end (stops at the last title), then return backward
     for (let c = 0; c < 15; c++) await key("ArrowRight");
     assert.equal(await title(), expected[expected.length - 1], "stops at last title");
     for (let c = 0; c < expected.length - 1; c++) await key("ArrowLeft");
@@ -144,7 +144,7 @@ try {
     assert.ok(Math.abs(layout.gap - 42) < 1, `heading gap at ${viewport.width}`);
     await pause();
     assert.equal(await evaluate("document.querySelector('#watch-hero-title').textContent"), await title());
-    for (let i = 0; i < 5; i++) await key("ArrowRight");
+    for (let i = 0; i < 6; i++) await key("ArrowRight");
     const remembered = await evaluate("document.activeElement.dataset.homeKey");
     assert.equal(remembered, "tv:100088", "logical identity survives window recentering");
     assert.equal(await evaluate("document.activeElement.isConnected"), true,
@@ -195,13 +195,13 @@ try {
   }
   await navigate("movie-after-wrap");
   await key("ArrowRight");
-  assert.equal(await evaluate("document.activeElement.homeEntry.row.title"), "South Park");
+  assert.equal(await evaluate("document.activeElement.homeEntry.row.title"), "Dragon Ball Super");
   await key("ArrowLeft");
   assert.equal(await evaluate("document.activeElement.id"), "watch-toggle",
     "Left from first card enters rail at Home");
   await key("ArrowRight");
-  assert.equal(await evaluate("document.activeElement.homeEntry.row.title"), "South Park");
-  for (let i = 0; i < 3; i++) await key("ArrowRight");
+  assert.equal(await evaluate("document.activeElement.homeEntry.row.title"), "Dragon Ball Super");
+  for (let i = 0; i < 4; i++) await key("ArrowRight");
   assert.equal(await evaluate("document.activeElement.homeEntry.row.title"), "Interstellar");
   await key("Enter");
   await until("document.querySelector('#details-view').hidden === false");
@@ -383,6 +383,9 @@ try {
     // 4. Confirm selecting the card launches / opens S14E3
     await evaluate("document.querySelector('#watch-continue-row [data-home-key=\"tv:2190\"]').click()");
     await until("document.querySelector('#episodes-view')?.hidden === false");
+    await until("document.activeElement.classList.contains('detail-primary') && !!document.querySelector('#episode-list .episode-play')");
+    assert.match(await evaluate("document.activeElement.textContent"), /S14 E3$/);
+    await key("ArrowDown"); // Episodes sit below the actions on the same page
     const focusedEp3 = await evaluate("document.activeElement.dataset.episode");
     const curSeason14 = await evaluate("document.querySelector('#seasons .is-current')?.dataset.season");
     assert.equal(curSeason14, "14", "Episodes view opens Season 14");
@@ -430,6 +433,9 @@ try {
     // 8. Confirm selecting the card launches / opens S14E4
     await evaluate("document.querySelector('#watch-continue-row [data-home-key=\"tv:2190\"]').click()");
     await until("document.querySelector('#episodes-view')?.hidden === false");
+    await until("document.activeElement.classList.contains('detail-primary') && !!document.querySelector('#episode-list .episode-play')");
+    assert.match(await evaluate("document.activeElement.textContent"), /S14 E4$/);
+    await key("ArrowDown"); // Episodes sit below the actions on the same page
     const focusedEp4 = await evaluate("document.activeElement.dataset.episode");
     const curSeason14Adv = await evaluate("document.querySelector('#seasons .is-current')?.dataset.season");
     assert.equal(curSeason14Adv, "14", "Episodes view opens Season 14");

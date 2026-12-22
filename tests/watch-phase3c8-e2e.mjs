@@ -63,8 +63,8 @@ try {
 
     // TEST 1: Down navigation below Continue Watching & Up return
     await navigate("multi-ratings", viewport);
-    await key("ArrowRight"); // Enters Continue Watching at South Park
-    assert.equal(await evaluate("document.activeElement.homeEntry.row.title"), "South Park");
+    await key("ArrowRight"); // Enters Continue Watching at its first title
+    assert.equal(await evaluate("document.activeElement.homeEntry.row.title"), "Dragon Ball Super");
     assert.equal(await evaluate("document.activeElement.dataset.homeGroup"), "continue");
 
     // Press Down from Continue Watching: must reliably enter the next row (top)
@@ -78,29 +78,29 @@ try {
     await new Promise(r => setTimeout(r, 60));
     assert.equal(await evaluate("document.activeElement.dataset.homeGroup"), "continue",
       "Up from next row must return focus to Continue Watching");
-    assert.equal(await evaluate("document.activeElement.homeEntry.row.title"), "South Park",
+    assert.equal(await evaluate("document.activeElement.homeEntry.row.title"), "Dragon Ball Super",
       "Up restores remembered title in Continue Watching");
 
-    // TEST 2: Continue Watching is permanently non-looping (8 titles fixture)
-    const expected = ["South Park", "Dark", "Breaking Bad", "Interstellar",
-      "Stranger Things", "The Last of Us", "Cyberpunk: Edgerunners", "Severance"];
+    // TEST 2: Continue Watching is permanently non-looping (the row shows 8 titles)
+    const expected = ["Dragon Ball Super", "South Park", "Dark", "Breaking Bad", "Interstellar",
+      "Stranger Things", "The Last of Us", "Cyberpunk: Edgerunners"];
     for (let i = 1; i < expected.length; i++) {
       await key("ArrowRight");
       assert.equal(await evaluate("document.activeElement.homeEntry.row.title"), expected[i]);
     }
-    assert.equal(await evaluate("document.activeElement.homeEntry.row.title"), "Severance");
+    assert.equal(await evaluate("document.activeElement.homeEntry.row.title"), "Cyberpunk: Edgerunners");
 
-    // Press ArrowRight at Severance (last title): must stop at Severance, NOT loop
+    // Press ArrowRight at the last title: must stop there, NOT loop
     await key("ArrowRight");
-    assert.equal(await evaluate("document.activeElement.homeEntry.row.title"), "Severance",
+    assert.equal(await evaluate("document.activeElement.homeEntry.row.title"), "Cyberpunk: Edgerunners",
       "Continue Watching stops at last title (non-looping rule)");
 
-    // Press ArrowLeft back to South Park
+    // Press ArrowLeft back to the first title
     for (let i = expected.length - 2; i >= 0; i--) {
       await key("ArrowLeft");
       assert.equal(await evaluate("document.activeElement.homeEntry.row.title"), expected[i]);
     }
-    assert.equal(await evaluate("document.activeElement.homeEntry.row.title"), "South Park");
+    assert.equal(await evaluate("document.activeElement.homeEntry.row.title"), "Dragon Ball Super");
 
     // ArrowLeft from first title enters left rail with Home focused
     await key("ArrowLeft");

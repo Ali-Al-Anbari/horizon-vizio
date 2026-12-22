@@ -123,6 +123,24 @@ test("episode catalog accepts anime seasons up to 2,000 episodes and enforces LR
   assert.ok(stored.shows["1135"], "newest catalog entry must be retained");
 });
 
+test("browsing past the cap drops the season browsed longest ago, whatever its id, and older saves still read", () => {
+  const { core } = loadWatchModules();
+  const store = makeStorage({ "horizon-watch-browsed-seasons-v1": JSON.stringify({ version: 1, shows: { 1396: 4 } }) });
+  assert.equal(core.readBrowsedSeason(store, 1396), 4);
+  const realNow = Date.now;
+  let now = 1000;
+  Date.now = () => now++;
+  try {
+    for (let id = 5000; id < 5200; id++) core.writeBrowsedSeason(store, id, 2);
+    core.writeBrowsedSeason(store, 1429, 3); // a low id is listed first by the engine
+    core.writeBrowsedSeason(store, 9000, 1);
+  } finally { Date.now = realNow; }
+  assert.equal(core.readBrowsedSeason(store, 1429), 3);
+  assert.equal(core.readBrowsedSeason(store, 9000), 1);
+  for (const gone of [1396, 5000, 5001]) assert.equal(core.readBrowsedSeason(store, gone), null, String(gone));
+  assert.equal(core.readBrowsedSeason(store, 5002), 2);
+});
+
 test("unbounded storage dictionaries enforce LRU caps on write", () => {
   const { core } = loadWatchModules();
   const store = makeStorage();
@@ -137,7 +155,7 @@ test("unbounded storage dictionaries enforce LRU caps on write", () => {
   assert.ok(Object.keys(browsed.shows).length <= 200);
   assert.ok(Object.keys(active.shows).length <= 200);
   assert.ok(Object.keys(hidden.items).length <= 200);
-  assert.equal(browsed.shows["230"], 2);
+  assert.equal(browsed.shows["230"].season, 2);
   assert.ok(active.shows["english:230"]);
 });
 

@@ -78,13 +78,6 @@
     for (var i = 0; i < maxEntries; i += 1) pruned[keys[i]] = shows[keys[i]];
     return pruned;
   }
-  function pruneMapByRecency(map, maxEntries) {
-    var keys = Object.keys(map);
-    if (keys.length <= maxEntries) return map;
-    var pruned = {};
-    for (var i = keys.length - maxEntries; i < keys.length; i += 1) pruned[keys[i]] = map[keys[i]];
-    return pruned;
-  }
   var APP_NAMES = { "Amazon Prime Video": "Prime Video", "Disney Plus": "Disney+",
     "Plex": "Plex", "YouTube": "YouTube" };
   function positive(value) { return typeof value === "number" && isFinite(value) && value % 1 === 0
@@ -777,6 +770,7 @@
       return data && data.version === 1 && data.shows && typeof data.shows === "object" ? data.shows : null;
     }, function () { return null; });
     var value = shows && shows[String(showId)];
+    if (value && typeof value === "object") value = value.season; // older saves hold the bare number
     return validSeason(value) ? value : null;
   }
   function writeBrowsedSeason(storage, showId, season) {
@@ -788,8 +782,8 @@
       }, function () { return {}; });
       var shows = Object.assign({}, cachedShows);
       delete shows[String(showId)];
-      shows[String(showId)] = season;
-      shows = pruneMapByRecency(shows, MAX_BROWSED_SEASONS);
+      shows = pruneShowsByAt(shows, MAX_BROWSED_SEASONS - 1);
+      shows[String(showId)] = { season: season, at: Date.now() };
       storage.setItem(BROWSED_SEASONS_KEY, JSON.stringify({ version: 1, shows: shows })); return true;
     } catch (_error) { return false; }
   }

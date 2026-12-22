@@ -4841,8 +4841,9 @@
           }
         }
       }
-      var editing = doc.activeElement === query || doc.activeElement === get("history-search-input")
-        || !!(doc.activeElement && doc.activeElement.isContentEditable);
+      var editing = doc.activeElement === query || !!(doc.activeElement && doc.activeElement.isContentEditable)
+        // The History filter is one line, so Up and Down still move on from it.
+        || doc.activeElement === get("history-search-input") && key !== "ArrowUp" && key !== "ArrowDown";
       if (nativeEditingKey(event, editing, finePointer)) return;
       if (finePointer && event.key === "Backspace" && !editing) return;
       if (key === "Back") {

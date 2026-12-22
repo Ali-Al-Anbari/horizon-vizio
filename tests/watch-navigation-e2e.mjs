@@ -115,3 +115,14 @@ test("a tap that interrupts a settling hold is not undone by it", async () => {
     assert.equal(await ordinal(), tapped);
   } finally { await browser.close(); }
 });
+
+test("Down still leaves the desktop History filter for the results", async () => {
+  const { browser, page } = await open({ desktop: true });
+  try {
+    await page.locator("#history-toggle").click();
+    await page.locator("#history-view-all").click();
+    await page.locator("#history-search-input").click();
+    await page.keyboard.press("ArrowDown");
+    assert.notEqual(await active(page), "history-search-input");
+  } finally { await browser.close(); }
+});

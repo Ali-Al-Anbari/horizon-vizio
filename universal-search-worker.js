@@ -1151,16 +1151,15 @@ export async function api(request, env, options = {}) {
     const target = url.searchParams.get("target") || "same";
     if (!TYPES.has(type) || !id || !["same", "movie", "tv", "both"].includes(target))
       return json(400, { error: "invalid_query" });
-    let effectiveAiMode = resolveAiMode(env, url, request, options);
+    const effectiveAiMode = resolveAiMode(env, url, request, options);
     if (!effectiveAiMode) return json(400, { error: "invalid_query" });
-    // Unauthenticated callers get plain (non-AI) ranking once their AI budget is spent.
-    const operator = timingSafeEqual(request.headers.get("x-horizon-ai-auth"), env.AI_OVERRIDE_SECRET);
-    if (effectiveAiMode !== "off" && !operator && !options.aiMode && aiBudgetExceeded(request, Date.now())) effectiveAiMode = "off";
+    const operator = Boolean(env.AI_OVERRIDE_SECRET)
+      && timingSafeEqual(request.headers.get("x-horizon-ai-auth"), env.AI_OVERRIDE_SECRET);
     const avoidParam = url.searchParams.get("avoid");
     const avoids = avoidParam ? recommendationSeeds(avoidParam) : [];
     if (avoidParam && !avoids) return json(400, { error: "invalid_query" });
     path = null; shape = null; ttl = 1200;
-    var discoverParams = { type, id, target, avoids: avoids || [], aiMode: effectiveAiMode };
+    var discoverParams = { type, id, target, avoids: avoids || [], aiMode: effectiveAiMode, unmetered: operator || Boolean(options.aiMode) };
   } else if (url.pathname === "/api/arabic/search") {
     const query = (url.searchParams.get("q") || "").trim();
     const type = url.searchParams.get("type") || "all";
@@ -1232,6 +1231,7 @@ export async function api(request, env, options = {}) {
       return json(400, { error: "invalid_query" });
     const pageStr = url.searchParams.get("page") || "1";
     const page = positive(pageStr, 10) || 1;
+    url.searchParams.set("page", String(page)); // the cache key below is built from these
 
     let yearParams = "";
     if (year) {
@@ -1345,37 +1345,47 @@ export async function api(request, env, options = {}) {
         const avoidKeys = new Set(discoverParams.avoids.map(s => s.key));
         return { ...payload, candidates: (payload.candidates || []).filter(c => !avoidKeys.has(`${c.type}:${c.id}`)) };
       };
-      const baseKey = `${discoverParams.type}:${discoverParams.id}:${discoverParams.target}:${discoverParams.aiMode}`;
-      const edgePath = `/edge/discover-similar/${discoverParams.type}/${discoverParams.id}/${discoverParams.target}/${discoverParams.aiMode}`;
+      let aiMode = discoverParams.aiMode;
+      const cacheKey = () => `${discoverParams.type}:${discoverParams.id}:${discoverParams.target}:${aiMode}`;
+      const cachePath = () => `/edge/discover-similar/${discoverParams.type}/${discoverParams.id}/${discoverParams.target}/${aiMode}`;
+      // Charged only where Workers AI is about to run, so cached answers cost nothing.
+      const mayRunAi = () => discoverParams.unmetered || Date.now() < aiCircuitBreaker.lockedUntil
+        || !aiBudgetExceeded(request, Date.now());
       const recheckDegradedAi = async value => {
-        if (discoverParams.aiMode !== "off" && value && value.ai
-            && (value.ai.status === "fallback_statistical" || value.ai.status === "circuit_broken")) {
+        if (aiMode !== "off" && value && value.ai
+            && (value.ai.status === "fallback_statistical" || value.ai.status === "circuit_broken") && mayRunAi()) {
           const freshCandidates = (value.candidates || []).map(c => ({ ...c }));
-          const aiDiag = await applyAiEmbeddings(env, value.seed, freshCandidates, discoverParams.aiMode);
+          const aiDiag = await applyAiEmbeddings(env, value.seed, freshCandidates, aiMode);
           const refreshed = { seed: value.seed, candidates: freshCandidates, ai: aiDiag };
           if (aiDiag && aiDiag.status === "ok") {
-            lruSet(discoverCache, baseKey, { at: Date.now(), value: refreshed }, 40);
-            await writeEdgeCache(edgePath, json(200, refreshed, ttl), ttl, ctx);
+            lruSet(discoverCache, cacheKey(), { at: Date.now(), value: refreshed }, 40);
+            await writeEdgeCache(cachePath(), json(200, refreshed, ttl), ttl, ctx);
           }
           return refreshed;
         }
         return value;
       };
-      const cached = lruGet(discoverCache, baseKey);
-      if (cached && Date.now() - cached.at < 15 * 60 * 1000) {
-        return json(200, filterAvoids(await recheckDegradedAi(cached.value)), ttl);
-      }
-      const edgeHit = await readEdgeCache(edgePath);
-      if (edgeHit) {
+      const readCached = async () => {
+        const cached = lruGet(discoverCache, cacheKey());
+        if (cached && Date.now() - cached.at < 15 * 60 * 1000) return cached.value;
+        const edgeHit = await readEdgeCache(cachePath());
+        if (!edgeHit) return null;
         const parsed = await edgeHit.json();
-        lruSet(discoverCache, baseKey, { at: Date.now(), value: parsed }, 40);
-        return json(200, filterAvoids(await recheckDegradedAi(parsed)), ttl);
+        lruSet(discoverCache, cacheKey(), { at: Date.now(), value: parsed }, 40);
+        return parsed;
+      };
+      let hit = await readCached();
+      // Callers over their AI budget get the plain (non-AI) ranking; joining a running request is free.
+      if (!hit && aiMode !== "off" && !inFlight.has("disc:" + cacheKey()) && !mayRunAi()) {
+        aiMode = "off";
+        hit = await readCached();
       }
-      const value = await coalesce("disc:" + baseKey, sig => discoverSimilarTmdb(fetcher, env,
-        discoverParams.type, discoverParams.id, discoverParams.target, [], sig, discoverParams.aiMode));
-      lruSet(discoverCache, baseKey, { at: Date.now(), value }, 40);
+      if (hit) return json(200, filterAvoids(await recheckDegradedAi(hit)), ttl);
+      const value = await coalesce("disc:" + cacheKey(), sig => discoverSimilarTmdb(fetcher, env,
+        discoverParams.type, discoverParams.id, discoverParams.target, [], sig, aiMode));
+      lruSet(discoverCache, cacheKey(), { at: Date.now(), value }, 40);
       if (!value.ai || value.ai.status === "ok" || value.ai.status === "disabled") {
-        await writeEdgeCache(edgePath, json(200, value, ttl), ttl, ctx);
+        await writeEdgeCache(cachePath(), json(200, value, ttl), ttl, ctx);
       }
       return json(200, filterAvoids(value), ttl);
     }

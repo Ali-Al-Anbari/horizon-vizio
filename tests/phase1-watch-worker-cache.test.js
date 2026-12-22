@@ -257,3 +257,44 @@ test("/api/discover rejects malformed year like 2024s and AI embeddings stratify
   assert.equal(dNan.ai.status, "fallback_statistical", "NaN at index 200 must trigger fallback_statistical");
   assert.equal(dNan.ai.reason, "malformed_output");
 });
+
+test("cached Discover answers do not spend the Workers AI budget, and a spent budget reuses the plain ranking", async () => {
+  discoverCache.clear(); embeddingCache.clear(); resetAiCircuitBreaker();
+  await withMockCaches(async () => {
+    let upstream = 0, runs = 0;
+    const fetcher = async url => {
+      upstream += 1;
+      if (/\/tv\/\d+\?/.test(url)) return Response.json({ id: Number(/tv\/(\d+)/.exec(url)[1]), name: "Seed", overview: "A story.",
+        first_air_date: "2020-01-01", genres: [{ id: 18, name: "Drama" }], keywords: { results: [] }, content_ratings: { results: [] } });
+      return Response.json({ results: [{ id: 101, name: "Alpha", overview: "Another.", genre_ids: [18], popularity: 50, vote_count: 100, vote_average: 8 }] });
+    };
+    const aiEnv = { ...env, AI_RECOMMENDATIONS_MODE: "on", AI_OVERRIDE_SECRET: "",
+      AI: { run: async (_model, input) => { runs += 1; return { data: input.text.map(() => Array(384).fill(0.5)) }; } } };
+    const realNow = Date.now;
+    let now = realNow();
+    Date.now = () => now;
+    const ask = async (id, headers = {}) => {
+      now += 1100; // stay under the general request limiter, inside the 10 minute AI window
+      const response = await api(new Request("https://watch.example/api/discover-similar?type=tv&target=same&id=" + id,
+        { headers: { "cf-connecting-ip": "203.0.113.90", ...headers } }), aiEnv, { fetch: fetcher });
+      assert.equal(response.status, 200);
+      return (await response.json()).ai;
+    };
+    try {
+      assert.equal((await ask(7000)).status, "ok");
+      const before = upstream;
+      for (let i = 0; i < 60; i++) assert.equal((await ask(7000)).status, "ok");
+      assert.equal(upstream, before, "warm answers reach neither TMDB nor Workers AI");
+      assert.equal((await ask(7001)).status, "ok", "60 warm answers left the budget alone");
+      for (let id = 7002; id < 7040; id++) await ask(id);
+      const spent = runs;
+      assert.equal((await ask(7100)).mode, "off", "the 41st inference is refused");
+      assert.equal((await ask(7101, { "x-horizon-ai-auth": "" })).mode, "off", "an empty secret authorizes nobody");
+      assert.equal(runs, spent);
+      const cold = upstream;
+      assert.equal((await ask(7100)).mode, "off");
+      assert.equal(upstream, cold, "the plain ranking is cached too");
+      assert.equal((await ask(7000)).status, "ok", "a caller over budget still gets the cached AI ranking");
+    } finally { Date.now = realNow; }
+  });
+});

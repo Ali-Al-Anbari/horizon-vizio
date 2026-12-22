@@ -26,6 +26,16 @@ test("Watch serves scripts with inaccessible cache storage and leaves other cach
   }
 });
 
+test("an uncached static file fails as a network error while offline", async () => {
+  const handlers = {}, origin = "https://watch.test";
+  const self = { location: { origin }, addEventListener(name, fn) { handlers[name] = fn; } };
+  runInNewContext(source("sw.js"), { self, caches: { match: async () => undefined }, URL, Response,
+    fetch: async () => { throw Error("offline"); } });
+  let response;
+  handlers.fetch({ request: new Request(origin + "/fonts/a.woff2"), respondWith(value) { response = value; }, waitUntil() {} });
+  assert.equal((await response).type, "error");
+});
+
 test("device check distinguishes blocked storage, captive HTML and unpaired sessions without exposing response data", async () => {
   const report = {};
   const window = { get localStorage() { throw Error("secret"); } };

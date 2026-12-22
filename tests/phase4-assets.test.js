@@ -56,7 +56,7 @@ test("index.html leaves those scripts to the loader, which names files that exis
   }
   const order = ["player-adapter.js", "optional-modules.js", "hero-trailer.js", "search.js"].map(name => html.indexOf('src="' + name));
   assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "loader sits where the scripts used to");
-  assert.match(html, /<script src="optional-modules\.js\?v=1"><\/script>/, "the loader itself blocks parsing");
+  assert.match(html, /<script src="optional-modules\.js\?v=\d+"><\/script>/, "the loader itself blocks parsing");
 });
 
 // ---- Video Lab deployment -------------------------------------------------------------------

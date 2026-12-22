@@ -32,7 +32,8 @@
     try {
       var response = await fetch(path, { cache: "no-store", signal: controller.signal });
       if (!response.ok) {
-        data[label] = label === "Video Lab" && (response.status === 401 || response.status === 403) && (await response.json()).code === "not_authorized"
+        var status = await response.json().catch(function () { return null; }); // a firewall answers in HTML
+        data[label] = label === "Video Lab" && (response.status === 401 || response.status === 403) && status && status.code === "not_authorized"
           ? "unpaired" : "HTTP " + response.status;
       } else {
         data[label] = expected(await response.text()) ? "ok" : "unexpected response";

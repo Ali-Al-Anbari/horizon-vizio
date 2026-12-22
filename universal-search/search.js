@@ -1577,6 +1577,7 @@
       pending.image.removeAttribute("src");
     }
     function invalidatePendingHomeHero() {
+      if (trailer) trailer.stop();
       if (homeHeroTimer) clock.clearTimeout(homeHeroTimer);
       homeHeroTimer = 0; ++homeHeroToken;
       homeHeroRequestedEntry = homeHeroEntry;
@@ -1847,6 +1848,7 @@
       var menu = get("watch-filter-menu");
       var host = get("watch-filter-menu-options");
       if (!menu || !host) return;
+      if (trailer) trailer.stop();
       host.replaceChildren();
       var isTv = state.watchTab === "tv";
       var f = isTv ? tvFilters : (state.watchTab === "movies" ? movieFilters : discoverFilters);
@@ -1960,6 +1962,10 @@
         var originatingBtn = get("filter-btn-" + prevType);
         if (originatingBtn) focus(originatingBtn);
       }
+      if (prevType) resumeTrailer();
+    }
+    function resumeTrailer() {
+      if (trailer && state.view === "watch" && homeHeroEntry && !activeFilterMenuType) trailer.show(homeHeroEntry.row);
     }
     function selectFilterOption(filterType, value) {
       if (state.view === "watch") invalidatePendingHomeHero();
@@ -5315,22 +5321,22 @@
     });
     clock.addEventListener("blur", function () {
       pointerHeroActive = false; cancelHoverHero();
+      if (trailer) trailer.stop();
       if (homeMotion && homeMotion.mode === "edge") stopEdgeMotion();
       else if (homeMotion) finishHorizontalMotion();
     });
+    clock.addEventListener("focus", resumeTrailer);
     doc.addEventListener("visibilitychange", function () {
       if (!doc.hidden && local && local.invalidate) local.invalidate();
-      if (trailer) {
-        if (doc.hidden) trailer.stop();
-        else if (state.view === "watch" && homeHeroEntry) trailer.show(homeHeroEntry.row);
-      }
+      if (doc.hidden) { if (trailer) trailer.stop(); }
+      else resumeTrailer();
       if (doc.hidden && homeMotion) finishHorizontalMotion();
       if (!doc.hidden) syncPlaybackCheckpoints();
     });
     clock.addEventListener("pageshow", function (event) {
       if (local && local.invalidate) local.invalidate();
       if (event.persisted) { disposed = false; lastCheckpointRead = 0; launchingEpisode = false;
-        if (trailer && state.view === "watch" && homeHeroEntry) trailer.show(homeHeroEntry.row); }
+        resumeTrailer(); }
       syncPlaybackCheckpoints();
     });
     if (finePointer && root.history && root.history.replaceState && clock.addEventListener) {

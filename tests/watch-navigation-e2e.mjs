@@ -18,10 +18,11 @@ const watched = () => shows.map((show, i) => ({ type: "tv", id: show.id, title: 
     completed: false, provider: "vidbolt" } }));
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 
-async function open({ rows = watched(), desktop = false, url = "/", state = null } = {}) {
+async function open({ rows = watched(), desktop = false, url = "/", state = null, init, catalog = [] } = {}) {
   const browser = await chromium.launch({ channel: "chrome" });
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, serviceWorkers: "block",
     ...(desktop ? {} : { userAgent: tvAgent }) });
+  if (init) await page.addInitScript(init);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(({ rows, state }) => {
@@ -37,7 +38,7 @@ async function open({ rows = watched(), desktop = false, url = "/", state = null
     const title = address.pathname.match(/^\/api\/title\/tv\/(\d+)$/);
     if (title) return route.fulfill({ json: shows[title[1] - 1] });
     if (address.pathname.startsWith("/api/season/")) return route.fulfill({ json: { episodes } });
-    if (address.pathname.startsWith("/api/")) return route.fulfill({ json: { results: [] } });
+    if (address.pathname.startsWith("/api/")) return route.fulfill({ json: { results: catalog, candidates: catalog } });
     const file = fileURLToPath(new URL("." + (address.pathname === "/" ? "/index.html" : address.pathname), assets));
     return existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404, body: "" });
   });
@@ -163,5 +164,33 @@ test("Back from Search to Home returns through history instead of adding to it",
     await page.waitForTimeout(500);
     assert.equal(await visible(page, "watch-view"), true);
     assert.equal(await page.evaluate(() => history.state.depth), 0);
+  } finally { await browser.close(); }
+});
+
+test("the hero trailer stops behind a filter menu, on a tab switch and in a blurred window, and resumes after", async () => {
+  const { browser, page, errors } = await open({ catalog: shows.map((show, i) => ({ ...show, id: 100 + i, genreIds: [18], keywordIds: [], popularity: 50 - i,
+    voteCount: 900, voteAverage: 8, sources: [{ kind: "trending" }] })), init: () => {
+    window.__trailer = "";
+    const kit = { create: () => ({ show(row) { window.__trailer = row ? row.title : ""; }, stop() { window.__trailer = ""; } }), beep() {} };
+    Object.defineProperty(window, "HorizonHeroTrailer", { get: () => kit, set() {} });
+  } });
+  const playing = () => page.evaluate(() => window.__trailer);
+  try {
+    const hero = await playing();
+    assert.match(hero, /^Show /);
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    assert.equal(await playing(), "");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    assert.equal(await playing(), hero);
+    await page.evaluate(() => document.getElementById("tv-toggle").click());
+    await page.locator("#filter-btn-genre").waitFor();
+    await page.evaluate(() => document.getElementById("filter-btn-genre").click());
+    assert.equal(await playing(), "");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    assert.equal(await playing(), "", "still behind the menu");
+    await page.keyboard.press("Escape");
+    assert.equal(await visible(page, "watch-filter-menu"), false);
+    assert.match(await playing(), /^Show /);
+    assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

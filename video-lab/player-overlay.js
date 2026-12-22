@@ -846,7 +846,7 @@
           renderBoltPlayPause(); resetIdle();
           return;
         }
-        virtualPaused = { provider: provider, identity: boltIdentity(),
+        virtualPaused = { provider: provider, identity: boltIdentity(), unanswered: true,
           position: pending.baseline.verifiedPosition === undefined
             ? pending.baseline.position : pending.baseline.verifiedPosition,
           verifiedPosition: pending.baseline.verifiedPosition === undefined
@@ -1723,11 +1723,7 @@
           button.addEventListener("click", function () { providerMenuSelected = index; chooseProvider(); });
           return button;
         });
-        if (typeof list.replaceChildren === "function") list.replaceChildren.apply(list, providerButtons);
-        else {
-          while (list.firstChild) list.removeChild(list.firstChild);
-          providerButtons.forEach(function (button) { list.appendChild(button); });
-        }
+        fillMenu(list, providerButtons);
       }
     }
     function showProviderTab(name) {
@@ -1766,6 +1762,12 @@
       closeProviderMenu();
       if (chosen !== provider) switchProvider(chosen);
     }
+    // Chromium 79 TVs have no replaceChildren.
+    function fillMenu(list, buttons) {
+      if (typeof list.replaceChildren === "function") { list.replaceChildren.apply(list, buttons); return; }
+      while (list.firstChild) list.removeChild(list.firstChild);
+      buttons.forEach(function (button) { list.appendChild(button); });
+    }
     function openVidzenServerMenu() {
       if (state !== STATES.CONTROLS_VISIBLE || provider !== "vidzen") return;
       clearIdle();
@@ -1779,7 +1781,7 @@
         button.addEventListener("click", function () { vidzenServerSelected = index; chooseVidzenServer(); });
         return button;
       });
-      list.replaceChildren.apply(list, buttons);
+      fillMenu(list, buttons);
       get("vidzen-server-menu").hidden = false;
       vidzenServerMenuOpen = true;
       state = STATES.SUBMENU_OPEN;
@@ -3041,6 +3043,8 @@
       if (disposed || route.invalid || activeBatch) return;
       clearLabPending(); clearVidzenPending();
       if (virtualPaused && provider === "vidy") {
+        // A pause the viewer chose stays paused; a load that went unanswered is tried again.
+        if (virtualPaused.unanswered) virtualPauseToggle();
         focusControl(11);
         get("command-status").textContent = "";
         return;
@@ -3200,7 +3204,7 @@
       loading("Opening " + providerLabel() + "…");
       var target = isMovie ? { type: "movie", tmdbId: currentEpisode.movieId }
         : { type: "tv", tmdbId: currentEpisode.showId, season: currentEpisode.season, episode: currentEpisode.episode };
-      var session = anime = animeKit.create({ clock: clock, doc: doc, surface: get("anime-surface"), target: target,
+      var session = anime = animeKit.create({ clock: clock, doc: doc, surface: get("anime-surface"), target: target, touch: touchWatch,
         title: route.showTitle,
         update: function (kind) { if (anime === session && !disposed) animeUpdate(kind); },
         subtitles: function (url, variant, track) { if (anime === session) retargetSubtitles(url, variant, track); },
@@ -3340,9 +3344,10 @@
         if (message.type === "lab:play") { providerPlaying = true; labPaused = false; }
         if (message.type === "lab:timeupdate" && credible) { providerPlaying = true; labPaused = false; }
         // "play" also precedes a blocked autoplay, so only a moving clock takes the tap away from the frame.
+        // A clock under two minutes long is an advert, and one that falls back is starting the title over.
         if ((message.type === "lab:timeupdate" || message.type === "lab:status" && !message.paused)
-            && message.currentTime !== null) {
-          if (labFirstClock === null) labFirstClock = message.currentTime;
+            && message.currentTime !== null && (message.duration === null || message.duration >= 120)) {
+          if (labFirstClock === null || message.currentTime < labFirstClock) labFirstClock = message.currentTime;
           else if (message.currentTime > labFirstClock && playerShell.classList.contains("tap-to-start")) {
             setTapToStart(false);
             phoneEvent(providerLabel() + " playing");

@@ -10,7 +10,7 @@ html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 }
 #player-frame[hidden], .anime-surface[hidden] { display: none; }
 .anime-surface { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; background: #000; pointer-events: none; }
-.anime-surface > * { display: block; width: 100%; height: 100%; border: 0; pointer-events: none; }
+.anime-surface > * { display: block; width: 100%; height: 100%; border: 0; pointer-events: none; color-scheme: light; background: #000; }
 .control-mask {
   position: absolute;
   left: 0;

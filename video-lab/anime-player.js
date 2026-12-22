@@ -62,6 +62,8 @@
   }
   // strm.cx intermittently never attaches its video; reloading it usually clears that.
   var START = { kototv: { ms: 25000, tries: 1 }, strm: { ms: 12000, tries: 3 }, megaplay: { ms: 25000, tries: 1 } };
+  // On a phone the frame may instead be waiting for the viewer's tap, which a reload would take away.
+  var TAP_MS = 30000;
   var STALL_MS = 30000;
   var SEEK_MS = 10000;
   var SEEK_TOLERANCE = 2;
@@ -188,6 +190,7 @@
         if (port) port.postMessage({ protocol: "strmcx/v1", type: "command", command: command, payload: payload });
       }
       frame.addEventListener("load", function () {
+        on.loaded();
         if (port) port.close();
         var channel = new env.clock.MessageChannel();
         port = channel.port1;
@@ -240,13 +243,13 @@
     }
   };
 
-  // env: clock, doc, surface, target {type, tmdbId, season, episode}, title, and the callbacks
+  // env: clock, doc, surface, target {type, tmdbId, season, episode}, title, touch, and the callbacks
   // update(kind), provider(id, notice), notice(text), subtitles(url, variant, track), unmapped(), fail().
   function create(env) {
     var clock = env.clock;
     var ids = null, adapter = null, source = null, generation = 0, activeAbort = null;
     var request = null, tried = {}, trackMissing = false;
-    var startTimer = null, seekTimer = null, watchTimer = null;
+    var startTimer = null, onStartTimeout = null, seekTimer = null, watchTimer = null;
     var progressAt = 0, lastTime = null;
     var segmentsRequested = false, alignWith = null;
     var state = blank();
@@ -298,15 +301,22 @@
     }
 
     function handlers(mine) {
-      var first = null;
+      var first = null, playing = false;
       var live = function () { return mine === generation; };
+      // null waits for as long as the viewer takes to tap.
+      function awaitTap(ms) {
+        if (!env.touch || request.provider !== "strm" || state.started) return;
+        clock.clearTimeout(startTimer);
+        startTimer = ms === null ? null : clock.setTimeout(onStartTimeout, ms);
+      }
       return {
+        loaded: function () { if (live()) awaitTap(TAP_MS); },
         time: function (position, duration) {
           if (!live() || !isFinite(position)) return;
           if (duration > 0) state.duration = duration;
           if (position !== lastTime) { lastTime = position; progressAt = Date.now(); }
           if (!state.started) {
-            if (first === null) first = position;
+            if (first === null) { first = position; if (!playing) awaitTap(null); }
             else if (position > first) { state.position = position; begin(); }
             return;
           }
@@ -323,6 +333,8 @@
         },
         playing: function (value) {
           if (!live()) return;
+          playing = value;
+          awaitTap(value ? START.strm.ms : null);
           if (value) state.ended = false;
           progressAt = Date.now();
           if (state.paused === !value) return;
@@ -418,13 +430,14 @@
       state.position = request.startAt;
       lastTime = null;
       env.update("loading");
-      startTimer = clock.setTimeout(function () {
+      onStartTimeout = function () {
         if (mine !== generation || state.started) return;
         if (attempt < START[provider].tries) {
           env.notice("Retrying " + LABELS[provider] + "…");
           start(attempt + 1);
         } else failover();
-      }, START[provider].ms);
+      };
+      startTimer = clock.setTimeout(onStartTimeout, START[provider].ms);
       mapping().then(function (found) {
         if (mine !== generation) return;
         if (!found) return env.unmapped(request.startAt);

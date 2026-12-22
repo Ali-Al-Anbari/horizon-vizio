@@ -1339,6 +1339,12 @@ test("VidZen Server menu preserves a verified checkpoint and rejects stale event
   app.message({ type: "vidzen:status", currentTime: 120, duration: 7200,
     paused: false }, "https://vidzen.fun", old.contentWindow);
   app.key("ArrowDown");
+  const options = app.get("vidzen-server-options"); // as on Chromium 79, without replaceChildren
+  options.replaceChildren = undefined;
+  options.children = [app.get("play-pause")];
+  Object.defineProperty(options, "firstChild", { get() { return this.children[0]; } });
+  options.removeChild = child => { options.children.splice(options.children.indexOf(child), 1); };
+  options.appendChild = child => { options.children.push(child); };
   app.get("vidzen-server").click();
   assert.equal(app.get("vidzen-server-menu").hidden, false);
   assert.equal(app.get("vidzen-server-options").children.length, 5);
@@ -3663,6 +3669,70 @@ test("touch strm.cx takes a tap in its sandboxed frame until the picture moves; 
   for (let attempt = 0; attempt < 3; attempt++) { mega.advance(12000); await settle(); }
   assert.match(surfaceOf(mega).src, /megaplay\.buzz/);
   assert.equal(tappable(mega), false, "its unsandboxed ad script must never receive a click");
+  assert.match(css, /\.anime-surface > \* \{[^}]*color-scheme: light; background: #000;/, "no white backdrop before either paints");
+});
+
+test("touch strm.cx is not reloaded while it waits for the viewer's tap, but still retries once a tap leads nowhere", async () => {
+  const open = async () => {
+    const app = setup({ search: attackOnTitan, anime: animeFetch([], ["kototv"]), progressStorage: keyedStorage(), audioSession: {} });
+    await settle();
+    surfaceOf(app).contentWindow = { postMessage() {} };
+    surfaceOf(app).fire("load");
+    const report = (event, payload) => app.ports.at(-1).onmessage({ data: { protocol: "strmcx/v1", type: "event", event, payload } });
+    return { app, report, first: surfaceOf(app) };
+  };
+  const wait = async (app, ms) => { app.advance(ms); await settle(); };
+
+  const { app, report, first } = await open();
+  report("strmcx-state-change", { state: "paused" }); // a blocked autoplay
+  await wait(app, 120000);
+  assert.equal(surfaceOf(app), first, "the frame under the viewer's finger stays");
+  report("strmcx-state-change", { state: "playing" });
+  await wait(app, 11000);
+  assert.equal(surfaceOf(app), first);
+  await wait(app, 2000);
+  assert.notEqual(surfaceOf(app), first, "a tap that never starts the clock is retried");
+
+  const clockOnly = await open();
+  clockOnly.report("strmcx-time-update", { currentTime: 0, duration: 1420 });
+  await wait(clockOnly.app, 120000);
+  assert.equal(surfaceOf(clockOnly.app), clockOnly.first);
+
+  const silent = await open();
+  await wait(silent.app, 20000);
+  assert.equal(surfaceOf(silent.app), silent.first, "a loaded frame gets longer than 12 s");
+  await wait(silent.app, 11000);
+  assert.notEqual(surfaceOf(silent.app), silent.first, "but a player that never attaches is still reloaded");
+});
+
+test("touch Vidy ignores an advert's clock and follows one that starts over", () => {
+  const app = setup({ search: "?type=movie&id=550&provider=vidy&from=search", audioSession: {} });
+  const waiting = () => app.get("player-shell").classList.contains("tap-to-start");
+  app.get("player-frame").fire("load");
+  const tick = (currentTime, duration = 7200) => app.message({ type: "PLAYER_EVENT", data: { event: "timeupdate", currentTime,
+    duration, id: 550, mediaType: "movie" } }, "https://www.vidy.st");
+  tick(0, 30); tick(1, 30); tick(2, 30);
+  assert.equal(waiting(), true, "an advert is not the title");
+  tick(600); tick(0);
+  assert.equal(waiting(), true);
+  tick(1);
+  assert.equal(waiting(), false, "it does not wait for the clock to pass 600 s again");
+});
+
+test("Reload loads Vidy again at the saved position when a resume went unanswered", () => {
+  const app = setup({ search: "?showId=1399&season=1&episode=1&provider=vidy", progressStorage: progressStorage() });
+  app.get("player-frame").fire("load");
+  app.message({ type: "PLAYER_EVENT", data: { event: "timeupdate", currentTime: 300,
+    duration: 3600, id: 1399, mediaType: "tv", season: 1, episode: 1 } }, "https://vidy.st");
+  app.key("ArrowDown");
+  app.get("play-pause").click(); // pause
+  app.get("play-pause").click(); // resume, which Vidy never confirms
+  app.advance(60000);
+  assert.match(app.get("player-loading").textContent, /Use Resume, Reload/);
+  assert.equal(app.get("player-frame").src, "about:blank");
+  app.get("recover-provider").click();
+  assert.match(app.get("player-frame").src, /vidy\.st.*300/);
+  assert.equal(app.document.activeElement.id, "recover-provider");
 });
 
 test("touch VidBolt that stops advancing after the app returns shows a Reload prompt", () => {

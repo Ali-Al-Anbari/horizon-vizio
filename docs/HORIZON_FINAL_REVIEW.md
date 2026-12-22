@@ -6,6 +6,8 @@
 - **Review date:** 2026-12-21
 - **Scope:** Independent end-to-end verification of English desktop, television (Vizio SmartCast & LG webOS 6.x), mobile/iOS PWA, Watch, Video Lab, anime integration, subtitles, Cloudflare Workers/Durable Objects, plus regression checks on Arabic Watch and the abandoned Home Launcher. No production code was modified, pushed, or deployed.
 
+> **Update, 2026-12-22:** a corrective pass has resolved every code defect below that affects English Watch and Video Lab (R-01 to R-07, R-09). R-08 and the Access half of R-10 are dashboard work for the owner. **Section 8 has the current state**; Sections 1 to 4 and 7 describe the code as reviewed at `0e96b5b`.
+
 ---
 
 ## 1. Executive Assessment & Deployment Verdict
@@ -146,7 +148,7 @@ Deploy **`horizon-universal-search-preview` (Watch) BEFORE `horizon-video-lab-pr
 
 - **Rolling back Watch from `0e96b5b` to `f0e95eb` (Phase 3):** Safe for writes/reads (`checkpoint_sources` is a separate table), though expired rows leave harmless orphan rows in `checkpoint_sources`.
 - **Rolling back Watch to `0dfaa6c` (pre-Phase 3):** Checkpoints written to `"playback-checkpoints:all"` will not be read by `0dfaa6c` (which only reads the 256 legacy per-key shards), temporarily losing recent Resume state until new playback writes occur.
-- **Installed Mobile PWAs:** Pick up `sw.js` `horizon-watch-m10` and fresh assets on the second launch after deploy.
+- **Installed Mobile PWAs:** Pick up `sw.js` `horizon-watch-m11` and fresh assets on the second launch after deploy.
 
 ---
 
@@ -157,13 +159,13 @@ Because all five phases were verified strictly in emulated Chrome/WebKit and Nod
 ### P0 — Must Verify Immediately After Deploy
 
 1. **iPhone (Safari + Installed Home Screen PWA):**
-   - Launch installed PWA **twice** to confirm `sw.js` (`horizon-watch-m10`) activates cleanly and no stale asset crash occurs.
-   - Play a title via same-origin `/lab/` (VidBolt, `strm.cx`, Vidy): verify **dark loading frame** (no white screen on `#player-frame`; observe whether `strm.cx` flashes white per R-07), **tap-to-start** hands over promptly on resume (and check `strm.cx` behavior if you wait >12 s before tapping per R-06), **swipe app away mid-episode**, reopen Watch, and confirm **Continue Watching Resume** restores accurately.
+   - Launch installed PWA **twice** to confirm `sw.js` (`horizon-watch-m11`) activates cleanly and no stale asset crash occurs.
+   - Play a title via same-origin `/lab/` (VidBolt, `strm.cx`, Vidy): verify **dark loading frame** (no white screen on `#player-frame`; `strm.cx` must not flash white either: R-07 fix), **tap-to-start** hands over promptly on resume (and wait 15–25 s before tapping `strm.cx`; the frame must not reload under your finger: R-06 fix), **swipe app away mid-episode**, reopen Watch, and confirm **Continue Watching Resume** restores accurately.
    - Rotate portrait ↔ landscape (Dynamic Island on both left and right): verify shelf scroll position is retained, controls stay outside cutouts and ≥44 px, Fullscreen button is hidden on iPhone, and Search keyboard dismiss does not leave bottom nav lifted (also check `vh` hero/details sizing with Safari toolbar visible).
 2. **Vizio SmartCast TV (`VQD50R-1007` + Pico Bridge):**
    - Cold Watch boot + rapid D-pad skimming across Home shelves (verify smooth navigation, zero trailer network bursts during rapid skimming, hero trailer dwell audio/muted fallback).
    - Open a 500+ episode anime season in Watch and in the in-player episode drawer: hold Right/Down to walk past 100+ episodes and walk back (confirm bounded responsiveness, smooth scroll, no focus loss).
-   - Playback with **VidBolt** (seek Rewind/Forward after >15 s pause, confirm A/V sync behavior, hidden-overlay responsiveness), **KoToTV anime HLS** (24-min episode memory stability + Rewind past 60 s back buffer), **VidZen** (open Server menu to confirm whether Chromium 79 hits R-09 `replaceChildren`), and **YapGrid + Pico** (confirm commands work after provider switch/reload and after long bridge idle).
+   - Playback with **VidBolt** (seek Rewind/Forward after >15 s pause, confirm A/V sync behavior, hidden-overlay responsiveness), **KoToTV anime HLS** (24-min episode memory stability + Rewind past 60 s back buffer), **VidZen** (open the Server menu and switch server: R-09 fix), and **YapGrid + Pico** (confirm commands work after provider switch/reload and after long bridge idle).
    - Settings: verify focused radio checkmark contrast and English → Arabic library switch (and back).
 3. **LG webOS 6.x TV (`NANO90` / Chromium 79):**
    - Verify card aspect ratios and flex spacing across Home, Details, Episodes, Search, and Settings.
@@ -196,3 +198,52 @@ If you want to address the highest-value defects uncovered by this review in a s
    - Suspend `strm.cx` 12 s retry timer while waiting for mobile tap-to-start and harden `labFirstClock` (R-06).
    - Stop `trailer.stop()` on tab/filter/blur transitions, fix Vidy `reloadProvider()` when `virtualPaused`, add `.DS_Store` to `.assetsignore`, and remove the 7-day legacy checkpoint fallback after deploy.
    - Remediate Oracle `oracle-relay/relay-service.mjs` (`F-35`) and retire/fix the 7 stale E2E suites when next touching those areas.
+
+---
+
+## 8. Corrective Pass: Resolved Findings & Current State (2026-12-22)
+
+**Verdict: no known code blocker.** Nothing has been pushed or deployed. No physical device has been tested.
+
+### Resolved
+
+| Finding | Commit | What changed |
+|---|---|---|
+| **R-01**, minor 5, `page` in the `/api/discover` cache key | `241f53e` | Caches are read first and the AI budget is charged only when AI is about to run. Over budget, the cached non-AI ranking is served. An empty `AI_OVERRIDE_SECRET` never matches. |
+| **R-03** | `75dd78f` | Browsed seasons store `{ season, at }` and the oldest is dropped. Older saved values are still read. |
+| **R-04, R-05**, minor 2, parts of minor 6 and 7 | `b0c7aab` | Bare and folder-prefixed foreign or forced files are rejected; truncated XZ throws; numeric SubDL ids no longer look forced; stored ZIP sizes are checked; `-->` in ASS dialogue is replaced; `not=` and `off` are sorted in the cache key. |
+| **R-02** | `924d13f` | Roya's own ids are answered by the Roya catalog in English mode. TMDB ids still never are. |
+| Minor 3 (trailer) | `8600e8b` | The hero trailer stops behind filter menus, on tab switches, during fast scrolling and on window blur, and resumes after. |
+| **R-06, R-07, R-09**, minor 4, exit label in minor 8 | `b83220d` | `strm.cx` waits 30 s for a tap instead of reloading at 12 s; `labFirstClock` ignores adverts and follows a restarted clock; anime frames load dark; the VidZen Server menu works on Chromium 79; Reload works after an unanswered Vidy resume. |
+| Cache-bust caveat (Section 3), `sw.js`, `check.js` and `.DS_Store` in minor 8 | `c434ed9` | Every changed asset has a new `?v=` and `sw.js` is `horizon-watch-m11`. An uncached file offline is a network error, not a `TypeError`. |
+| Minor 9 (stale suites) | `cac6bd1`, `851d9f8` | Seven suites run again; see below. |
+| **R-10**, deploy order | this commit | `HORIZON_TECHNICAL_AUDIT.md` now says Watch first in both places that said order did not matter. |
+
+### Validation
+
+- Unit tests: **837 / 837**.
+- Browser suites from Section 2: **77 / 78** in the parallel run. The one failure, "hidden controls do not mutate the DOM" in `playback-reliability`, came from a player frame that had not loaded yet while the machine was busy; that suite then passed 5 / 5 three times on its own.
+- Restored suites: **7 / 7**, run with `node --test tests/cdp-suites-e2e.mjs`. It starts Chrome and a local server itself and needs port 4173 free.
+- `wrangler deploy --dry-run` and `check-media-release.mjs local`: pass for both Workers.
+
+What the restored suites changed: expectations now follow the current fixture (Dragon Ball Super first, eight Continue cards), the shared Details and Episodes page, the season menu, the Settings categories and the five-column result grid. In `horizon-integration`, the steps that returned to the Home launcher and relaunched from its row were removed, because Watch no longer goes back there. In `watch-hero-debounce`, the Discover check now accepts any title Discover itself shows, not one fixed title.
+
+Still not covered: `arabic-universal` (needs updating for the Arabic library reload; deferred with Arabic), `watch-phase4c` (hard-coded to write screenshots into a folder outside the repository), and `video-lab-anime-lab` and `video-lab-vaplayer` (not run in this pass).
+
+### Owner actions
+
+1. Deploy **Watch first, then Video Lab**.
+2. Add the WAF rate limits on `/api/discover-similar` and `/api/playback-checkpoints/{read,write}` (R-08).
+3. Confirm the Cloudflare Access policy on Watch `/owner*` (R-10).
+4. Run the smoke checks in Section 5.
+5. Seven days after the Watch deploy, remove the legacy 16-shard read fallback (R-08).
+
+### Deliberately left
+
+- **Deferred by scope:** Oracle hardening (F-35); Arabic-specific items (F-28 `waitingForFlag`, unpaired double 401).
+- **Judged not worth the risk or size now:** splitting `search.js`; XZ checksums; schema checks on cached upstream JSON; the CP1252 heuristic; millisecond `skipSegments` cache keys; `safeStorage.removeItem`; the theoretical `historyBackPending` race; `discoverLoading` after an abort; mouse-scroll card retention; the VidBolt +10 s landing tolerance; the `audioSession` listener and `PRIMARY` frame on dispose; the manual subtitle retry.
+- **Correct as is:** `coalesce` clones for the first caller because later callers need the original; `beforeunload` stays armed during tap-to-start on purpose.
+
+### Physical-device checks
+
+All of Section 6 is still required. The checks that prove this pass: iPhone and Android `strm.cx` with a 15–25 s wait before tapping, and no white flash (R-06, R-07); VidZen Server menu on Vizio and LG (R-09); hero trailer sound stopping behind a filter menu on the TVs and starting again after; installed iPhone app reaching `horizon-watch-m11` on the second launch.

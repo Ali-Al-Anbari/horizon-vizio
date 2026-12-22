@@ -873,7 +873,7 @@ Of F-30's other items (overlapping posts, missing abort, token lost at pairing a
 
 #### Deploy notes
 
-Both Workers need deploying; the order does not matter. Installed phones pick the new service worker up on the second launch. A rollback of the Watch Worker loses sight of checkpoints written to the new store.
+Both Workers need deploying, **Watch first, then Video Lab** (see Section 5 of `HORIZON_FINAL_REVIEW.md`). Installed phones pick the new service worker up on the second launch. A rollback of the Watch Worker loses sight of checkpoints written to the new store.
 
 #### Physical-device checks still required
 
@@ -946,4 +946,4 @@ Boot figures compare the start of the phase with its last code commit (`maintena
 
 #### Deploy notes
 
-Both Workers need deploying; the order does not matter. Installed phones pick up the new service worker on the second launch. After the Video Lab deploy the lab pages and test clips return 404.
+Both Workers need deploying, **Watch first, then Video Lab** (see Section 5 of `HORIZON_FINAL_REVIEW.md`). Installed phones pick up the new service worker on the second launch. After the Video Lab deploy the lab pages and test clips return 404.

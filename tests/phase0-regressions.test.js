@@ -164,7 +164,7 @@ test("F-22: the Arabic catalog answers /api calls only in Arabic mode or for Roy
   assert.match(searchSource, /if \(arabicCatalog && \(contentLibrary === "arabic" \|\| royaTitle\(path\)\)\) \{/);
   const roya = {};
   runInNewContext(read("universal-search/roya-catalog.js"), { window: roya, globalThis: roya });
-  const source = searchSource.slice(searchSource.indexOf("function royaTitle"), searchSource.indexOf("function api("));
+  const source = searchSource.slice(searchSource.indexOf("function royaTitle"), searchSource.indexOf("// The Arabic catalog answers null"));
   const royaTitle = runInNewContext("(" + source.trim() + ")", { root: roya });
   for (const path of ["/api/title/tv/901714", "/api/season/tv/9001698/1"]) assert.equal(royaTitle(path), true, path);
   for (const path of ["/api/title/tv/1399", "/api/season/tv/1429/2", "/api/title/movie/1714", "/api/search?q=901714",

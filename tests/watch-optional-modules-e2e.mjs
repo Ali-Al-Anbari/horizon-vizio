@@ -11,7 +11,7 @@ const tvAgent = "Mozilla/5.0 (X11; Linux armv7l) AppleWebKit/537.36 Chrome/79.0 
 const optional = /\/(roya-catalog|arabic-search-engine|arabic-catalog|arabic-providers|watch-i18n|lg-webos-adapter|mock-data|watch-performance)\.js$/;
 const engines = { chrome: () => chromium.launch({ channel: "chrome" }), webkit: () => webkit.launch() };
 
-async function open({ engine = "chrome", library, userAgent = tvAgent, init } = {}) {
+async function open({ engine = "chrome", library, userAgent = tvAgent, init, query = "" } = {}) {
   const browser = await engines[engine]();
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, userAgent });
   const errors = [], files = [], api = [];
@@ -30,7 +30,7 @@ async function open({ engine = "chrome", library, userAgent = tvAgent, init } = 
     if (optional.test(url.pathname)) files.push(url.pathname.slice(1));
     return existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404, body: "" });
   });
-  await page.goto(origin);
+  await page.goto(origin + "/" + query);
   await page.waitForFunction(() => !!(window.HorizonUniversalSearch && window.HorizonUniversalSearch.app));
   await page.waitForTimeout(300);
   return { browser, page, errors, files, api };
@@ -83,6 +83,22 @@ for (const engine of Object.keys(engines)) {
     } finally { await browser.close(); }
   });
 }
+
+test("switching to Arabic starts at Home, not on the title or search being left", async () => {
+  const { browser, page } = await open({ query: "?lg=1&open=movie&id=550" });
+  try {
+    await page.locator("#search-toggle").click();
+    await page.evaluate(() => { const input = document.getElementById("query"); input.value = "batman";
+      input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await page.locator("#settings-toggle").click();
+    await page.locator("#settings-cat-library").click();
+    await page.locator("#settings-content-library").click();
+    await page.locator('html[lang="ar"]').waitFor();
+    await page.waitForTimeout(500);
+    assert.deepEqual(await page.evaluate(() => [location.search, document.getElementById("query").value,
+      window.HorizonUniversalSearch.app.state.view]), ["?lg=1&id=550", "", "watch"]);
+  } finally { await browser.close(); }
+});
 
 test("an English webOS launch still reports the app ready", async () => {
   const { browser, page, errors, files } = await open({

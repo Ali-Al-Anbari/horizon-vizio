@@ -5110,6 +5110,11 @@
         // shortcut: with storage full or blocked the choice cannot survive the reload.
         if (next === "arabic" && !arabicCatalog && !options.mock && clock.location && clock.location.reload) {
           core.writeLibraryPref(local, next);
+          // Like the in-page switch, start at Home: not on the search or the linked title being left.
+          state.query = ""; if (query) query.value = ""; saveView();
+          var left = new URLSearchParams(nav.search); left.delete("open"); left.delete("play");
+          try { root.history.replaceState(null, "", nav.pathname + (String(left) ? "?" + left : "")); }
+          catch (_error) { /* The reload still switches the library. */ }
           clock.location.reload();
           return;
         }

@@ -18,6 +18,10 @@
     // English history can still hold a title only the Arabic player resumes.
     var history = stored("horizon-universal-search-history-v1");
     var rows = history && Array.isArray(history.items) ? history.items : [];
+    // search.js imports rows handed over by Vizio Home only after this has run.
+    var handed = /^#watch-import=(.*)/.exec(root.location.hash || "");
+    try { if (handed) rows = rows.concat(JSON.parse(decodeURIComponent(handed[1])).items || []); }
+    catch (_error) { /* search.js ignores a damaged link too. */ }
     var link = /[?&]id=([0-9]+)/.exec(search);
     return !!link && royaId(Number(link[1])) || rows.some(function (row) {
       return !!row && row.section !== "arabic" && (royaId(Number(row.id))

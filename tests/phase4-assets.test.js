@@ -9,9 +9,9 @@ const ARABIC = ["roya-catalog.js", "arabic-search-engine.js", "arabic-catalog.js
 const MOCK = ["mock-data.js", "watch-performance.js"];
 
 // Run the blocking loader the way the HTML parser would and list the scripts it writes.
-function written({ storage = {}, mobile = false, search = "", hostname = "watch.example" } = {}) {
+function written({ storage = {}, mobile = false, search = "", hash = "", hostname = "watch.example" } = {}) {
   const out = [];
-  const root = { location: { search, hostname }, document: { write: html => out.push(html) },
+  const root = { location: { search, hash, hostname }, document: { write: html => out.push(html) },
     localStorage: { getItem: key => key in storage ? storage[key] : null }, HorizonWatchMobile: { enabled: mobile } };
   root.window = root;
   vm.runInNewContext(read("universal-search/optional-modules.js"), root);
@@ -128,4 +128,11 @@ test("progress saved by a retired provider is still kept", () => {
   assert.equal(root.HorizonSearchCore.progressRecord(
     { position: 100, duration: 1300, updatedAt: 1, provider: "stellar" }).provider, "stellar");
   assert.match(read("video-lab/player-overlay.js"), /var PROGRESS_PROVIDERS = \[[^\]]*"stellar"/);
+});
+
+test("a row handed over by Vizio Home brings the Arabic scripts before it is imported", () => {
+  const hash = "#watch-import=" + encodeURIComponent(JSON.stringify({ version: 2, items: [{ type: "tv", id: 901714 }] }));
+  assert.deepEqual(written({ hash }), ARABIC);
+  assert.deepEqual(written({ hash: "#watch-import=" + encodeURIComponent(JSON.stringify({ version: 2, items: [{ type: "tv", id: 1399 }] })) }), []);
+  assert.deepEqual(written({ hash: "#watch-import=%E0%A4%A" }), [], "a damaged link is ignored");
 });

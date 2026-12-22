@@ -59,7 +59,8 @@ const srt = n => Array.from({ length: n }, (_, i) =>
 const xzStored = text => { // XZ with an uncompressed LZMA2 chunk
   const data = Buffer.from(text), size = data.length - 1;
   return Buffer.concat([Buffer.from([0xfd, 0x37, 0x7a, 0x58, 0x5a, 0, 0, 0, 0, 0, 0, 0,
-    2, 0, 0x21, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, size >> 8, size & 255]), data, Buffer.alloc(16)]);
+    2, 0, 0x21, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, size >> 8, size & 255]), data, Buffer.alloc(1 + (-data.length & 3)),
+    Buffer.alloc(18), Buffer.from("YZ")]); // end of block, padding, empty index, footer
 };
 function upstream(calls, overrides = {}) {
   const track = (id, name) => ({ id, type: 1, info: { codec: "SRT", lang: "en", name, default: 1 } });

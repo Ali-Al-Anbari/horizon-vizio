@@ -246,6 +246,15 @@ test("titles containing filter words are not mistaken for partial or foreign tra
   assert.equal(await extractSubtitleZip(zip([["Show.S01E05.The.Chinese.srt", "kept"]]), tv(1, 5)), "kept");
   for (const name of ["Show.S01E05.French.srt", "Show.S01E05.Signs.and.Songs.srt", "Show.S01E05.forced.srt"])
     await assert.rejects(extractSubtitleZip(zip([[name, "no"]]), tv(1, 5)), /no_episode_file/, name);
+  // The whole file name can be the label, inside a folder or not.
+  for (const name of ["French.srt", "Show.S01/French.srt", "Show.S01/Forced.srt", "Show.S01/fr.srt", "Signs & Songs.srt"])
+    await assert.rejects(extractSubtitleZip(zip([[name, "no"]]), tv(1, 5)), /no_episode_file/, name);
+  assert.equal(await extractSubtitleZip(zip([["French.srt", "no"], ["Forced.srt", "no"], ["Movie.srt", "kept"]]), movie), "kept");
+  assert.equal(await extractSubtitleZip(zip([["Show.S01/Dialogue.srt", "kept"]]), tv(1, 5)), "kept");
+  // SubDL opens its file names with a numeric id, which is not the year or episode a "forced" tag follows.
+  const linked = url => ({ status: true, results: [], subtitles: [{ language: "EN", url, release_name: "Forced Vengeance" }] });
+  assert.ok(selectSubtitle(linked("/subtitle/3214567-forced-vengeance-1982.zip"), movie));
+  assert.equal(selectSubtitle(linked("/subtitle/3214567-movie-2019-forced.zip"), movie), null);
 });
 
 test("unusable files do not use up the three attempts reserved for a failing host", async () => {

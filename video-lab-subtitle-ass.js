@@ -42,6 +42,7 @@ export function assToVtt(text) {
       if (plain.indexOf("\\") >= 0) plain = plain.replace(/\\[Nn]/g, "\n").replace(/\\h/g, " ");
       plain = plain.indexOf("\n") < 0 ? plain.replace(/\s+/g, " ").trim()
         : plain.split("\n").map(part => part.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n");
+      plain = plain.replace(/-->/g, "→"); // would end the cue text in WebVTT
       const start = seconds(row.start), end = seconds(row.end);
       if (plain.length < 2 && !/^[\p{L}\p{N}?!]$/u.test(plain)) continue;
       if (plain.length > 300 || !(end > start)) continue;

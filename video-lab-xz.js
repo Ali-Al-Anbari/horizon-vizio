@@ -10,7 +10,8 @@ export function unxz(input, maxSize) {
   for (let at = 0; ;) {
     at = stream(input, at, out);
     while (at < input.length && input[at] === 0) at++; // stream padding
-    if (!isStream(input, at)) return out.bytes.subarray(0, out.size);
+    if (at === input.length) return out.bytes.subarray(0, out.size);
+    if (!isStream(input, at)) throw Error("invalid_xz");
   }
 }
 
@@ -40,16 +41,22 @@ function stream(input, begin, out) {
     pos += checkSize;
     if (pos >= input.length) throw Error("invalid_xz");
   }
+  if (input[pos] !== 0) throw Error("invalid_xz");
   // Index: a zero byte, a record count, two sizes per record, padding, CRC32. Then a 12-byte footer.
   let at = pos + 1;
   const number = () => {
     let value = 0, scale = 1, byte;
-    do { byte = input[at++]; value += (byte & 0x7f) * scale; scale *= 128; } while (byte & 0x80);
+    do {
+      if (at >= input.length) throw Error("invalid_xz");
+      byte = input[at++]; value += (byte & 0x7f) * scale; scale *= 128;
+    } while (byte & 0x80);
     return value;
   };
-  for (let records = number() * 2; records > 0 && at < input.length; records--) number();
+  for (let records = number() * 2; records > 0; records--) number();
   while ((at - pos) % 4) at++;
-  return at + 16;
+  at += 16;
+  if (at > input.length || input[at - 2] !== 0x59 || input[at - 1] !== 0x5a) throw Error("invalid_xz"); // "YZ"
+  return at;
 }
 
 function lzma2(input, pos, out) {

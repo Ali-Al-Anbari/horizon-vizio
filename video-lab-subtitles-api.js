@@ -9,14 +9,14 @@ const MAX_ASS = 4 * 1024 * 1024;
 // A tag follows a year or episode number, or sits in brackets; "Forced Vengeance" is a title.
 const FORCED = /(?:\d.*[ ._\-]|[\[(] ?)(?:forced|foreign[ ._-]*parts)(?=[ ._\-\])]|$)/i;
 // A language named at the end of a file name. Two- and three-letter codes are words in titles
-// ("The Chi"), so they count only after something with a digit, such as S01E01 or a year.
+// ("The Chi"), so they count only alone or after something with a digit, such as S01E01 or a year.
 const TAIL = "(?:[ ._\\-\\])]+(?:sdh|hi|cc))*[\\])]?\\.(?:srt|vtt|ass|ssa)$";
-const OTHER_LANGUAGE = new RegExp("(?<!\\bthe)[ ._\\-\\[(](?:arabic|french|spanish|german|italian|portuguese|russian|dutch|polish"
+const OTHER_LANGUAGE = new RegExp("(?<!\\bthe)(?:^|[ ._\\-\\[(])(?:arabic|french|spanish|german|italian|portuguese|russian|dutch|polish"
   + "|turkish|chinese|japanese|korean|swedish|norwegian|danish|finnish|hebrew|indonesian|vietnamese|thai|greek|czech"
   + "|hungarian|romanian|persian|farsi|hindi)" + TAIL, "i");
-const OTHER_CODE = new RegExp("\\d.*[ ._\\-\\[(](?:ara|fre|fra|spa|ger|deu|ita|por|rus|dut|nld|pol|tur|chi|chs|cht|jpn"
+const OTHER_CODE = new RegExp("(?:^|\\d.*[ ._\\-\\[(])(?:ara|fre|fra|spa|ger|deu|ita|por|rus|dut|nld|pol|tur|chi|chs|cht|jpn"
   + "|kor|swe|ar|fr|es|de|pt|ru|nl|pl|tr|zh|ja|ko)" + TAIL, "i");
-const PARTIAL_FILE = new RegExp("[ ._\\-\\[(](?:forced|foreign(?:[ ._-]*parts)?|signs?(?:(?:[ ._&-]|and)*songs?)?|commentary)" + TAIL, "i");
+const PARTIAL_FILE = new RegExp("(?:^|[ ._\\-\\[(])(?:forced|foreign(?:[ ._-]*parts)?|signs?(?:(?:[ ._&-]|and)*songs?)?|commentary)" + TAIL, "i");
 // "Season 2", "S02" or "S 2"; the apostrophe in "Grey's 5" does not make a label.
 const SEASON_LABEL = /(?:\b(?:season|series) ?|(?<![\w'’])s ?)0*(\d{1,2})\b/gi;
 const memory = new Map();
@@ -169,7 +169,8 @@ export function rankSubtitles(data, target) {
   const matches = [];
   const add = (path, zip, tier, hi, release) => {
     const url = rawPath(path);
-    if (!url || FORCED.test(release) || FORCED.test(path)) return;
+    // The digits that open a SubDL file name are its id, not a year or episode.
+    if (!url || FORCED.test(release) || FORCED.test(path.split("/").pop().replace(/^\d+-/, ""))) return;
     const quality = releaseScore(release);
     matches.push({ url, zip, score: tier + (quality < 0 ? -1000 : quality) + (hi ? 0 : 5),
       release: String(release || "").slice(0, 120) });
@@ -235,11 +236,17 @@ async function download(fetchUpstream, address, max, options) {
   }
 }
 
+// The file name says it is another language or only part of the dialogue.
+function unwanted(path) {
+  const name = path.split("/").pop();
+  return OTHER_LANGUAGE.test(name) || OTHER_CODE.test(name) || PARTIAL_FILE.test(name);
+}
+
 // How well a file inside an archive fits: -1 rules it out.
 function zipRank(path, target) {
   const name = path.split("/").pop();
   if (!/\.(?:srt|vtt|ass|ssa)$/i.test(name) || name.startsWith("._") || /(?:^|\/)__MACOSX\//i.test(path)
-      || OTHER_LANGUAGE.test(name) || OTHER_CODE.test(name) || PARTIAL_FILE.test(name)) return -1;
+      || unwanted(path)) return -1;
   let rank = 0;
   if (target.type === "tv") {
     const folder = folderSeason(path);
@@ -279,7 +286,7 @@ export async function extractSubtitleZip(bytes, target) {
     const ass = /\.(?:ass|ssa)$/i.test(name);
     // UTF-16 text is twice its length in bytes; the decoded length is checked again by the caller.
     if (uncompressed > (ass ? MAX_ASS : 2 * MAX_TEXT) || compressed > MAX_DOWNLOAD) continue;
-    const file = { name, method, compressed, offset, ass, rank: zipRank(name, target) };
+    const file = { name, method, compressed, uncompressed, offset, ass, rank: zipRank(name, target) };
     if (file.rank >= 0) files.push(file);
     // A lone file for one language needs no episode label.
     if (/\.(?:srt|vtt|ass|ssa)$/i.test(name) && !/(?:^|\/)(?:__MACOSX\/|\._)/i.test(name)) { subtitles++; only = file; }
@@ -287,13 +294,13 @@ export async function extractSubtitleZip(bytes, target) {
   files.sort((a, b) => b.rank - a.rank || a.name.localeCompare(b.name));
   const file = files[0] || (target.type === "tv" && subtitles === 1 && !namedEpisode(only.name)
     && (folderSeason(only.name) ?? target.season) === target.season
-    && !OTHER_LANGUAGE.test(only.name) && !OTHER_CODE.test(only.name) && !PARTIAL_FILE.test(only.name) ? only : null);
+    && !unwanted(only.name) ? only : null);
   if (!file) throw Error("no_episode_file");
   const start = file.offset;
   if (start + 30 > bytes.length || view.getUint32(start, true) !== 0x04034b50) throw Error("invalid_zip");
   const dataStart = start + 30 + view.getUint16(start + 26, true) + view.getUint16(start + 28, true);
   let payload = bytes.subarray(dataStart, dataStart + file.compressed);
-  if (payload.length !== file.compressed) throw Error("invalid_zip");
+  if (payload.length !== file.compressed || file.method === 0 && file.compressed !== file.uncompressed) throw Error("invalid_zip");
   if (file.method !== 0) {
     if (file.method !== 8 || typeof DecompressionStream === "undefined") throw Error("zip_method_unavailable");
     const stream = new Blob([payload]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
@@ -424,8 +431,8 @@ export async function subtitleApi(request, env, authorized, fetchUpstream = fetc
   // The settings take part in the key so turning a source or credential on or off is not masked by the cache.
   const key = new Request(url.origin + url.pathname + "?type=" + target.type + "&tmdb_id=" + target.id
     + (target.type === "tv" ? "&season=" + target.season + "&episode=" + target.episode : "")
-    + "&tvdb=" + (target.tvdb || "") + "&source=" + (target.source || "") + "&not=" + [...target.seen].join(",")
-    + "&cfg=" + Number(!!env.SUBDL_API_KEY) + Number(!!env.TMDB_TOKEN) + [...off].join("."));
+    + "&tvdb=" + (target.tvdb || "") + "&source=" + (target.source || "") + "&not=" + [...target.seen].sort().join(",")
+    + "&cfg=" + Number(!!env.SUBDL_API_KEY) + Number(!!env.TMDB_TOKEN) + [...off].sort().join("."));
   const inMemory = memory.get(key.url);
   if (inMemory && inMemory.expires > Date.now()) {
     memory.delete(key.url);

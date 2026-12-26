@@ -268,17 +268,19 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 
 /* Touch start (see setTapToStart). The provider's frame never takes a touch, except for the one that .tap-open lets through
    an opening the size of Horizon's Play button, which covers the provider's own. .tap-native is the VidBolt fallback, whose
-   button sits off centre and so stays visible. Anime frames are sandboxed and keep their own start. */
+   button sits off centre and so stays visible. */
 #touch-start { display: none; }
 .player-shell.watch-touch.tap-to-start #touch-start { position: absolute; z-index: 5; top: 50%; left: 50%; display: grid; place-items: center; width: 88px; height: 88px; margin: -44px 0 0 -44px; padding: 0; border: 2px solid #fff8eb99; border-radius: 50%; background: #0c0c10; color: var(--paper); opacity: .45; }
 .player-shell.watch-touch.tap-own #touch-start, .player-shell.watch-touch.tap-open #touch-start { opacity: 1; }
 .player-shell.watch-touch.tap-open #touch-start { pointer-events: none; }
-.player-shell.watch-touch.tap-to-start .anime-surface:not([hidden]) ~ #touch-start,
 .player-shell.watch-touch.tap-native #touch-start { display: none; }
 #touch-start svg { width: 40px; height: 40px; }
-.player-shell.watch-touch.tap-to-start #player-frame { -webkit-clip-path: circle(43px at 50% 50%); clip-path: circle(43px at 50% 50%); }
+.player-shell.watch-touch.tap-to-start #player-frame,
+.player-shell.watch-touch.tap-to-start .anime-surface > iframe { -webkit-clip-path: circle(43px at 50% 50%); clip-path: circle(43px at 50% 50%); }
 .player-shell.watch-touch.tap-native #player-frame { -webkit-clip-path: circle(80px at 50% calc(50% - 20px)); clip-path: circle(80px at 50% calc(50% - 20px)); }
-.player-shell.watch-touch.tap-open #player-frame { pointer-events: auto; }
+.player-shell.watch-touch.tap-open #player-frame,
+.player-shell.watch-touch.tap-open .anime-surface,
+.player-shell.watch-touch.tap-open .anime-surface > iframe { pointer-events: auto; }
 /* WebKit delivers touches to a cross-site frame despite pointer-events: none, unless something lies on top of it. */
 .player-shell.watch-touch:not(.tap-to-start)::after,
 .player-shell.watch-touch.tap-native:not(.tap-open)::after { content: ""; position: absolute; inset: 0; z-index: 1; }
@@ -287,10 +289,7 @@ button:focus-visible, button:focus { outline: 3px solid #fff; outline-offset: 2p
 .player-shell.watch-touch.tap-corner::after {
   -webkit-clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 100px, 130px 100px, 130px 44px, 0 44px);
   clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 100px, 130px 100px, 130px 44px, 0 44px); }
-.player-shell.watch-touch.tap-to-start .anime-surface,
-.player-shell.watch-touch.tap-to-start .anime-surface > * { pointer-events: auto; }
 .player-shell.watch-touch.tap-to-start #player-loading { top: calc(50% + 76px); visibility: visible; text-align: center; }
-.player-shell.watch-touch.tap-to-start .anime-surface:not([hidden]) ~ #player-loading:not(.is-warning),
 .player-shell.watch-touch.tap-to-start #remote-capture { display: none; }
 .player-shell.watch-touch.tap-to-start .overlay { opacity: 1; visibility: hidden; pointer-events: none; background: none; }
 .player-shell.watch-touch.tap-to-start .overlay:not(.is-diagnostics):not(.choosing-provider) * { visibility: hidden; }

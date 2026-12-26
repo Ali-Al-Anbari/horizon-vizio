@@ -4055,9 +4055,10 @@ test("touch providers without a start command take exactly one touch, once they 
     frame.focus(); app.blur();
     app.advance(400);
     assert.equal(open(), false, provider + " is covered again after one touch");
-    app.advance(11000);
+    const retryWait = provider === "vidy" ? 4500 : 12000;
+    app.advance(retryWait - 500);
     assert.equal(open(), false);
-    app.advance(1100);
+    app.advance(600);
     assert.equal(open(), true, "a touch that started nothing may be repeated");
   }
 });
@@ -4106,6 +4107,21 @@ test("touch YapGrid shows its own muted start and leaves only its Unmute corner 
   assert.equal(shellHas(app, "tap-to-start"), false);
   assert.equal(shellHas(app, "tap-corner"), true);
   assert.equal(app.get("player-frame").getAttribute("sandbox"), "allow-scripts allow-same-origin allow-presentation");
+});
+
+test("touch Vidy reopens Play promptly after returning from a closed ad tab", () => {
+  const app = setup({ search: "?type=movie&id=550&provider=vidy&from=search", audioSession: {} });
+  const frame = app.get("player-frame");
+  app.message({ type: "PLAYER_EVENT", data: { event: "pause", currentTime: 0, duration: 7200, id: 550,
+    mediaType: "movie" } }, "https://www.vidy.st");
+  frame.focus(); app.blur();
+  app.advance(400);
+  assert.equal(shellHas(app, "tap-open"), false);
+  app.document.hidden = true; app.document.fire("visibilitychange");
+  app.advance(3000);
+  app.document.hidden = false; app.document.fire("visibilitychange");
+  app.advance(1600);
+  assert.equal(shellHas(app, "tap-open"), true, "Play reopens shortly after returning from the ad");
 });
 
 test("touch Vidy is not unloaded while it waits for the tap a reload needs, nor for landing elsewhere", () => {
@@ -4171,4 +4187,19 @@ test("Android televisions keep the remote interface in the player; Android phone
   assert.equal(touch("Mozilla/5.0 (Linux; Android 12; Mi Box)", 0), false);
   assert.equal(touch("Mozilla/5.0 (Linux; Android 11; Google TV)", 1), false);
   assert.equal(touch("Mozilla/5.0 (Linux; Android 14; Pixel 9)", 5), true);
+});
+
+test("touch strm.cx opens only through Horizon's Play button and seals once playback moves", async () => {
+  const app = setup({ search: attackOnTitan, anime: animeFetch([], ["kototv"]), progressStorage: keyedStorage(), audioSession: {} });
+  await settle();
+  assert.equal(shellHas(app, "tap-to-start"), true);
+  assert.equal(shellHas(app, "tap-open"), true);
+  assert.match(css, /\.anime-surface > iframe \{[^}]*clip-path: circle\(43px at 50% 50%\)/);
+  surfaceOf(app).contentWindow = { postMessage() {} };
+  surfaceOf(app).fire("load");
+  const port = app.ports.at(-1);
+  port.onmessage({ data: { protocol: "strmcx/v1", type: "event", event: "strmcx-time-update", payload: { currentTime: 0, duration: 1500 } } });
+  port.onmessage({ data: { protocol: "strmcx/v1", type: "event", event: "strmcx-time-update", payload: { currentTime: 1.5, duration: 1500 } } });
+  assert.equal(shellHas(app, "tap-to-start"), false);
+  assert.equal(shellHas(app, "tap-open"), false);
 });

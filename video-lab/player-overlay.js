@@ -44,6 +44,8 @@
   var TAP_LANDED_MS = 350; // the click follows the focus change, so covering the frame sooner would swallow it
   var TAP_READY_FALLBACK_MS = 8000;
   var TAP_RETRY_MS = 12000;
+  var TAP_VIDY_RETRY_MS = 4500; // Vidy's stream is already buffered when Play opens, so a swallowed tap shows quickly
+  var TAP_RETURN_RETRY_MS = 1500;
   var TAP_RELAY_MS = 9000;
   var TAP_RELAY_RETRY_MS = 6000;
   var START_STALL_MS = 20000;
@@ -264,11 +266,12 @@
       providers.sendCommand(frame, "getStatus", [], provider);
       clock.setTimeout(askVidzen, 500);
     }
-    function waitForTapResult() {
+    function waitForTapResult(delay) {
+      var ms = delay !== undefined ? delay : provider === "vidy" ? TAP_VIDY_RETRY_MS : TAP_RETRY_MS;
       armTapTimer(function () {
-        if (doc.hidden) { waitForTapResult(); return; } // still on the ad: the video cannot start behind it
+        if (doc.hidden) { waitForTapResult(TAP_RETURN_RETRY_MS); return; } // still on the ad: the video cannot start behind it
         openTap("Not playing yet. Tap Play again, or use the pulse icon to switch provider.");
-      }, TAP_RETRY_MS);
+      }, ms);
     }
     // VidBolt's answer means its video element is unlocked, so its own autoplay then starts with sound. When its
     // autoplay wins the race instead, WebKit refuses that and VidBolt mutes itself for good, so the frame is
@@ -3412,8 +3415,10 @@
       if (!a) return;
       providerPlaying = a.started && !a.paused;
       animePositionAt = now();
-      // strm.cx is sandboxed (no popups or navigation), so a phone may tap it to start. MegaPlay is not.
-      setTapToStart(touchWatch && provider === "strm" && !a.started);
+      // strm.cx is sandboxed (no popups or navigation), so a phone may tap it through Horizon's Play button. MegaPlay is not.
+      var strmTap = touchWatch && provider === "strm" && !a.started;
+      setTapToStart(strmTap);
+      if (strmTap) setTapClass("tap-open", true);
       if (kind === "loading") {
         independentTimelineEnded = false;
         independentSubtitles.clear();
@@ -4020,7 +4025,7 @@
       if (disposed) return;
       if (doc.hidden) { checkpointCurrent(); return; }
       if (!touchWatch) return;
-      if (tapWaiting() && tapUsed && !playerShell.classList.contains("tap-open")) waitForTapResult();
+      if (tapWaiting() && tapUsed && !playerShell.classList.contains("tap-open")) waitForTapResult(TAP_RETURN_RETRY_MS);
       // Returning on a phone (Dynamic Island, a provider's ad popup): put Exit on screen even if the provider is stuck.
       showControls();
       if (returnCheck !== null) clock.clearTimeout(returnCheck);

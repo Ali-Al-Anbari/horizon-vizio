@@ -2,14 +2,14 @@
 
 English Watch reuses the existing catalog, history, playback and pairing services. The phone presentation uses the sunrise mark and palette, swipeable shelves, four browse tabs, a filter sheet and an edge-to-edge bottom bar.
 
-## Current mobile build · December 14, 2026
+## Current mobile build · December 25, 2026 (phone report says "Horizon mobile 26")
 
 ### When the picture goes black
 
-1. Tap Play in the video. If the picture disappears, wait ten seconds without seeking. Tap the picture once if the buttons are hidden.
+1. Tap Horizon's Play button. If the picture disappears, wait ten seconds without seeking. Tap the picture once if the buttons are hidden.
 2. Tap the pulse icon. It is below Exit during startup and in the action row after playback starts.
 3. Choose what happened, then tap **Copy phone report**. Paste it into a message and say whether this was cellular or Wi-Fi. If copying fails, crop a screenshot to the orange text. Leave out pairing codes and the rest of the diagnostics panel.
-4. Try **Reload video**, then tap Play inside the new frame. If the problem persists, try **Switch provider**. For comparison, try the same title in Safari and the installed app on the same network, then try changing only the network. Keep existing app data and pairing intact.
+4. Try **Reload video**, then tap Play if asked. If the problem persists, try **Switch provider**. For comparison, try the same title in Safari and the installed app on the same network, then try changing only the network. Keep existing app data and pairing intact.
 5. For pairing or startup trouble, use **Settings → About Horizon → Check this device** or open `/check.html` directly on the Watch host. This page uses fixed same-origin probes and temporary storage keys. The catalog check uses the same public film query every time. An unpaired Video Lab session is expected before pairing. It affects subtitles and some anime choices. VidBolt can start without it.
 
 The report stays on the device until the viewer copies or shares it. The copy contains the selected symptom, provider, display mode, coarse progress, frame counts, restore status and a short sequence of playback, audio, connectivity and lifecycle events. It excludes the URL, title, IDs, raw provider messages, cookies, credentials, user agent and exact playback position.
@@ -24,7 +24,7 @@ The root and shell use 100vh in standalone mode, including the iOS standalone fl
 
 ### Playback and caching
 
-- On touch, VidBolt receives the first gesture directly. The frame remains touchable through ready, Play, waiting, identical timestamps and an unconfirmed seek. Horizon takes over after increasing timestamps. The existing watchdog offers recovery when progress stops. A slow stream keeps its frame and can resume. Explicit iframe errors retain the existing bounded recovery policy.
+- On touch, Horizon takes the touches and the provider's frame does not. See "Starting playback on a phone" below.
 - A mobile approval is verified with a fresh session request. Missing cookies get a specific message. The player still permits navigation with denied session storage.
 - The Watch worker caches versioned assets, falls back to the network on cache read failure and retires only its own old caches. It skips player, catalog, pairing, cross-origin and ranged requests. The Watch and Video Lab changes belong together.
 - See the [current QA notes and captures](../artifacts/mobile-sunrise/QA.md). Earlier results below describe prior builds.
@@ -103,11 +103,9 @@ Screenshots are in `artifacts/horizon-mobile/`.
 
 ### Root causes (measured, not assumed)
 
-1. **No sound, and on some phones no playback.** iOS WebKit and Android Chrome only let the cross-origin VidBolt frame start media with sound after a touch *inside that frame*.
-   - Measured in WebKit (iPhone 15 profile): a tap on the parent page followed by `postMessage({type:"play"})` leaves the video `paused`, with `videoWidth 0`. A touch on VidBolt's own Play button gives `paused:false, muted:false`, time advancing, 1920px frames.
-   - After that one touch, Horizon's `play`/`pause` postMessages work for the rest of the iframe's life.
-   - Before this fix, Horizon loaded VidBolt with `autoPlay=true` and kept the iframe at `pointer-events: none`. VidBolt's code catches `NotAllowedError` and retries muted, so the phone got **silent** video at best.
-   - VidBolt's message API only accepts `play`, `pause`, `seek` and `volume` (it sets `volume`, never `muted`), and the user could not reach VidBolt's own unmute button. Where muted autoplay is also blocked (for example Low Power Mode), nothing played at all.
+1. **No sound, and on some phones no playback.** iOS WebKit and Android Chrome only let a cross-origin frame start media with sound on a user's tap.
+   - A tap on the parent page does count when it is relayed quickly: WebKit carries it through `postMessage` into a cross-site frame, and across chained `fetch()` promises, for about ten seconds. It does not survive timers. An earlier version of this document said a parent tap could not start playback; that was wrong.
+   - VidBolt's own autoplay catches `NotAllowedError` and retries muted. Its message API only accepts `play`, `pause`, `seek` and `volume`, and none of them unmutes. Its `play` command never mutes.
    - Auth, cookies, CSP and storage are not involved: the player page and the VidBolt iframe need no credentials.
 2. **Browser chrome on playback.** Watch launched the player with a cross-origin navigation to `horizon-video-lab-preview…`, which is outside the PWA scope, so iOS and Android showed their out-of-scope browser UI.
 
@@ -121,15 +119,32 @@ Screenshots are in `artifacts/horizon-mobile/`.
   - `video-lab-media-worker.js` falls back to `env.ASSETS` for non-media paths, so binding requests reach the static files whatever the asset router does.
 - **Launch:** `core.js` builds `<origin>/lab/player-overlay.html…` only when `HorizonWatchMobile.enabled`. TV and desktop keep `PLAYER_ORIGIN`.
 - **Player paths:** the player's API, setup and return paths are relative, and Exit returns to the same host under `/lab`, so the same files work on both origins.
-- **Tap to start:** on touch players (`touchWatch`), VidBolt loads without `autoPlay` and the shell gets `tap-to-start`.
-  - The first tap goes to VidBolt's Play button. Exit and Diagnostics stay accessible.
-  - Advancing playback timestamps hand control back to Horizon's overlay, so tap-to-reveal, Play/Pause, seek, subtitles and timing work as before.
-  - A Reload or new episode is a new iframe, so it asks for one tap again.
+- **Starting playback on a phone** (`setTapToStart` in `player-overlay.js`). The provider's frame stays covered. Any touch that reaches one can open an advert.
+  - WebKit delivers touches (not clicks) to a cross-site frame that has `pointer-events: none`, unless something lies on top of it. The shell's `::after` layer is that something. Do not remove it because the frame "already ignores the pointer".
+  - **VidBolt** is loaded by the tap on Horizon's Play, Reload or Provider button, and that tap is relayed to it as repeated `play` commands. If VidBolt's autoplay runs before a command lands, it is muted, so the frame is reloaded on the same tap. After two failed taps, one touch is let through to VidBolt's own button.
+  - **VidZen** needs a click on its cover, so one touch passes through Horizon's Play button. Its frame is sandboxed, which denies its advert tabs.
+  - **YapGrid** starts by itself, muted. Its frame is sandboxed, and only the corner with its Unmute button takes a touch.
+  - **Vidy** needs a touch, has no commands and refuses a sandbox. Its adverts cannot be prevented. See Known limits.
+  - A resumed VidBolt title is given its position in the URL, not by a seek after the opening has played.
+- **Vidy's referrer:** its API answers 403 without one, so its frame is created with `strict-origin` (not on TVs). WebKit uses the policy the element had when it was inserted, hence a new element each time.
 - **English-only on mobile:** `readLibraryPref` and `activeSection` return English when mobile. The stored (possibly synced) Arabic preference is never written. The Library switch is hidden. Arabic entry points only exist in the Arabic library. TV and desktop are untouched.
 - **Service worker:** `/lab/*` is passed through, never cached. Cache version `horizon-watch-m2`.
 - **Temporary phone report:** the player's Diagnostics panel shows a "Phone report" line with states and timings only (installed app, inside Watch, waiting for tap, ready/play/time updates, position, last advance, paused, visibility). It shows no URLs, cookies or tokens.
 
-### Evidence (real VidBolt, CC-licensed and public-domain titles)
+### Evidence, December 25, 2026 (iOS 26.5 Simulator, real Safari and real providers; no physical iPhone)
+
+| Provider | Start on iOS | Adverts opened |
+|---|---|---|
+| VidBolt | One tap on Horizon's Play, with sound. Pause, play, +10 s, timeline, Reload, resume and landscape work | None |
+| VidZen | One tap, with sound | None |
+| YapGrid | Starts muted; one tap on Unmute gives sound | None |
+| Vidy | Never started: every tap opened an advert, also in a bare page without Horizon | One per tap |
+
+- 13 of 13 automated VidBolt starts were answered before its autoplay. With sparser commands it was 8 of 13.
+- VidZen stops at 5 s on Night of the Living Dead (TMDB 10331) on every server, with or without Horizon's sandbox. The other titles tried play on. The player now says when a provider stops. It also says at once when VidBolt has no stream for a title, as for South Park 13x2 that day.
+- VidZen had renamed its status reply, so Horizon's Pause did nothing on it on any device. Fixed; pause and play were checked against the real VidZen in Playwright's WebKit, not in the Simulator.
+
+### Earlier evidence (previous tap-to-start build; real VidBolt, CC-licensed and public-domain titles)
 
 - Sintel (TMDB 45745, CC-BY) and Night of the Living Dead (TMDB 10331, public domain), run through local Watch + `/lab` emulation with catalog `/api` from the deployed Watch.
 - WebKit iPhone 15 and Chrome Pixel 7 (with `--autoplay-policy=document-user-activation-required`), portrait and landscape, all pass:
@@ -152,17 +167,23 @@ Screenshots are in `artifacts/horizon-mobile/`.
 ### Known limits
 
 - VidBolt's own control bar briefly appears behind Horizon's after a tap, and stays while paused. That is VidBolt's built-in UI, the same as on desktop and TV today.
-- One extra tap per new player (first play, Reload, new episode). The platform requires it for sound in a cross-origin frame.
+- One tap per new player. Reload and Provider count as that tap; an episode that starts on its own asks for one.
+- Vidy on iPhone spends its taps on adverts. Because it has no commands, Horizon can only pause or seek it by loading it again, which needs another tap.
 - Subtitles on the phone need one Video Lab pairing from inside the app (Connect Video Lab, then approve at Video Lab `/owner`). Pairings made earlier in Safari are on another origin and do not carry over.
 
 ### iPhone check (5 minutes, after deploying both workers)
 
 1. Open the existing Home Screen icon. For a fresh install, use Safari → Share → Add to Home Screen.
-2. Open Sintel → **Play movie**. Expected: no Safari bar, the player fills the screen, with VidBolt's round Play button and Horizon's back arrow.
-3. Tap VidBolt's Play. Expected: picture **with sound** within a few seconds.
+2. Open Sintel → **Play movie**. Expected: no Safari bar, the player fills the screen, with Horizon's round Play button and back arrow.
+3. Tap Play once. Expected: picture **with sound** within a few seconds.
 4. Tap the video. Horizon controls appear. Test Pause and Play, +10 s, subtitles, and rotating the phone.
 5. Exit (top-left). Expected: back on Sintel's Details, still inside the app.
-6. If anything fails: tap the video, then **Diagnostics** (the pulse icon), and send a screenshot of the "Phone report" line.
+6. Start another title and wait six seconds before tapping Play. Expected: the same result, with sound.
+7. While it plays, tap all over the picture. Expected: only Horizon's controls, never an advert, a new tab or the provider's own buttons.
+8. Tap Reload, then Next Episode on a series. Expected: it plays with sound, or asks for one tap.
+9. Leave a title at a few minutes in, then resume it. Expected: it begins there, without playing the opening first.
+10. Repeat steps 3, 4 and 7 with VidZen and YapGrid (tap Unmute), in Safari as well as the installed app, on Wi-Fi and on cellular, and once in Low Power Mode.
+11. If anything fails: tap the video, then **Diagnostics** (the pulse icon), and send a screenshot of the "Phone report" line.
 
 ## Commands
 

@@ -4075,6 +4075,23 @@ test("VidZen pauses on the first press, and its renamed status reply is understo
   assert.equal(app.get("play-pause").getAttribute("data-playback"), "paused");
 });
 
+test("VidZen still pauses and resumes on short films under the 20-minute checkpoint floor", () => {
+  const app = setup({ search: "?type=movie&id=45745&provider=vidzen&from=search", audioSession: {} });
+  app.get("player-frame").fire("load");
+  const send = data => app.message({ type: "vidzen", duration: 888, ...data }, "https://vidzen.fun");
+  const sent = () => app.posted.map(item => item.data.command).filter(command => command !== "getStatus");
+  send({ event: "play", currentTime: 0 });
+  send({ event: "playerstatus", currentTime: 2, paused: false });
+  app.get("play-pause").click();
+  assert.deepEqual(sent(), ["pause"]);
+  send({ event: "playerstatus", currentTime: 2, paused: true });
+  assert.equal(app.get("play-pause").getAttribute("data-playback"), "paused");
+  app.get("play-pause").click();
+  assert.deepEqual(sent(), ["pause", "play"]);
+  send({ event: "playerstatus", currentTime: 3, paused: false });
+  assert.equal(app.get("play-pause").getAttribute("data-playback"), "playing");
+});
+
 test("touch VidBolt says at once that it has no stream", () => {
   const app = boltPhone();
   app.get("touch-start").click();

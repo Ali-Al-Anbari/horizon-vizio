@@ -1041,8 +1041,8 @@
     }
     function sendVidzenControl(kind, delta) {
       if (vidzenPending) return;
-      if (!labPositionUsable() || frame.src === "about:blank" || !frameLoaded
-          || kind === "toggle" && vidzenStatusAt === null) {
+      if (frame.src === "about:blank" || !frameLoaded
+          || (kind === "toggle" ? vidzenStatusAt === null : !labPositionUsable())) {
         providers.sendCommand(frame, "getStatus", [], provider);
         return;
       }
@@ -3530,9 +3530,9 @@
         if (message.type === "lab:status") { providerPlaying = !message.paused; labPaused = message.paused; vidzenStatusAt = now(); }
         if (provider === "vidzen" && labPaused && state === STATES.PLAYBACK_HIDDEN) showControls();
         var vidzenConfirmedCmd = false;
-        if (provider === "vidzen" && vidzenPending && vidzenPending.generation === labGeneration && credible) {
+        if (provider === "vidzen" && vidzenPending && vidzenPending.generation === labGeneration && message.identityVerified) {
           var vp = vidzenPending;
-          var confirmed = vp.command === "seek" && (message.type === "lab:timeupdate"
+          var confirmed = vp.command === "seek" && credible && (message.type === "lab:timeupdate"
               || message.type === "lab:status" || message.type === "lab:seeked")
               && Math.abs(message.currentTime - vp.target) <= LAB_POSITION_TOLERANCE
             || vp.command === "pause" && (message.type === "lab:pause"

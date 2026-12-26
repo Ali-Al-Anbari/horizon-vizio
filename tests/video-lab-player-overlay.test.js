@@ -4062,6 +4062,19 @@ test("touch providers without a start command take exactly one touch, once they 
   }
 });
 
+test("VidZen pauses on the first press, and its renamed status reply is understood", () => {
+  const app = setup({ search: "?type=movie&id=550&provider=vidzen&from=search" });
+  app.get("player-frame").fire("load");
+  const send = data => app.message({ type: "vidzen", duration: 7200, ...data }, "https://vidzen.fun");
+  const sent = () => app.posted.map(item => item.data.command).filter(command => command !== "getStatus");
+  send({ event: "play", currentTime: 0 }); send({ event: "timeupdate", currentTime: 1 }); send({ event: "timeupdate", currentTime: 2 });
+  app.key("ArrowDown");
+  app.get("play-pause").click();
+  assert.deepEqual(sent(), ["pause"]);
+  send({ event: "playerstatus", currentTime: 2, paused: true });
+  assert.equal(app.get("play-pause").getAttribute("data-playback"), "paused");
+});
+
 test("touch YapGrid shows its own muted start and leaves only its Unmute corner open", () => {
   const app = setup({ search: "?type=movie&id=550&provider=yapgrid&from=search", audioSession: {} });
   app.get("player-frame").fire("load");

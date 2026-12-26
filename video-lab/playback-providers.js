@@ -114,7 +114,8 @@
         if (chosen === "vidzen") {
           if (!exactLabFrame(frame, chosen, target)) return null;
           if (!lab || typeof lab !== "object" || Array.isArray(lab)) return null;
-          if (lab.type === "vidzen:status") {
+          // VidZen now answers getStatus with a "playerstatus" event; the older form is kept.
+          if (lab.type === "vidzen:status" || lab.type === "vidzen" && lab.event === "playerstatus") {
             if (!finiteNonnegative(lab.currentTime) || !finiteNonnegative(lab.duration)
                 || typeof lab.paused !== "boolean") return null;
             return { type: "lab:status", currentTime: lab.currentTime,

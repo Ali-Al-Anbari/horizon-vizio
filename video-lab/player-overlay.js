@@ -3519,6 +3519,7 @@
         if (message.type === "lab:play") { providerPlaying = true; labPaused = false; }
         if (message.type === "lab:timeupdate" && credible) { providerPlaying = true; labPaused = false; }
         if (message.type === "lab:pause") { providerPlaying = false; labPaused = true; }
+        if (message.type === "lab:play" || message.type === "lab:pause") vidzenStatusAt = now(); // as good as a status
         if (message.type === "lab:ended") { providerPlaying = false; labPaused = true; }
         if (message.type === "lab:status") { providerPlaying = !message.paused; labPaused = message.paused; vidzenStatusAt = now(); }
         if (provider === "vidzen" && labPaused && state === STATES.PLAYBACK_HIDDEN) showControls();

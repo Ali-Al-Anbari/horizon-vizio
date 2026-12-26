@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
+import { chromium, devices, webkit } from "playwright-core";
 import sharp from "sharp";
 
 const REPO = fileURLToPath(new URL("..", import.meta.url));
@@ -25,13 +25,14 @@ addEventListener("message",function(e){var d=e.data;window.__rx.push(d);
  if(d.type==="seek"){${o.ignoreSeekBeforePlay ? "if(!playing)return;" : ""}t=d.time;post({type:"timeupdate",time:t,duration:dur})}});
 document.getElementById("play").onclick=function(){window.__clicks++;
  ${o.redirect ? "try{window.open('https://ads.example/pop','_blank')}catch(e){}try{top.location='https://ads.example/top'}catch(e){}" : ""}start();this.hidden=true};
-post({type:"ready"});post({type:"durationchange",duration:dur});
-setInterval(function(){if(playing){t+=.25;post({type:"timeupdate",time:t,duration:dur})}},250);
+addEventListener("touchstart",function(){window.__touches=(window.__touches||0)+1},true);
+var ready=false;setTimeout(function(){ready=true;post({type:"ready"});post({type:"durationchange",duration:dur})},400);
+setInterval(function(){if(playing&&ready){t+=.25;post({type:"timeupdate",time:t,duration:dur})}},250);
 </script>`;
 
-async function open({ mobile = false, html, seed = false } = {}) {
-  const browser = await chromium.launch({ channel: "chrome" });
-  const context = await browser.newContext(mobile
+async function open({ mobile = false, html, seed = false, iphone = false } = {}) {
+  const browser = await (iphone ? webkit.launch() : chromium.launch({ channel: "chrome" }));
+  const context = await browser.newContext(iphone ? devices["iPhone 15"] : mobile
     ? { viewport: { width: 390, height: 844 }, userAgent: ANDROID, isMobile: true, hasTouch: true }
     : { viewport: { width: 1280, height: 720 } });
   if (seed) await context.addInitScript(() => {
@@ -59,7 +60,7 @@ async function open({ mobile = false, html, seed = false } = {}) {
   return { browser, context, page };
 }
 const tapToStart = page => page.waitForFunction(() => document.getElementById("player-shell").classList.contains("tap-to-start"), null, { timeout: 20000 });
-const tapped = page => page.waitForFunction(() => !document.getElementById("player-shell").classList.contains("tap-to-start"), null, { timeout: 40000, polling: 100 });
+const start = async page => { await tapToStart(page); await page.locator("#touch-start").tap(); };
 const providerFrame = page => page.frames().find(frame => frame.url().startsWith("https://vidbolt.xyz"));
 async function brightness(page) {
   const { data } = await sharp(await page.screenshot({ type: "png" })).resize(8, 8).greyscale().raw().toBuffer({ resolveWithObject: true });
@@ -69,6 +70,7 @@ async function brightness(page) {
 test("phone: the frame stays dark while a slow provider loads (no white screen)", async () => {
   const { browser, page } = await open({ mobile: true, html: () => ({ delay: 1500, body: "<!doctype html><title>slow</title><body>provider</body>" }) });
   try {
+    await start(page);
     const seen = [];
     const end = Date.now() + 4500;
     while (Date.now() < end) { seen.push(await brightness(page)); }
@@ -79,12 +81,13 @@ test("phone: the frame stays dark while a slow provider loads (no white screen)"
 test("phone: tap-to-start hands over to Horizon controls promptly even if the provider ignores the pre-play restore seek", async () => {
   const { browser, page } = await open({ mobile: true, seed: true, html: () => ({ body: provider({ ignoreSeekBeforePlay: true }) }) });
   try {
-    await tapToStart(page);
-    await sleep(1200);
     const started = Date.now();
-    await providerFrame(page).locator("#play").tap();
-    await tapped(page);
-    assert.ok(Date.now() - started < 3000, "took " + (Date.now() - started) + " ms (was ~24 s before the fix)");
+    await start(page);
+    await page.waitForFunction(() => /^9:5/.test(document.getElementById("timeline-current").textContent)
+      && document.getElementById("play-pause").getAttribute("data-playback") === "playing", null, { timeout: 5000 });
+    assert.ok(Date.now() - started < 5000, "took " + (Date.now() - started) + " ms (was ~24 s before the fix)");
+    // It began there: no seconds of the opening followed by a seek.
+    assert.equal(await providerFrame(page).evaluate(() => window.__rx.filter(message => message.type === "seek").length), 0);
   } finally { await browser.close(); }
 });
 
@@ -116,27 +119,31 @@ test("hidden controls do not mutate the DOM or lay out while playback reports po
   } finally { await browser.close(); }
 });
 
-test("phone: a provider tap that redirects the page asks for confirmation instead of leaving Horizon", async () => {
-  const { browser, page } = await open({ mobile: true, html: () => ({ body: provider({ redirect: true }) }) });
+for (const iphone of [false, true]) test(`phone (${iphone ? "WebKit" : "Chrome"}): Horizon takes every touch; none reaches VidBolt's ads or controls`, async () => {
+  const { browser, context, page } = await open({ mobile: true, iphone, html: () => ({ body: provider({ redirect: true }) }) });
   try {
-    const dialogs = [];
-    page.on("dialog", dialog => { dialogs.push(dialog.type()); dialog.dismiss(); });
-    await tapToStart(page);
-    await sleep(500);
-    await providerFrame(page).locator("#play").tap();
-    await sleep(1500);
-    assert.deepEqual(dialogs, ["beforeunload"]);
-    assert.equal(await page.evaluate(() => !!document.getElementById("player-shell")), true);
+    let popups = 0;
+    context.on("page", opened => { if (opened !== page) popups += 1; });
+    await start(page);
+    await page.waitForFunction(() => document.getElementById("play-pause").getAttribute("data-playback") === "playing");
+    const { width, height } = page.viewportSize();
+    for (const x of [0.2, 0.5, 0.8]) for (const y of [0.25, 0.5, 0.75]) {
+      await page.touchscreen.tap(width * x, height * y);
+      await sleep(60);
+    }
+    // WebKit hands touches (not clicks) to a cross-site frame with pointer-events: none unless something covers it.
+    assert.equal(await providerFrame(page).evaluate(() => (window.__touches || 0) + window.__clicks), 0);
+    assert.equal(popups, 0);
+    assert.equal(new URL(page.url()).origin, LAB);
   } finally { await browser.close(); }
 });
 
 test("phone: Rewind and Forward still seek after a long pause", async () => {
   const { browser, page } = await open({ mobile: true, html: () => ({ body: provider() }) });
   try {
-    await tapToStart(page);
-    await sleep(500);
-    await providerFrame(page).locator("#play").tap();
-    await tapped(page);
+    await start(page);
+    await page.waitForFunction(() => document.getElementById("play-pause").getAttribute("data-playback") === "playing"
+      && document.getElementById("timeline-current").textContent !== "0:00");
     await page.locator("#play-pause").tap();
     await page.waitForFunction(() => document.getElementById("play-pause").getAttribute("data-playback") === "paused");
     await sleep(16500);

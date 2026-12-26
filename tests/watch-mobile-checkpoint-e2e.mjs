@@ -73,6 +73,7 @@ test("mobile same-origin /lab/ player writes accepted checkpoints and ignores pr
       await source.evaluate(({ data, origin }) => parent.postMessage(data, origin), { data, origin: watch });
     };
     const report = (time, duration = 1000) => send({ type: "timeupdate", time, duration });
+    await page.locator("#touch-start").click(); // a phone loads VidBolt on the viewer's tap
     await send({ type: "play" });
     await report(30, 30); // pre-roll ad clock
     await report(99); await report(100);

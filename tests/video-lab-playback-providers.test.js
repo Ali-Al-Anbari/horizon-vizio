@@ -187,3 +187,20 @@ test("VidBolt mobile-panel diagnostics validate the frame and expose counts only
   assert.equal(providers.acceptEvent({ ...event, data: { type: "mobile-panel", options: null } }, frame, "vidbolt"), null);
   assert.equal(providers.acceptEvent({ ...event, data: { type: "error" } }, frame, "vidbolt"), null);
 });
+
+test("a relayed tap repeats the command until the player answers, and reports a player that never does", async () => {
+  for (const webkit of [true, false]) {
+    const paced = [], win = { URL: { createObjectURL: () => "blob:x", revokeObjectURL() { paced.push("revoked"); } }, Blob,
+      fetch: async url => { paced.push(url); await new Promise(setImmediate); }, setTimeout };
+    if (webkit) win.GestureEvent = class {};
+    const run = (ms, answerAfter) => new Promise(resolve => {
+      let sent = 0;
+      providers.relayTap(win, ms, () => { sent += 1; if (sent <= answerAfter) return true; resolve(["answered", sent]); return false; },
+        () => resolve(["expired", sent]));
+    });
+    assert.deepEqual(await run(5000, 2), ["answered", 3]);
+    assert.equal((await run(120, Infinity))[0], "expired");
+    // Only fetch keeps WebKit's user activation alive; elsewhere a timer is enough.
+    assert.equal(paced.includes("blob:x"), webkit);
+  }
+});

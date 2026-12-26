@@ -16,7 +16,7 @@ const playerScript = readFileSync(new URL("../video-lab/player-overlay.js", impo
 const animeScripts = ["anime-mapping.js", "anime-index.js", "anime-player.js"]
   .map(name => readFileSync(new URL("../video-lab/" + name, import.meta.url), "utf8"));
 const ids = ["episode-close", "diag-phone", "phone-actions", "phone-symptom", "copy-phone", "copy-status", "retry-phone", "switch-phone",
-  "player-frame", "player-loading", "remote-capture", "overlay", "seek-preview", "playback-timeline", "timeline-current", "timeline-duration", "timeline-fill", "timeline-playhead", "timeline-track", "provider-indicator", "rewind", "rewind-label", "play-pause", "play-pause-label", "forward", "forward-label", "subtitles", "vidzen-server", "vidzen-server-label", "vidzen-server-menu", "vidzen-server-options",
+  "player-frame", "player-loading", "touch-start", "remote-capture", "overlay", "seek-preview", "playback-timeline", "timeline-current", "timeline-duration", "timeline-fill", "timeline-playhead", "timeline-track", "provider-indicator", "rewind", "rewind-label", "play-pause", "play-pause-label", "forward", "forward-label", "subtitles", "vidzen-server", "vidzen-server-label", "vidzen-server-menu", "vidzen-server-options",
   "episodes", "previous-episode", "next-episode", "manual-end", "show-title", "metadata-credit", "metadata-provider-credit", "episode-caption", "up-next", "up-next-title", "up-next-identity", "up-next-separator", "up-next-name-viewport", "up-next-name", "up-next-play",
   "subtitle-menu", "subtitle-mode", "menu-title", "menu-description", "menu-cancel", "menu-change",
   "horizon-caption-text", "independent-subtitle-menu", "independent-subtitle-status",
@@ -240,7 +240,7 @@ function setup({ search = "?sub=on", adapter = null, animationFrame = true, epis
   // The script auto-initializes in a browser. In this harness, its exported
   // creator is called explicitly because the VM context has no global document.
   return {
-    get: id => nodes.get(id), document, navigation, timers, player, posted, ports, progressStorage,
+    get: id => nodes.get(id), window, document, navigation, timers, player, posted, ports, progressStorage,
     state() { return player.getState(); },
     key(name, repeat = false) {
       if (document.activeElement === nodes.get("player-frame")) return { delivered: false };
@@ -3737,6 +3737,7 @@ test("Reload loads Vidy again at the saved position when a resume went unanswere
 
 test("touch VidBolt that stops advancing after the app returns shows a Reload prompt", () => {
   const app = setup({ search: "?type=movie&id=550&provider=vidbolt&from=search", audioSession: {} });
+  app.get("touch-start").click();
   app.get("player-frame").fire("load");
   app.message({ type: "play" }, "https://vidbolt.xyz");
   app.message({ type: "timeupdate", time: 100, duration: 2000 }, "https://vidbolt.xyz");
@@ -3960,21 +3961,31 @@ test("anime captions default on over KoToTV, stay off over an embed that draws i
   assert.equal(embed.get("independent-source-embedded").attributes["aria-pressed"], "true");
 });
 
-test("touch VidBolt keeps a stalled start tappable, offers manual recovery and reports clock evidence only", () => {
-  const app = setup({ search: "?type=movie&id=550&provider=vidbolt&from=search&name=PrivateTitle", audioSession: {} });
+const boltPhone = (options = {}) => setup({ search: "?type=movie&id=550&provider=vidbolt&from=search&name=PrivateTitle",
+  audioSession: {}, ...options });
+const shellHas = (app, name) => app.get("player-shell").classList.contains(name);
+
+test("touch VidBolt loads on Horizon's own Play button and its frame never takes a touch", () => {
+  const app = boltPhone();
+  assert.equal(app.get("player-frame").src, "", "nothing loads before the tap, or VidBolt would fall back to silent autoplay");
+  assert.ok(shellHas(app, "tap-own"));
+  app.get("touch-start").click();
   const frame = app.get("player-frame");
-  const waiting = () => app.get("player-shell").classList.contains("tap-to-start");
+  assert.match(frame.src, /^https:\/\/vidbolt\.xyz\/movie\/550\?autoPlay=true/);
+  assert.equal(frame.getAttribute("sandbox"), null, "VidBolt refuses a sandbox");
   const send = (type, time) => app.message({ type, time, duration: 3600, token: "private-cookie" }, "https://vidbolt.xyz");
-  frame.fire("load");
-  send("ready"); send("play"); send("timeupdate", 0);
-  app.advance(11000);
-  assert.ok(waiting());
+  for (const step of [() => frame.fire("load"), () => send("play"), () => send("ready"), () => send("timeupdate", 0)]) {
+    step();
+    assert.ok(!shellHas(app, "tap-open") && !shellHas(app, "tap-to-start"));
+  }
+  app.advance(19000);
+  assert.doesNotMatch(app.get("player-loading").textContent, /No playback progress/, "a slow start is not a stall yet");
+  app.advance(1100);
   assert.match(app.get("player-loading").textContent, /No playback progress/);
   app.get("diagnostics-open").click();
   assert.match(app.get("diag-phone").textContent, /Play without confirmed progress/);
   app.get("diagnostics-close").click();
   send("timeupdate", 1);
-  assert.ok(!waiting());
   app.get("phone-symptom").value = "Black with sound";
   app.get("diagnostics-open").click();
   assert.match(app.get("diag-phone").textContent, /Black with sound · Clock advanced recently/);
@@ -3983,20 +3994,113 @@ test("touch VidBolt keeps a stalled start tappable, offers manual recovery and r
   assert.match(app.get("diag-phone").textContent, /Clock stopped reporting progress/);
   assert.doesNotMatch(app.get("diag-phone").textContent, /PrivateTitle|private-cookie|https:|movie:550/);
   assert.equal(app.get("player-frame"), frame);
-  app.get("retry-phone").click();
-  assert.notEqual(app.get("player-frame"), frame);
-  assert.ok(waiting());
 });
 
-test("a pause before the first advancing timestamp leaves direct touch enabled", () => {
-  const app = setup({ search: "?type=movie&id=550&provider=vidbolt&from=search", audioSession: {} });
-  for (const type of ["play", "pause", "timeupdate", "timeupdate"])
-    app.message({ type, time: 1, duration: 3600 }, "https://vidbolt.xyz");
-  app.advance(15000);
-  assert.ok(app.get("player-shell").classList.contains("tap-to-start"));
-  assert.equal(app.get("player-loading").hidden, true);
-  app.get("watch-exit").click();
-  assert.equal(app.navigation.length, 1);
+test("touch VidBolt retries a refused start on the same tap, then asks again, then takes one tap in its frame", () => {
+  const app = boltPhone();
+  // Only WebKit refuses. Its relay is stood in for here: step() is one paced repeat, expire() the end of the tap.
+  let step, expire, relays = 0;
+  app.window.GestureEvent = class {};
+  app.window.HorizonPlaybackProviders.relayTap = (_win, _ms, send, expired) => { relays += 1; step = send; expire = expired; };
+  const refuse = () => ["ready", "play"].forEach(type => app.message({ type }, "https://vidbolt.xyz"));
+  app.get("touch-start").click();
+  const first = app.get("player-frame");
+  assert.equal(step(), true);
+  refuse(); // VidBolt mutes itself when its own autoplay beats the command
+  assert.equal(step(), false);
+  assert.equal(relays, 2);
+  assert.notEqual(app.get("player-frame"), first, "a fresh frame, without another tap");
+  assert.match(app.get("player-frame").src, /autoPlay=true/);
+  assert.ok(!shellHas(app, "tap-to-start"));
+  app.advance(6000);
+  refuse(); step(); // too late to use the same tap
+  assert.ok(shellHas(app, "tap-own"));
+  app.get("touch-start").click();
+  assert.equal(relays, 3);
+  expire();
+  assert.ok(shellHas(app, "tap-native"));
+  assert.doesNotMatch(app.get("player-frame").src, /autoPlay/);
+  assert.ok(!shellHas(app, "tap-open"), "not before the frame can use it");
+  app.get("player-frame").fire("load");
+  assert.ok(shellHas(app, "tap-open"));
+});
+
+test("touch VidBolt begins at the saved position instead of playing the opening and seeking", () => {
+  const start = first => {
+    const app = boltPhone({ progressStorage: progressStorage([{ identity: "movie:550", position: 610, duration: 7200,
+      updatedAt: 5, provider: "vidbolt", completed: false }]) });
+    app.get("touch-start").click();
+    assert.match(app.get("player-frame").src, /startAt=600\b/);
+    app.get("player-frame").fire("load");
+    for (const [type, time] of [["play"], ["ready"], ["timeupdate", first], ["timeupdate", first + 0.3]])
+      app.message({ type, time, duration: 7200 }, "https://vidbolt.xyz");
+    return app.posted.filter(item => item.data.type === "seek").map(item => item.data.time);
+  };
+  assert.deepEqual(start(600), []);
+  assert.deepEqual(start(0), [600], "a frame that ignored the start position is still corrected");
+});
+
+test("touch providers without a start command take exactly one touch, once they can use it", () => {
+  for (const [provider, ready, sandboxed] of [["vidzen", app => app.get("player-frame").fire("load"), true],
+    ["vidy", app => app.message({ type: "PLAYER_EVENT", data: { event: "pause", currentTime: 0, duration: 7200, id: 550,
+      mediaType: "movie" } }, "https://www.vidy.st"), false]]) {
+    const app = setup({ search: "?type=movie&id=550&provider=" + provider + "&from=search", audioSession: {} });
+    const frame = app.get("player-frame"), open = () => shellHas(app, "tap-open");
+    assert.equal(frame.getAttribute("sandbox"), sandboxed ? "allow-scripts allow-same-origin allow-presentation" : null, provider);
+    assert.equal(frame.getAttribute("referrerpolicy"), provider === "vidy" ? "strict-origin" : "no-referrer");
+    assert.equal(open(), false);
+    if (provider === "vidy") { frame.fire("load"); assert.equal(open(), false, "a tap before Vidy has its stream only buys an advert"); }
+    ready(app);
+    assert.equal(open(), true, provider);
+    frame.focus(); app.blur();
+    app.advance(400);
+    assert.equal(open(), false, provider + " is covered again after one touch");
+    app.advance(11000);
+    assert.equal(open(), false);
+    app.advance(1100);
+    assert.equal(open(), true, "a touch that started nothing may be repeated");
+  }
+});
+
+test("touch YapGrid shows its own muted start and leaves only its Unmute corner open", () => {
+  const app = setup({ search: "?type=movie&id=550&provider=yapgrid&from=search", audioSession: {} });
+  app.get("player-frame").fire("load");
+  assert.equal(shellHas(app, "tap-to-start"), false);
+  assert.equal(shellHas(app, "tap-corner"), true);
+  assert.equal(app.get("player-frame").getAttribute("sandbox"), "allow-scripts allow-same-origin allow-presentation");
+});
+
+test("touch Vidy is not unloaded while it waits for the tap a reload needs, nor for landing elsewhere", () => {
+  const app = setup({ search: "?type=movie&id=550&provider=vidy&from=search", audioSession: {} });
+  const tick = currentTime => app.message({ type: "PLAYER_EVENT", data: { event: "timeupdate", currentTime, duration: 7200,
+    id: 550, mediaType: "movie" } }, "https://www.vidy.st");
+  tick(1000); tick(1001);
+  assert.equal(shellHas(app, "tap-to-start"), false);
+  app.get("play-pause").click(); // Vidy has no commands: pausing unloads it, resuming loads it again
+  app.get("play-pause").click();
+  app.advance(120000);
+  assert.match(app.get("player-frame").src, /vidy\.st/);
+  tick(5); tick(6); // it ignored the requested position
+  assert.equal(shellHas(app, "tap-to-start"), false);
+  app.advance(60000);
+  assert.match(app.get("player-frame").src, /vidy\.st/, "a playing picture is not taken away");
+});
+
+test("touch VidZen and Vidy say so when their stream dies, and take it back when it recovers", () => {
+  const app = setup({ search: "?type=movie&id=550&provider=vidzen&from=search", audioSession: {} });
+  const tick = currentTime => app.message({ type: "vidzen", event: "timeupdate", currentTime, duration: 7200 }, "https://vidzen.fun");
+  const notice = () => app.get("player-loading").hidden ? "" : app.get("player-loading").textContent;
+  app.get("player-frame").fire("load");
+  tick(1); tick(5);
+  app.advance(14000);
+  assert.doesNotMatch(notice(), /stopped playing/);
+  app.advance(1100);
+  assert.match(notice(), /VidZen stopped playing/);
+  tick(6);
+  assert.equal(notice(), "");
+  app.message({ type: "vidzen", event: "pause", currentTime: 6, duration: 7200 }, "https://vidzen.fun");
+  app.advance(60000);
+  assert.equal(notice(), "", "a pause is not a stall");
 });
 
 test("Unload during an unconfirmed seek is final: the abandoned seek cannot report a failure later", () => {

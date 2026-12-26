@@ -41,6 +41,13 @@
   var BOLT_CONTROL_PENDING_MS = 3000;
   var LAB_POSITION_FRESH_MS = 15000;
   var LAB_RELOAD_TIMEOUT_MS = 25000;
+  var TAP_LANDED_MS = 350; // the click follows the focus change, so covering the frame sooner would swallow it
+  var TAP_READY_FALLBACK_MS = 8000;
+  var TAP_RETRY_MS = 12000;
+  var TAP_RELAY_MS = 9000;
+  var TAP_RELAY_RETRY_MS = 6000;
+  var START_STALL_MS = 20000;
+  var PHONE_SANDBOX = "allow-scripts allow-same-origin allow-presentation"; // no popups, no top navigation
   var LAB_POSITION_TOLERANCE = 12;
   var PROGRESS_PROVIDERS = ["vidbolt", "vidy", "stellar", "vidzen", "kototv", "strm", "megaplay"];
   var ANIME_CHOICE_KEY = "horizon_anime_provider_v1";
@@ -195,10 +202,122 @@
       return animeTitle ? animeKit.PROVIDERS.concat(general) : general;
     }
     var vidBoltAutoplay = true;
-    // iOS/Android only let the cross-origin VidBolt frame start sound after a touch inside that frame
-    // (a tap on Horizon's controls does not count). Touch players load without autoplay and let the
-    // first tap reach VidBolt's own Play button; Horizon takes over after the clock advances.
-    function setTapToStart(on) { playerShell.classList[on ? "add" : "remove"]("tap-to-start"); }
+    // Starting on a phone. Desktop never lets a pointer reach VidBolt: Horizon sits on top and drives it by
+    // command. Phones need the viewer's touch before a frame may play sound, which is why they used to hand
+    // the frame over, ads and controls included. Two ways to keep the frame out of reach instead:
+    //  - relayTap: VidBolt is loaded by a tap on Horizon's Play button and takes that tap as a play command.
+    //  - openTap: VidZen (waits for a click on its cover) and Vidy (listens to nothing) cannot be started by
+    //    command, so one touch passes through Horizon's Play button to theirs beneath it.
+    // YapGrid starts by itself, muted, and only its own Unmute button brings the sound back: .tap-corner leaves
+    // that corner of its sandboxed frame open.
+    var tapTimer = null, tapUsed = false, tapStart = null, tapPrompt = null, inTap = false;
+    var relayWorks = true, relayMisses = 0, relayTapAt = 0, relaySameTap = false;
+    function relaysTap() { return touchWatch && provider === providers.VIDBOLT && relayWorks; }
+    function tapWaiting() { return touchWatch && !isAnimeProvider() && playerShell.classList.contains("tap-to-start"); }
+    // These two play in a sandboxed frame, which denies their ad tabs and redirects. VidBolt and Vidy refuse one.
+    function sandboxedOnPhone() { return touchWatch && (provider === "vidzen" || provider === providers.YAPGRID); }
+    function armTapTimer(run, ms) {
+      if (tapTimer !== null) clock.clearTimeout(tapTimer);
+      tapTimer = run ? clock.setTimeout(function () { tapTimer = null; if (!disposed && tapWaiting()) run(); }, ms) : null;
+    }
+    function setTapClass(name, on) { playerShell.classList[on ? "add" : "remove"](name); }
+    function setTapToStart(on) {
+      var started = tapWaiting() && !on;
+      armTapTimer(null);
+      tapUsed = false;
+      tapStart = null;
+      setTapClass("tap-open", false);
+      setTapClass("tap-own", false);
+      setTapClass("tap-native", on && provider === providers.VIDBOLT && !relayWorks);
+      setTapClass("tap-corner", touchWatch && provider === providers.YAPGRID);
+      setTapClass("tap-to-start", on);
+      if (started) hideLoading();
+    }
+    function awaitOwnTap(start) {
+      setTapToStart(true);
+      tapStart = start;
+      setTapClass("tap-own", true);
+      loading(tapPrompt || "Tap Play to start");
+      tapPrompt = null;
+    }
+    function openTap(text) {
+      if (!tapWaiting() || tapStart || playerShell.classList.contains("tap-open")) return;
+      armTapTimer(null);
+      setTapClass("tap-open", true);
+      loading(text || (sandboxedOnPhone() ? "Tap Play to start" : "Tap Play to start. If an ad opens, close it to come back."));
+    }
+    function tapLanded() {
+      clock.setTimeout(function () {
+        if (disposed || !playerShell.classList.contains("tap-open") || doc.activeElement !== frame) return;
+        setTapClass("tap-open", false);
+        tapUsed = true;
+        focus(get("watch-exit")); // so the next tap in the frame is noticed too
+        phoneEvent("tap in video");
+        loading("Starting…");
+        waitForTapResult();
+        askVidzen();
+      }, TAP_LANDED_MS);
+    }
+    // VidZen reports its clock only every few seconds; asking uncovers the picture as soon as it moves.
+    function askVidzen() {
+      if (disposed || provider !== "vidzen" || !tapWaiting()) return;
+      providers.sendCommand(frame, "getStatus", [], provider);
+      clock.setTimeout(askVidzen, 500);
+    }
+    function waitForTapResult() {
+      armTapTimer(function () {
+        if (doc.hidden) { waitForTapResult(); return; } // still on the ad: the video cannot start behind it
+        openTap("Not playing yet. Tap Play again, or use the pulse icon to switch provider.");
+      }, TAP_RETRY_MS);
+    }
+    // VidBolt's answer means its video element is unlocked, so its own autoplay then starts with sound. When its
+    // autoplay wins the race instead, WebKit refuses that and VidBolt mutes itself for good, so the frame is
+    // loaded again from inside the relay, where the same tap still counts.
+    function relayTap(s) {
+      if (!relaySameTap) relayTapAt = now();
+      providers.relayTap(clock, TAP_RELAY_MS - (now() - relayTapAt), function () {
+        if (disposed || boltSession !== s) return false;
+        if (s.relayRefused) {
+          if (now() - relayTapAt < TAP_RELAY_RETRY_MS) reloadAfterRelay(s, true);
+          else relayMissed(s);
+          return false;
+        }
+        if (s.playAt !== null) { relayMisses = 0; return false; }
+        providers.sendCommand(frame, "play", [], provider);
+        return true;
+      }, function () {
+        if (!disposed && boltSession === s && s.playAt === null) relayMissed(s);
+      });
+    }
+    function relayMissed(s) {
+      relayWorks = ++relayMisses < 2; // once may be a slow network; the second try finds the player cached
+      tapPrompt = "VidBolt is slow to answer. Tap Play to try again.";
+      reloadAfterRelay(s, false);
+    }
+    // A provider whose stream dies stops reporting and leaves a frozen or black picture. Say so on a phone.
+    function watchLabClock() {
+      if (!touchWatch) return;
+      if (labStallTimer !== null) clock.clearTimeout(labStallTimer);
+      if (labStalled) { labStalled = false; hideLoading(); }
+      labStallTimer = clock.setTimeout(function stalled() {
+        labStallTimer = null;
+        if (disposed || !playbackOnly() || !providerPlaying || labPaused || labPending || virtualPaused || tapWaiting()) return;
+        if (doc.hidden) { labStallTimer = clock.setTimeout(stalled, LAB_POSITION_FRESH_MS); return; }
+        phoneEvent("no clock advance");
+        if (state === STATES.PLAYBACK_HIDDEN) showControls();
+        get("player-loading").classList.add("is-warning");
+        loading(providerLabel() + " stopped playing. Tap Reload, or Provider to try another.");
+        labStalled = true;
+      }, LAB_POSITION_FRESH_MS);
+    }
+    function reloadAfterRelay(s, sameTap) {
+      phoneEvent("tap not relayed");
+      if (s.restoreTarget !== null) boltRestoreRequest = { identity: s.identity, target: s.restoreTarget, kind: s.restoreKind };
+      unloadFrame();
+      inTap = relaySameTap = sameTap;
+      loadProviderFrame(null, true);
+      inTap = relaySameTap = false;
+    }
     // Providers refuse to play inside a sandboxed frame, so the browser cannot be told to deny their
     // popups or top-level redirects. A tap that reaches a provider (tap-to-start, or a click that moves
     // focus into the frame) is the only way such a navigation gets user activation, so for that window
@@ -642,6 +761,7 @@
     var labPositionAt = 0;
     var labPaused = false;
     var labFirstClock = null; // first position this frame reported; tap-to-start ends once it moves on
+    var labClock = null, labStallTimer = null, labStalled = false;
     var labRestoreTarget = null;
     var labGeneration = 0;
     var labPending = null;
@@ -771,7 +891,7 @@
     function overlayLive() { return state !== STATES.PLAYBACK_HIDDEN || overlay.classList.contains("choosing-provider"); }
     function setAttr(element, name, value) { if (element.getAttribute(name) !== value) element.setAttribute(name, value); }
     function setText(element, text) { if (element.textContent !== text) element.textContent = text; }
-    function hideLoadingText() { var display = get("player-loading"); if (!display.hidden) display.hidden = true; }
+    function hideLoadingText() { if (tapWaiting()) return; var display = get("player-loading"); if (!display.hidden) display.hidden = true; }
     function hideLoading() {
       var display = get("player-loading");
       if (!display.hidden) display.hidden = true;
@@ -828,8 +948,11 @@
         labPendingTimer = null;
         var pending = labPending;
         if (!pending || pending.generation !== labGeneration || disposed) return;
+        if (tapWaiting()) { armLabPending(pending.kind, pending.target, pending.baseline); return; } // the viewer has not started it yet
         clearLabPending();
-        if (pending.kind === "server" && pending.playable) {
+        // On a phone a picture that is playing is never taken away for having landed somewhere else.
+        if ((pending.kind === "server" || touchWatch) && pending.playable) {
+          virtualPaused = null;
           hideLoadingText();
           get("player-loading").classList.remove("is-warning");
           get("command-status").textContent = "";
@@ -1022,9 +1145,10 @@
               && now() - Math.max(s.advancedAt, s.monitorSince, s.seekUntil) >= BOLT_STALL_GRACE_MS)
             reason = "suspected-playback-stall";
         }
-        if (touchWatch && !doc.hidden && s.paused === false && !s.pauseIntent && !s.stallOffered
+        if (touchWatch && !tapWaiting() && !doc.hidden && s.paused === false && !s.pauseIntent && !s.stallOffered
             && !transitionStarted && !episodeLookupPending && !boltSeekPending
-            && now() - Math.max(s.advancedAt || 0, s.monitorSince, s.seekUntil) >= RETURN_STALL_MS) {
+            && now() - Math.max(s.advancedAt || 0, s.monitorSince, s.seekUntil)
+              >= (s.advancedAt === null ? START_STALL_MS : RETURN_STALL_MS)) {
           s.stallOffered = true;
           phoneEvent("no clock advance");
           if (state === STATES.PLAYBACK_HIDDEN) showControls();
@@ -1060,7 +1184,7 @@
       }
     }
     function issueBoltRestore(s) {
-      if (!s || s.restoreTarget === null || s.restoreAttempted || provider !== providers.VIDBOLT
+      if (!s || s.restoreTarget === null || s.restoreAttempted || s.startAtSent || provider !== providers.VIDBOLT
           || s.identity !== boltIdentity()) return;
       s.restoreAttempted = true;
       var target = s.duration > 0 ? Math.min(s.restoreTarget, s.duration) : s.restoreTarget;
@@ -1092,6 +1216,12 @@
         // The restore is issued when the tap produces a play event instead.
         if (!(touchWatch && playerShell.classList.contains("tap-to-start"))) issueBoltRestore(s);
       } else if (message.type === "vidbolt:play") {
+        // Answering only after ready means VidBolt's autoplay ran first: refused by WebKit, so now muted.
+        if (s.relayRefused) return;
+        if (s.playAt === null && s.readyAt !== null && relaysTap() && clock.GestureEvent) {
+          s.relayRefused = true;
+          return;
+        }
         if (s.playAt === null) s.playAt = time;
         phoneEvent("play");
         if (s.controlPending && s.controlPending.type === "pause"
@@ -1146,7 +1276,15 @@
         s.offOptionCount = message.offOptionCount;
       } else if (message.type === "vidbolt:timeupdate") {
         if (s.firstTimeupdateAt === null) s.firstTimeupdateAt = time;
-        // A play event can precede the first decoded frame. Leave Play tappable through buffering.
+        if (s.startAtSent && s.paused !== true && s.position !== null && message.currentTime > s.position) {
+          s.startAtSent = false; // judged once: a seek is only needed when the frame ignored its start position
+          if (s.restoreTarget !== null && Math.abs(message.currentTime - s.restoreTarget) <= BOLT_SEEK_LANDING_S) {
+            s.restoreTarget = null;
+            s.restoreAttempted = true;
+            s.restoreResult = "position confirmed";
+          } else issueBoltRestore(s);
+        }
+        // A play event can precede the first decoded frame: keep waiting through buffering.
         if (touchWatch && playerShell.classList.contains("tap-to-start") && s.paused !== true
             && (s.playAt !== null || s.seekTarget === null && !s.seekUnconfirmed)
             && s.position !== null && message.currentTime > s.position) {
@@ -2861,7 +2999,7 @@
         ? t - s.advancedAt < RETURN_STALL_MS ? "Clock advanced recently" : "Clock stopped reporting progress"
         : s.playAt !== null ? "Play without confirmed progress" : "Waiting for play";
       line.hidden = false;
-      line.textContent = "Horizon mobile 25 · " + providerLabel() + " · " + (standalone ? "installed" : "browser")
+      line.textContent = "Horizon mobile 26 · " + providerLabel() + " · " + (standalone ? "installed" : "browser")
         + (root.navigator.onLine === false ? " · offline" : "") + "\n"
         + get("phone-symptom").value + " · " + status + ". Picture unverified."
         + (s ? "\nFrame " + s.generation + " · loads " + s.loadCount + " · error " + age(s.frameErrorAt)
@@ -3003,6 +3141,9 @@
       labDuration = null;
       labPositionAt = 0;
       labPaused = false;
+      labClock = null;
+      labStalled = false;
+      if (labStallTimer !== null) { clock.clearTimeout(labStallTimer); labStallTimer = null; }
       clearBoltControlTimer();
       clearBoltWatchdog();
       boltSession = null;
@@ -3067,9 +3208,18 @@
       clearBoltWatchdog();
       if (isAnimeProvider()) { loadAnime(resumeAt); return; }
       showAnimeSurface(false);
-      if (frame.src === "about:blank" && frame.parentNode && typeof frame.cloneNode === "function") {
+      if (relaysTap() && !inTap && !route.invalid) {
+        awaitOwnTap(function () { loadProviderFrame(resumeAt, recovering); });
+        return;
+      }
+      // WebKit applies the policy a frame element had when it was inserted to every request its provider makes,
+      // and Vidy's own API refuses those that arrive without a referrer. Hence a new element, not a new attribute.
+      var referrerPolicy = provider === "vidy" && !televisionUa ? "strict-origin" : "no-referrer";
+      if ((frame.src === "about:blank" || touchWatch || referrerPolicy !== frame.getAttribute("referrerpolicy"))
+          && frame.parentNode && typeof frame.cloneNode === "function") {
         var nextFrame = frame.cloneNode(false);
         if (typeof nextFrame.removeAttribute === "function") nextFrame.removeAttribute("src");
+        nextFrame.setAttribute("referrerpolicy", referrerPolicy);
         frame.parentNode.replaceChild(nextFrame, frame);
         frame = nextFrame;
         bindFrameEvents(frame);
@@ -3090,8 +3240,14 @@
         : playbackOnly() && !route.startOver && savedLabProgress && !savedLabProgress.completed
           ? savedLabProgress.position : null;
       labFirstClock = null;
+      // A phone's frame is only started by the viewer's tap, so a seek would follow a few visible seconds of the
+      // opening and then a black rebuffer. The frame is told where to begin instead.
+      var boltStart = !touchWatch || provider !== providers.VIDBOLT ? null
+        : boltRestoreRequest && boltRestoreRequest.identity === boltIdentity() ? boltRestoreRequest.target
+        : !recovering && !initialRestoreConsumed ? initialRestoreTarget : null;
+      if (boltStart > 0) labStart = Math.floor(boltStart);
       var url = route.invalid ? null : providers.embedUrl(currentEpisode, provider, subtitleMode,
-        nav.origin, catalog, provider === providers.VIDBOLT && vidBoltAutoplay && !touchWatch ? "autoPlayTrue" : "autoPlayOff",
+        nav.origin, catalog, provider === providers.VIDBOLT && vidBoltAutoplay && (!touchWatch || relayWorks) ? "autoPlayTrue" : "autoPlayOff",
         labStart, currentAudioLanguage, currentVidzenServer);
       labRestoreTarget = playbackOnly()
         ? labStart : null;
@@ -3102,7 +3258,9 @@
         return;
       }
       frame.title = providerLabel() + " video player";
-      frame.setAttribute("referrerpolicy", "no-referrer");
+      frame.setAttribute("referrerpolicy", referrerPolicy);
+      if (sandboxedOnPhone()) frame.setAttribute("sandbox", PHONE_SANDBOX);
+      else if (touchWatch) frame.removeAttribute("sandbox");
       frame.setAttribute("allow", provider === "vidy" ? "autoplay *; encrypted-media; fullscreen *"
         : provider === providers.VIDBOLT || playbackOnly()
         ? "autoplay; encrypted-media; picture-in-picture; fullscreen"
@@ -3116,7 +3274,8 @@
         hideLoadingText();
       }
       frame.src = url;
-      setTapToStart(touchWatch && (provider === providers.VIDBOLT || playbackOnly()));
+      setTapToStart(touchWatch && !relaysTap() && provider !== providers.YAPGRID);
+      if (tapWaiting()) armTapTimer(function () { openTap(); }, TAP_READY_FALLBACK_MS);
       phoneEvent(providerLabel() + " frame requested");
       if (provider === providers.VIDBOLT) {
         var restoreForSession = null;
@@ -3141,14 +3300,15 @@
           suspectedAt: null, seekUntil: 0, seekOrigin: null, seekTarget: null,
           seekUnconfirmed: false,
           monitorSince: now(),
-          autoplayRequested: vidBoltAutoplay && !touchWatch, volumeSentAt: null, volumeAttempts: 0,
+          autoplayRequested: vidBoltAutoplay && (!touchWatch || relayWorks), volumeSentAt: null, volumeAttempts: 0,
           restoreTarget: restoreForSession ? restoreForSession.target : null,
           restoreKind: restoreForSession ? restoreForSession.kind : null,
           restoreBaseline: restoreForSession && restoreForSession.kind === "resume" ? selectedProgress : null,
-          restoreAttempted: false, restoreSent: false, restoreSentAt: null,
+          startAtSent: boltStart > 0, restoreAttempted: false, restoreSent: false, restoreSentAt: null,
           restoreResult: restoreForSession ? "waiting for ready" : "none" };
         renderBoltPlayPause();
         scheduleBoltWatchdog();
+        if (relaysTap()) relayTap(boltSession);
       } else boltSession = null;
       if (provider === providers.VIDBOLT) {
         // Retire the neutral opening indicator without treating its disappearance
@@ -3289,6 +3449,21 @@
         var credible = message.identityVerified && message.currentTime !== null && message.duration !== null
           && message.duration >= (isMovie ? 1200 : 600)
           && message.currentTime <= message.duration + 2;
+        // "play" also precedes a blocked autoplay, so only a moving clock takes the tap away from the frame.
+        // A clock under two minutes long is an advert, and one that falls back is starting the title over.
+        if ((message.type === "lab:timeupdate" || message.type === "lab:status" && !message.paused)
+            && message.currentTime !== null && (message.duration === null || message.duration >= 120)) {
+          if (labFirstClock === null || message.currentTime < labFirstClock) labFirstClock = message.currentTime;
+          else if (message.currentTime > labFirstClock && playerShell.classList.contains("tap-to-start")) {
+            setTapToStart(false);
+            phoneEvent(providerLabel() + " playing");
+          }
+        }
+        if (credible && (labClock === null || message.currentTime !== labClock)) {
+          labClock = message.currentTime;
+          watchLabClock();
+        }
+        if (message.type === "lab:pause" && !tapUsed) openTap();
         if (labPending) {
           if (labPending.generation !== labGeneration || labPending.identity !== boltIdentity()) return;
           var confirmedType = message.type === "lab:play" || message.type === "lab:timeupdate"
@@ -3343,16 +3518,6 @@
         var prevLabPlaying = providerPlaying;
         if (message.type === "lab:play") { providerPlaying = true; labPaused = false; }
         if (message.type === "lab:timeupdate" && credible) { providerPlaying = true; labPaused = false; }
-        // "play" also precedes a blocked autoplay, so only a moving clock takes the tap away from the frame.
-        // A clock under two minutes long is an advert, and one that falls back is starting the title over.
-        if ((message.type === "lab:timeupdate" || message.type === "lab:status" && !message.paused)
-            && message.currentTime !== null && (message.duration === null || message.duration >= 120)) {
-          if (labFirstClock === null || message.currentTime < labFirstClock) labFirstClock = message.currentTime;
-          else if (message.currentTime > labFirstClock && playerShell.classList.contains("tap-to-start")) {
-            setTapToStart(false);
-            phoneEvent(providerLabel() + " playing");
-          }
-        }
         if (message.type === "lab:pause") { providerPlaying = false; labPaused = true; }
         if (message.type === "lab:ended") { providerPlaying = false; labPaused = true; }
         if (message.type === "lab:status") { providerPlaying = !message.paused; labPaused = message.paused; vidzenStatusAt = now(); }
@@ -3562,6 +3727,8 @@
         hideLoadingText();
         get("screen-reader-status").textContent = "Movie frame loaded. Playback remains unverified. Press Back to return to Horizon Watch.";
       }
+      // Vidy is ready later, when it reports its refused autoplay.
+      if (provider !== "vidy" && !tapUsed) openTap();
     });
     activeFrame.addEventListener("error", function () {
       if (disposed || activeFrame !== frame || frame.src === "about:blank") return;
@@ -3786,6 +3953,21 @@
       if (doc.documentElement && doc.documentElement.lang === "en" && event.target.closest
           && !event.target.closest("button, a, input, select, textarea, label, [tabindex]")) event.preventDefault();
     });
+    if (touchWatch) {
+      // Reload, Provider and the rest are taps too, so what they load can start without asking for another.
+      playerShell.addEventListener("click", function () {
+        inTap = true;
+        clock.setTimeout(function () { inTap = false; }, 0);
+      }, true);
+      get("touch-start").addEventListener("click", function () {
+        if (disposed || !tapStart) return;
+        var start = tapStart;
+        inTap = true;
+        setTapToStart(false);
+        start();
+        inTap = false;
+      });
+    }
     if (touchWatch) overlay.addEventListener("pointerdown", function () {
       if (state === STATES.CONTROLS_VISIBLE) resetIdle();
     }, { passive: true });
@@ -3816,11 +3998,12 @@
     });
     listen(clock, "blur", function () {
       phoneEvent("blur");
+      if (touchWatch) tapLanded();
       if (desktopWatch && doc.activeElement === frame) frameInputUntil = now() + FRAME_INPUT_GUARD_MS;
     });
     if (desktopWatch) listen(clock, "beforeunload", function (event) {
       if (disposed || leaving) return;
-      if (!playerShell.classList.contains("tap-to-start") && now() >= frameInputUntil) return;
+      if ((!playerShell.classList.contains("tap-to-start") || tapStart) && now() >= frameInputUntil) return;
       event.preventDefault();
       event.returnValue = "";
     });
@@ -3830,6 +4013,7 @@
       if (disposed) return;
       if (doc.hidden) { checkpointCurrent(); return; }
       if (!touchWatch) return;
+      if (tapWaiting() && tapUsed && !playerShell.classList.contains("tap-open")) waitForTapResult();
       // Returning on a phone (Dynamic Island, a provider's ad popup): put Exit on screen even if the provider is stuck.
       showControls();
       if (returnCheck !== null) clock.clearTimeout(returnCheck);
@@ -3837,7 +4021,7 @@
       if (s) s.monitorSince = since;
       returnCheck = clock.setTimeout(function () {
         returnCheck = null;
-        if (disposed || doc.hidden || provider !== providers.VIDBOLT || boltSession !== s || !s
+        if (disposed || doc.hidden || tapWaiting() || provider !== providers.VIDBOLT || boltSession !== s || !s
             || s.paused !== false || s.advancedAt !== null && s.advancedAt >= since) return;
         s.stallOffered = true;
         phoneEvent("stalled after return");

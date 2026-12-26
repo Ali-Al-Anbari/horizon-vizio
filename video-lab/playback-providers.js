@@ -243,6 +243,26 @@
     catch (_error) { return false; }
   }
 
+  // Hands the viewer's tap on Horizon to a provider frame that is still loading, by repeating the command until
+  // send() says the player has answered. WebKit lets a tap start media for 10 s across fetch() and postMessage()
+  // but across no other wait, so there the repeats are paced by local fetches, which never reach the network.
+  function relayTap(win, windowMs, send, expired) {
+    var url = win.GestureEvent ? win.URL.createObjectURL(new win.Blob([""])) : null;
+    var waitedFrom = Date.now(), sentAt = 0;
+    function finish(late) { if (url) win.URL.revokeObjectURL(url); if (late) expired(); }
+    function step() {
+      if (url) win.fetch(url).then(tick, function () { finish(true); });
+      else win.setTimeout(tick, 50);
+    }
+    function tick() {
+      var at = Date.now();
+      if (at - waitedFrom >= windowMs) { finish(true); return; }
+      if (at - sentAt >= 10) { sentAt = at; if (!send()) { finish(false); return; } }
+      step();
+    }
+    step();
+  }
+
   root.HorizonPlaybackProviders = {
     YAPGRID: YAPGRID,
     VIDBOLT: VIDBOLT,
@@ -259,6 +279,7 @@
     embedUrl: embedUrl,
     acceptEvent: acceptEvent,
     diagnosticRejection: diagnosticRejection,
-    sendCommand: sendCommand
+    sendCommand: sendCommand,
+    relayTap: relayTap
   };
 })(typeof window !== "undefined" ? window : globalThis);

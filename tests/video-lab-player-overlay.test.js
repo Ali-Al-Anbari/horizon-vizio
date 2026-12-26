@@ -4075,6 +4075,14 @@ test("VidZen pauses on the first press, and its renamed status reply is understo
   assert.equal(app.get("play-pause").getAttribute("data-playback"), "paused");
 });
 
+test("touch VidBolt says at once that it has no stream", () => {
+  const app = boltPhone();
+  app.get("touch-start").click();
+  for (const type of ["play", "ready", "nostream"]) app.message({ type }, "https://vidbolt.xyz");
+  assert.match(app.get("player-loading").textContent, /no stream for this title/);
+  assert.equal(app.get("player-loading").hidden, false);
+});
+
 test("touch YapGrid shows its own muted start and leaves only its Unmute corner open", () => {
   const app = setup({ search: "?type=movie&id=550&provider=yapgrid&from=search", audioSession: {} });
   app.get("player-frame").fire("load");

@@ -154,7 +154,7 @@
         if (event.origin !== VIDBOLT_ORIGIN) return null;
         var b = event.data;
         if (!b || typeof b !== "object" || Array.isArray(b) || typeof b.type !== "string") return null;
-        if (["ready", "play", "pause", "ended"].indexOf(b.type) >= 0)
+        if (["ready", "play", "pause", "ended", "nostream"].indexOf(b.type) >= 0)
           return { type: "vidbolt:" + b.type };
         if (b.type === "timeupdate" && finiteNonnegative(b.time))
           return { type: "vidbolt:timeupdate", currentTime: b.time,

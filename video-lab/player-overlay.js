@@ -1268,6 +1268,12 @@
         }
       } else if (message.type === "vidbolt:durationchange") {
         s.duration = message.duration;
+      } else if (message.type === "vidbolt:nostream" && touchWatch) {
+        phoneEvent("no stream");
+        s.stallOffered = true;
+        if (state === STATES.PLAYBACK_HIDDEN) showControls();
+        get("player-loading").classList.add("is-warning");
+        loading("VidBolt has no stream for this title. Tap Provider to try another.");
       } else if (message.type === "vidbolt:mobile-panel") {
         s.mobilePanelCount = Math.min(999, s.mobilePanelCount + 1);
         s.mobilePanelAt = time;
